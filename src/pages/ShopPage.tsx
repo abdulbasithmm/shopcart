@@ -313,12 +313,6 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-xs">
               {filteredProducts.length} items
             </span>
-            {isLiveFromSupabase ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Live Catalog
-              </span>
-            ) : null}
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Browse our hand-picked inventory with free insured shipping on orders over ₹499.

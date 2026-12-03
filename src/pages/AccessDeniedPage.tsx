@@ -84,7 +84,7 @@ export const AccessDeniedPage: React.FC<AccessDeniedPageProps> = ({ onNavigate, 
                 </span>
               </div>
               <div>
-                <span className="text-[11px] text-slate-400 block">Database Role:</span>
+                <span className="text-[11px] text-slate-400 block">Account Role:</span>
                 <span className="font-mono font-bold text-rose-400 block mt-0.5">
                   {user?.role ? user.role.toUpperCase() : 'NONE'}
                 </span>
@@ -95,22 +95,21 @@ export const AccessDeniedPage: React.FC<AccessDeniedPageProps> = ({ onNavigate, 
               {reason
                 ? reason
                 : user?.role === 'customer'
-                  ? 'This account is registered with customer privileges. Only accounts with verified role = "admin" in public.profiles can access order fulfillment, pricing, and analytics.'
+                  ? 'This account is registered with standard customer access. Only authorized Shopcart administrators can access order fulfillment, pricing, and store management.'
                   : user?.role === 'admin'
-                    ? 'Your profile has administrator role, but server-side session verification could not be completed or your session expired. Please re-verify or sign in again.'
-                    : 'No active administrative session was found. Please authenticate with administrator credentials.'}
+                    ? 'Your administrator session could not be verified or has expired. Please sign in again to continue.'
+                    : 'No active administrative session was found. Please sign in with authorized administrator credentials.'}
             </p>
           </div>
 
-          {/* Database & RLS Enforcement Info */}
+          {/* Access Security Notice */}
           <div className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-2 text-xs text-slate-400">
             <div className="flex items-center gap-2 text-slate-300 font-semibold">
               <Database className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Database-Level Row Level Security (RLS)</span>
+              <span>Strict Account Isolation</span>
             </div>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Row-Level Security policies in PostgreSQL actively isolate customer records. Client-side URL tampering or localStorage modifications cannot bypass database authorization functions ({' '}
-              <code className="text-emerald-400 font-mono text-[10px]">is_admin()</code>).
+              Administrative permissions are verified server-side on every request to keep customer accounts and store records protected.
             </p>
           </div>
 

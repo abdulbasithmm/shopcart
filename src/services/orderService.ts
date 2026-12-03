@@ -213,17 +213,19 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
       let friendlyError: string;
       if (isServerStartingPage) {
         friendlyError =
-          'The API server is still starting up. Please wait 2–3 seconds and click Place Order again.';
+          'Our order service is warming up. Please wait a few seconds and click Place Order again.';
       } else if (looksLikeHtml || jsonParseError) {
         friendlyError =
-          `Order API endpoint (/api/orders/create) returned an unexpected non-JSON response (HTTP ${res.status}). ` +
-          `Please verify the API server or Vercel /api rewrite configuration and try again.`;
+          'We could not reach the order service right now. Please wait a moment and try placing your order again.';
+      } else if (data?.code === 'SERVER_CONFIG_ERROR') {
+        friendlyError =
+          'We are temporarily unable to save orders right now. Please try again shortly or contact Shopcart support on WhatsApp.';
       } else if (typeof data?.error === 'string' && data.error.trim()) {
         friendlyError = data.error.trim();
       } else if (typeof data?.message === 'string' && data.message.trim()) {
         friendlyError = data.message.trim();
       } else {
-        friendlyError = `Unable to save your order (HTTP ${res.status}). Please verify your details and try again.`;
+        friendlyError = 'Unable to save your order right now. Please verify your details and try again.';
       }
 
       return {
@@ -616,49 +618,103 @@ export async function fetchUserOrders(
   return result.orders;
 }
 
+export interface AdminOrdersQueryOptions {
+  includeArchived?: boolean;
+  archivedOnly?: boolean;
+  status?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AdminOrdersResult {
+  orders: Order[];
+  totalCount: number;
+  activeCount: number;
+  archivedCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  error?: string;
+}
+
 /**
- * Fetch all orders for administrator with archive filtering
+ * Fetch all customer orders for the Admin Dashboard from the authoritative server-side Admin API.
+ * NEVER merges browser localStorage so every customer's orders across all accounts and devices are reflected accurately.
  */
-export async function fetchAllAdminOrders(options?: { includeArchived?: boolean }): Promise<Order[]> {
+export async function fetchAdminOrdersWithMeta(
+  options?: AdminOrdersQueryOptions
+): Promise<AdminOrdersResult> {
   const includeArchived = Boolean(options?.includeArchived);
+  const archivedOnly = Boolean(options?.archivedOnly);
 
-  let localOrders: Order[] = [];
-  try {
-    localOrders = JSON.parse(localStorage.getItem('shopcart_orders') || '[]').filter(
-      (o: Order) => includeArchived || !o.is_archived_by_admin
-    );
-  } catch {
-    localOrders = [];
-  }
+  const qs = new URLSearchParams();
+  qs.set('includeArchived', String(includeArchived));
+  if (archivedOnly) qs.set('archivedOnly', 'true');
+  if (options?.status && options.status !== 'all') qs.set('status', options.status);
+  if (options?.search && options.search.trim()) qs.set('search', options.search.trim());
+  if (options?.page && options.page > 0) qs.set('page', String(options.page));
+  if (options?.pageSize && options.pageSize > 0) qs.set('pageSize', String(options.pageSize));
 
-  // 1. Primary path: Fetch from server-authoritative Admin Orders endpoint
+  // 1. Primary path: Authoritative server-side Admin Orders API (queries ALL customers)
   try {
-    const headers = await getAuthHeaders();
-    const res = await fetch(`/api/admin/orders?includeArchived=${includeArchived}`, {
-      headers,
-    });
-    if (res.ok) {
+    const headers = await getAuthHeaders({ Accept: 'application/json' });
+    const res = await fetch(`/api/admin/orders?${qs.toString()}`, { headers });
+    const contentType = res.headers.get('content-type') || '';
+
+    if (contentType.toLowerCase().includes('application/json')) {
       const json = await res.json();
-      if (json.success && Array.isArray(json.orders)) {
-        const orderMap = new Map<string, Order>();
-        localOrders.forEach((o) => orderMap.set(o.order_number || o.id, o));
-        json.orders.forEach((o: any) => {
-          const norm = normalizeOrderRecord(o);
-          if (includeArchived || !norm.is_archived_by_admin) {
-            orderMap.set(norm.order_number || norm.id, norm);
-          }
-        });
-        return Array.from(orderMap.values()).sort(
-          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
+      if (res.ok && json?.success && Array.isArray(json.orders)) {
+        const normalized = json.orders
+          .map((o: any) => normalizeOrderRecord(o))
+          .sort(
+            (a: Order, b: Order) =>
+              new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          );
+        return {
+          orders: normalized,
+          totalCount: Number(json.totalCount ?? normalized.length),
+          activeCount: Number(
+            json.activeCount ?? normalized.filter((o: Order) => !o.is_archived_by_admin).length
+          ),
+          archivedCount: Number(
+            json.archivedCount ?? normalized.filter((o: Order) => Boolean(o.is_archived_by_admin)).length
+          ),
+          page: Number(json.page ?? 1),
+          pageSize: Number(json.pageSize ?? Math.max(1, normalized.length)),
+          totalPages: Number(json.totalPages ?? 1),
+        };
+      }
+
+      if (res.status === 401 || res.status === 403 || res.status >= 500) {
+        return {
+          orders: [],
+          totalCount: 0,
+          activeCount: 0,
+          archivedCount: 0,
+          page: 1,
+          pageSize: options?.pageSize || 15,
+          totalPages: 1,
+          error: json?.error || `Unable to load orders (HTTP ${res.status}).`,
+        };
       }
     }
   } catch (apiErr) {
-    console.warn('Backend /api/admin/orders failed, trying direct Supabase:', apiErr);
+    console.warn('Backend /api/admin/orders unreachable, trying authenticated direct query:', apiErr);
   }
 
+  // 2. Fallback only if API server is unreachable (never mixes localStorage)
   if (!isSupabaseConfigured()) {
-    return localOrders;
+    return {
+      orders: [],
+      totalCount: 0,
+      activeCount: 0,
+      archivedCount: 0,
+      page: 1,
+      pageSize: options?.pageSize || 15,
+      totalPages: 1,
+      error: 'Order service is currently unavailable.',
+    };
   }
 
   try {
@@ -667,15 +723,25 @@ export async function fetchAllAdminOrders(options?: { includeArchived?: boolean 
       .select('*, order_items(*), payment_records(*)')
       .order('created_at', { ascending: false });
 
-    if (!includeArchived) {
+    if (archivedOnly) {
+      query = query.eq('is_archived_by_admin', true);
+    } else if (!includeArchived) {
       query = query.eq('is_archived_by_admin', false);
     }
 
     const { data, error } = await query;
 
     if (error) {
-      console.warn('Failed to fetch admin orders from Supabase:', error.message);
-      return localOrders;
+      return {
+        orders: [],
+        totalCount: 0,
+        activeCount: 0,
+        archivedCount: 0,
+        page: 1,
+        pageSize: options?.pageSize || 15,
+        totalPages: 1,
+        error: error.message || 'Failed to load orders.',
+      };
     }
 
     if (data && data.length > 0) {
@@ -702,25 +768,129 @@ export async function fetchAllAdminOrders(options?: { includeArchived?: boolean 
             });
           }
         } catch {
-          // Ignore
+          // Ignore enrichment error
         }
       }
     }
 
     const remoteOrders = (data || [])
       .map(normalizeOrderRecord)
-      .filter((o) => includeArchived || !o.is_archived_by_admin);
+      .filter((o) => (archivedOnly ? Boolean(o.is_archived_by_admin) : includeArchived || !o.is_archived_by_admin))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-    const orderMap = new Map<string, Order>();
-    localOrders.forEach((o) => orderMap.set(o.order_number, o));
-    remoteOrders.forEach((o) => orderMap.set(o.order_number, o));
-    return Array.from(orderMap.values()).sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
-  } catch (err) {
-    console.warn('Exception in fetchAllAdminOrders:', err);
-    return localOrders;
+    return {
+      orders: remoteOrders,
+      totalCount: remoteOrders.length,
+      activeCount: remoteOrders.filter((o) => !o.is_archived_by_admin).length,
+      archivedCount: remoteOrders.filter((o) => Boolean(o.is_archived_by_admin)).length,
+      page: 1,
+      pageSize: Math.max(1, remoteOrders.length),
+      totalPages: 1,
+    };
+  } catch (err: any) {
+    return {
+      orders: [],
+      totalCount: 0,
+      activeCount: 0,
+      archivedCount: 0,
+      page: 1,
+      pageSize: options?.pageSize || 15,
+      totalPages: 1,
+      error: err?.message || 'Failed to load orders.',
+    };
   }
+}
+
+/**
+ * Fetch all orders for administrator with archive filtering (backward-compatible wrapper)
+ */
+export async function fetchAllAdminOrders(options?: { includeArchived?: boolean }): Promise<Order[]> {
+  const result = await fetchAdminOrdersWithMeta(options);
+  return result.orders;
+}
+
+/**
+ * Permanently delete an unpaid Pending Confirmation order (Admin only).
+ * Confirmed, processing, shipped, delivered, cancelled, or paid orders are strictly rejected by the server.
+ */
+export async function deleteAdminPendingOrder(
+  orderId: string
+): Promise<{ success: boolean; message?: string; code?: string }> {
+  try {
+    const headers = await getAuthHeaders({ Accept: 'application/json' });
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+      method: 'DELETE',
+      headers,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json?.success !== true) {
+      return {
+        success: false,
+        code: json?.code,
+        message: json?.error || 'Unable to permanently delete this order.',
+      };
+    }
+
+    // Clean any cached copy in browser localStorage only after confirmed server deletion
+    try {
+      const localOrders: Order[] = JSON.parse(localStorage.getItem('shopcart_orders') || '[]');
+      const filtered = localOrders.filter(
+        (o) => o.id !== orderId && o.order_number !== orderId && o.order_number !== json.orderNumber
+      );
+      localStorage.setItem('shopcart_orders', JSON.stringify(filtered));
+    } catch {
+      // Ignore storage errors
+    }
+
+    return {
+      success: true,
+      message: json?.message || 'Pending order permanently deleted.',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      message: err?.message || 'Unable to permanently delete order right now.',
+    };
+  }
+}
+
+/**
+ * Fetch all registered customer profiles for Admin Dashboard via server-side Admin API
+ */
+export async function fetchAdminCustomers(): Promise<{ customers: any[]; error?: string }> {
+  try {
+    const headers = await getAuthHeaders({ Accept: 'application/json' });
+    const res = await fetch('/api/admin/customers', { headers });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.toLowerCase().includes('application/json')) {
+      const json = await res.json();
+      if (res.ok && json?.success && Array.isArray(json.customers)) {
+        return { customers: json.customers };
+      }
+      if (res.status === 401 || res.status === 403 || res.status >= 500) {
+        return { customers: [], error: json?.error || `Unable to load customers (HTTP ${res.status}).` };
+      }
+    }
+  } catch (err) {
+    console.warn('Backend /api/admin/customers unreachable, falling back to authenticated query:', err);
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && data) {
+        return { customers: data };
+      }
+      if (error) return { customers: [], error: error.message };
+    } catch (e: any) {
+      return { customers: [], error: e?.message || 'Failed to load customers.' };
+    }
+  }
+
+  return { customers: [] };
 }
 
 

@@ -500,8 +500,119 @@ function createInitialShipmentMilestones(
   return milestones;
 }
 
+export interface ApiAppDeps {
+  supabaseAdmin?: any;
+  supabaseAnon?: any;
+  createUserSupabaseClient?: (accessToken: string) => any;
+}
+
+// Idempotently ensure an authenticated Supabase Auth user has a matching public.profiles row.
+// NEVER grants admin privileges automatically; always creates with role = 'customer' and preserves existing roles.
+async function ensureCustomerProfileRow(
+  dbClient: any,
+  authUser: any,
+  extra?: { fullName?: string; phone?: string; avatarUrl?: string }
+): Promise<{ profile: any | null; error: any | null }> {
+  if (!dbClient || !authUser?.id) {
+    return { profile: null, error: { message: 'Missing database client or authenticated user.' } };
+  }
+
+  const userId = String(authUser.id);
+  const safeEmail = String(authUser.email || '').trim();
+  const metaFullName = String(
+    extra?.fullName ||
+      authUser.user_metadata?.full_name ||
+      authUser.user_metadata?.name ||
+      ''
+  ).trim();
+  const resolvedFullName = metaFullName || (safeEmail ? safeEmail.split('@')[0] : 'Customer');
+  const resolvedPhone = String(extra?.phone || authUser.phone || authUser.user_metadata?.phone || '').trim();
+  const resolvedAvatar = String(
+    extra?.avatarUrl ||
+      authUser.user_metadata?.avatar_url ||
+      authUser.user_metadata?.picture ||
+      ''
+  ).trim();
+
+  const { data: existing, error: fetchErr } = await dbClient
+    .from('profiles')
+    .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (fetchErr) {
+    return { profile: null, error: fetchErr };
+  }
+
+  if (existing) {
+    // Only fill in missing non-privileged fields; NEVER touch existing.role
+    const updates: Record<string, any> = {};
+    if (safeEmail && (!existing.email || existing.email !== safeEmail)) {
+      updates.email = safeEmail;
+    }
+    if (!existing.full_name && resolvedFullName) {
+      updates.full_name = resolvedFullName;
+    }
+    if (!existing.phone && resolvedPhone) {
+      updates.phone = resolvedPhone;
+    }
+    if (!existing.avatar_url && resolvedAvatar) {
+      updates.avatar_url = resolvedAvatar;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      updates.updated_at = new Date().toISOString();
+      const { data: updated, error: updErr } = await dbClient
+        .from('profiles')
+        .update(updates)
+        .eq('id', userId)
+        .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+        .maybeSingle();
+      if (!updErr && updated) {
+        return { profile: updated, error: null };
+      }
+    }
+    return { profile: existing, error: null };
+  }
+
+  const newProfileRow: Record<string, any> = {
+    id: userId,
+    email: safeEmail,
+    full_name: resolvedFullName,
+    role: 'customer', // Strictly customer — never auto-promote to admin
+  };
+  if (resolvedPhone) newProfileRow.phone = resolvedPhone;
+  if (resolvedAvatar) newProfileRow.avatar_url = resolvedAvatar;
+
+  const { data: inserted, error: insertErr } = await dbClient
+    .from('profiles')
+    .upsert(newProfileRow, { onConflict: 'id', ignoreDuplicates: true })
+    .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+    .maybeSingle();
+
+  if (insertErr) {
+    return { profile: null, error: insertErr };
+  }
+
+  if (inserted) {
+    return { profile: inserted, error: null };
+  }
+
+  // If ignoreDuplicates skipped returning a row due to concurrent creation, re-read it
+  const { data: refetched, error: refetchErr } = await dbClient
+    .from('profiles')
+    .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+    .eq('id', userId)
+    .maybeSingle();
+
+  return { profile: refetched || null, error: refetchErr || null };
+}
+
 // Verify a Supabase JWT Bearer token server-side and fetch the authoritative public.profiles row
-export async function verifySupabaseBearerToken(req: Request): Promise<{
+export async function verifySupabaseBearerToken(
+  req: Request,
+  deps?: ApiAppDeps
+): Promise<{
   user: any | null;
   profile: { id: string; email: string; full_name?: string | null; role: string } | null;
   token: string | null;
@@ -509,6 +620,10 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
   errorStatus?: number;
   errorMessage?: string;
 }> {
+  const activeAdmin = deps && 'supabaseAdmin' in deps ? deps.supabaseAdmin : supabaseAdmin;
+  const activeAnon = deps && 'supabaseAnon' in deps ? deps.supabaseAnon : supabaseAnon;
+  const activeUserClientFactory = deps?.createUserSupabaseClient || createUserSupabaseClient;
+
   const authHeader = req.headers.authorization;
   const bearerMatch = typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(.+)$/i) : null;
   if (!bearerMatch) {
@@ -518,7 +633,7 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
       token: null,
       userClient: null,
       errorStatus: 401,
-      errorMessage: 'Unauthorized: Missing Supabase Bearer access token.',
+      errorMessage: 'Unauthorized: Missing authentication token.',
     };
   }
 
@@ -530,11 +645,11 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
       token: null,
       userClient: null,
       errorStatus: 401,
-      errorMessage: 'Unauthorized: Empty Supabase Bearer access token.',
+      errorMessage: 'Unauthorized: Empty authentication token.',
     };
   }
 
-  const authClient = supabaseAdmin || supabaseAnon;
+  const authClient = activeAdmin || activeAnon;
   if (!authClient) {
     return {
       user: null,
@@ -542,7 +657,7 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
       token: null,
       userClient: null,
       errorStatus: 500,
-      errorMessage: 'Authentication service configuration error: Supabase is not configured.',
+      errorMessage: 'Authentication service is temporarily unavailable.',
     };
   }
 
@@ -555,12 +670,12 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
         token: null,
         userClient: null,
         errorStatus: 401,
-        errorMessage: 'Unauthorized: Invalid or expired Supabase access token.',
+        errorMessage: 'Unauthorized: Invalid or expired access token.',
       };
     }
 
-    const userClient = createUserSupabaseClient(token);
-    const dbForProfile = supabaseAdmin || userClient || supabaseAnon;
+    const userClient = activeUserClientFactory(token);
+    const dbForProfile = activeAdmin || userClient || activeAnon;
     if (!dbForProfile) {
       return {
         user: authUser,
@@ -585,7 +700,7 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
         token,
         userClient,
         errorStatus: 500,
-        errorMessage: `Unable to verify role in public.profiles: ${profError.message}`,
+        errorMessage: `Unable to verify account profile: ${profError.message}`,
       };
     }
 
@@ -596,7 +711,7 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
         token,
         userClient,
         errorStatus: 403,
-        errorMessage: 'Forbidden: No authoritative profile record found in public.profiles.',
+        errorMessage: 'Forbidden: No authoritative account profile found.',
       };
     }
 
@@ -618,41 +733,44 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
   }
 }
 
-// Strict Admin API Guard: rejects unauthenticated (401) and non-admin (403) callers.
-async function requireAdminAuth(req: Request, res: Response, next: express.NextFunction) {
-  if (req.method === 'OPTIONS') return next();
+// Strict Admin API Guard factory: rejects unauthenticated (401) and non-admin (403) callers.
+function createRequireAdminAuth(deps?: ApiAppDeps) {
+  const activeAdmin = deps && 'supabaseAdmin' in deps ? deps.supabaseAdmin : supabaseAdmin;
+  return async function requireAdminAuth(req: Request, res: Response, next: express.NextFunction) {
+    if (req.method === 'OPTIONS') return next();
 
-  const verification = await verifySupabaseBearerToken(req);
-  if (verification.errorStatus) {
-    return res.status(verification.errorStatus).json({
-      authorized: false,
-      error: verification.errorMessage,
-    });
-  }
+    const verification = await verifySupabaseBearerToken(req, deps);
+    if (verification.errorStatus) {
+      return res.status(verification.errorStatus).json({
+        authorized: false,
+        error: verification.errorMessage,
+      });
+    }
 
-  const normalizedRole = String(verification.profile?.role || '').trim().toLowerCase();
-  if (normalizedRole !== 'admin') {
-    return res.status(403).json({
-      authorized: false,
-      role: normalizedRole || 'customer',
-      error: 'Forbidden: Only authenticated accounts with role = "admin" in public.profiles may access administrative endpoints.',
-    });
-  }
+    const normalizedRole = String(verification.profile?.role || '').trim().toLowerCase();
+    if (normalizedRole !== 'admin') {
+      return res.status(403).json({
+        authorized: false,
+        role: normalizedRole || 'customer',
+        error: 'Forbidden: Only authenticated administrator accounts may access administrative endpoints.',
+      });
+    }
 
-  (req as any).adminUser = verification.user;
-  (req as any).adminProfile = verification.profile;
-  (req as any).adminToken = verification.token;
-  (req as any).adminSupabase = supabaseAdmin || verification.userClient;
-  return next();
+    (req as any).adminUser = verification.user;
+    (req as any).adminProfile = verification.profile;
+    (req as any).adminToken = verification.token;
+    (req as any).adminSupabase = activeAdmin || verification.userClient;
+    return next();
+  };
 }
 
-function mapAdminDbError(err: any, fallbackMessage: string): { status: number; message: string } {
+function mapAdminDbError(err: any, fallbackMessage: string, hasAdminClient = Boolean(supabaseAdmin)): { status: number; message: string } {
   const code = String(err?.code || '');
   const msg = String(err?.message || fallbackMessage);
-  if (!supabaseAdmin && (code === '42501' || /permission denied/i.test(msg))) {
+  if (!hasAdminClient && (code === '42501' || /permission denied/i.test(msg))) {
     return {
       status: 500,
-      message: 'Server configuration required: SUPABASE_SERVICE_ROLE_KEY must be configured in your deployment environment variables to perform privileged administrative updates.',
+      message: 'Server configuration required for privileged administrative updates.',
     };
   }
   return {
@@ -687,8 +805,13 @@ async function resolveTargetOrderRow(
   return { row: res.data || null, error: res.error || null };
 }
 
-export function createApiApp(): express.Express {
+export function createApiApp(deps?: ApiAppDeps): express.Express {
   const app = express();
+  const activeSupabaseAdmin = deps && 'supabaseAdmin' in deps ? deps.supabaseAdmin : supabaseAdmin;
+  const activeSupabaseAnon = deps && 'supabaseAnon' in deps ? deps.supabaseAnon : supabaseAnon;
+  const activeCreateUserClient = deps?.createUserSupabaseClient || createUserSupabaseClient;
+  const verifyBearer = (req: Request) => verifySupabaseBearerToken(req, deps);
+  const requireAdmin = createRequireAdminAuth(deps);
 
   // Strict JSON guard + optional debug diagnostics for POST /api/orders/create
   // Guarantees application/json output regardless of success or error state.
@@ -992,27 +1115,112 @@ export function createApiApp(): express.Express {
     next();
   });
 
+  const isOrderBackendEnabled = process.env.ENABLE_ORDER_BACKEND === 'true';
+
   // Health probe
   app.get('/api/health', function handleHealthCheck(_req: Request, res: Response) {
     return res.json({
       ok: true,
       service: 'shopcart-api',
+      commerceMode: isOrderBackendEnabled ? 'backend_orders' : 'direct_whatsapp',
+      orderBackendEnabled: isOrderBackendEnabled,
       runtime: isServerlessRuntime ? 'vercel-serverless' : 'express-node',
       supabaseConfigured: Boolean(supabaseUrl && supabaseAnonKey),
-      serviceRoleConfigured: Boolean(supabaseAdmin),
+      serviceRoleConfigured: Boolean(activeSupabaseAdmin),
       timestamp: new Date().toISOString(),
     });
   });
 
-  // Diagnostic route & non-sensitive env-state probe
+  // Diagnostic route & non-sensitive env-state probe (Admin-only)
   registerDebugRoutes(app, {
     isServerlessRuntime,
-    supabaseAnonInitialized: Boolean(supabaseAnon),
-    supabaseAdminInitialized: Boolean(supabaseAdmin),
+    supabaseAnonInitialized: Boolean(activeSupabaseAnon),
+    supabaseAdminInitialized: Boolean(activeSupabaseAdmin),
     serializeJson: safeJsonStringify,
+    middleware: requireAdmin,
   });
 
-  app.use('/api/admin', requireAdminAuth);
+  // ---------------------------------------------------------------------------
+  // AUTOMATIC CUSTOMER PROFILE SYNC (Idempotent, Authenticated Users Only)
+  // Creates or safely updates public.profiles linked to auth.users.id.
+  // Strictly preserves existing roles and NEVER auto-grants admin privileges.
+  // ---------------------------------------------------------------------------
+  app.post('/api/auth/sync-profile', async function handleSyncProfile(req: Request, res: Response) {
+    try {
+      const authHeader = req.headers.authorization;
+      const bearerMatch = typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(.+)$/i) : null;
+      if (!bearerMatch || !bearerMatch[1].trim()) {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Missing authentication token.',
+        });
+      }
+
+      const token = bearerMatch[1].trim();
+      const authClient = activeSupabaseAdmin || activeSupabaseAnon;
+      if (!authClient) {
+        return res.status(503).json({
+          success: false,
+          error: 'Authentication service is temporarily unavailable.',
+        });
+      }
+
+      const { data: { user: authUser }, error: authError } = await authClient.auth.getUser(token);
+      if (authError || !authUser) {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized: Invalid or expired session token.',
+        });
+      }
+
+      const dbClient = activeSupabaseAdmin || activeCreateUserClient(token);
+      if (!dbClient) {
+        return res.status(503).json({
+          success: false,
+          error: 'Account service is temporarily unavailable.',
+        });
+      }
+
+      const { fullName, phone, avatarUrl } = req.body || {};
+      const { profile, error: profErr } = await ensureCustomerProfileRow(dbClient, authUser, {
+        fullName: typeof fullName === 'string' ? fullName : undefined,
+        phone: typeof phone === 'string' ? phone : undefined,
+        avatarUrl: typeof avatarUrl === 'string' ? avatarUrl : undefined,
+      });
+
+      if (profErr || !profile) {
+        console.error('[auth/sync-profile] Failed to sync profile for user:', authUser.id, profErr);
+        return res.status(500).json({
+          success: false,
+          error: 'Unable to synchronize your account profile right now. Please try signing in again.',
+        });
+      }
+
+      const emailConfirmed = Boolean(authUser.email_confirmed_at || authUser.confirmed_at);
+
+      return res.json({
+        success: true,
+        profile: {
+          id: profile.id,
+          email: profile.email || authUser.email || '',
+          full_name: profile.full_name || '',
+          phone: profile.phone || '',
+          role: String(profile.role || 'customer').trim().toLowerCase() === 'admin' ? 'admin' : 'customer',
+          avatar_url: profile.avatar_url || null,
+          shipping_address: profile.shipping_address || null,
+        },
+        emailConfirmed,
+      });
+    } catch (err: any) {
+      console.error('[auth/sync-profile] Exception:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to synchronize account profile.',
+      });
+    }
+  });
+
+  app.use('/api/admin', requireAdmin);
 
   // ---------------------------------------------------------------------------
   // RETIRED PAYPAL NOTICE
@@ -1025,9 +1233,19 @@ export function createApiApp(): express.Express {
   });
 
   // ---------------------------------------------------------------------------
-  // SECURE ORDER CREATION & DATABASE PERSISTENCE API
+  // ORDER CREATION API (Disabled in Direct WhatsApp Mode; pluggable for future payment gateway)
   // ---------------------------------------------------------------------------
   app.post('/api/orders/create', async function handleCreateOrder(req: Request, res: Response) {
+    if (!isOrderBackendEnabled) {
+      return res.status(410).json({
+        success: false,
+        code: 'DIRECT_WHATSAPP_MODE',
+        error:
+          'Shopcart is running in Direct WhatsApp Ordering mode. Customer orders are placed directly via https://wa.me/918547515968 without a backend order endpoint.',
+        whatsappUrl: 'https://wa.me/918547515968',
+      });
+    }
+
     let acquiredOrderLock = '';
     let acquiredUtrLock = '';
 
@@ -1060,12 +1278,13 @@ export function createApiApp(): express.Express {
         customerNotes,
       } = req.body || {};
 
-      if (!supabaseAdmin) {
+      if (!activeSupabaseAdmin) {
+        console.error('[orders/create] SERVER_CONFIG_ERROR: SUPABASE_SERVICE_ROLE_KEY is missing in server environment.');
         return res.status(500).json({
           success: false,
           code: 'SERVER_CONFIG_ERROR',
           error:
-            'Server configuration required: Add SUPABASE_SERVICE_ROLE_KEY in AI Studio Secrets (for preview) or Vercel Environment Variables (for production) so orders can be saved to Supabase.',
+            'We are temporarily unable to process orders right now. Please try again shortly or contact Shopcart support on WhatsApp.',
         });
       }
 
@@ -1235,30 +1454,20 @@ export function createApiApp(): express.Express {
 
       let verifiedAuthUser: any = null;
       if (req.headers.authorization) {
-        const authCheck = await verifySupabaseBearerToken(req);
-        if (authCheck.errorStatus === 403 && authCheck.user && supabaseAdmin) {
+        const authCheck = await verifyBearer(req);
+        if (authCheck.errorStatus === 403 && authCheck.user && activeSupabaseAdmin) {
           // Ensure authenticated customer has a baseline customer profile row so FK / RPC ownership checks succeed
-          const safeEmail = String(authCheck.user.email || cleanCustomerEmail || '').trim();
-          const { error: upsertProfErr } = await supabaseAdmin
-            .from('profiles')
-            .upsert(
-              {
-                id: authCheck.user.id,
-                email: safeEmail,
-                full_name:
-                  String(authCheck.user.user_metadata?.full_name || cleanCustomerName || '').trim() ||
-                  safeEmail.split('@')[0] ||
-                  'Customer',
-                role: 'customer',
-              },
-              { onConflict: 'id', ignoreDuplicates: true }
-            );
-          if (upsertProfErr) {
+          const { profile: ensuredProfile, error: upsertProfErr } = await ensureCustomerProfileRow(
+            activeSupabaseAdmin,
+            authCheck.user,
+            { fullName: cleanCustomerName, phone: cleanPhone }
+          );
+          if (upsertProfErr || !ensuredProfile) {
             console.error('[orders/create] Failed to ensure customer profile row:', upsertProfErr);
             return res.status(403).json({
               success: false,
               code: 'PROFILE_VERIFICATION_FAILED',
-              error: authCheck.errorMessage || 'Forbidden: Unable to verify customer profile.',
+              error: 'Unable to verify your customer account profile. Please sign in again.',
             });
           }
           verifiedAuthUser = authCheck.user;
@@ -1276,14 +1485,14 @@ export function createApiApp(): express.Express {
           return res.status(403).json({
             success: false,
             code: 'OWNERSHIP_MISMATCH',
-            error: 'Forbidden: Ownership mismatch — supplied userId does not match the authenticated Supabase user.',
+            error: 'Forbidden: Ownership mismatch — supplied userId does not match the authenticated account.',
           });
         }
       } else if (cleanSuppliedUserId) {
         return res.status(401).json({
           success: false,
           code: 'AUTH_REQUIRED_FOR_USER_ID',
-          error: 'Unauthorized: Authenticated Supabase session is required to associate an order with a user account.',
+          error: 'Unauthorized: Sign in is required to place an order under your account.',
         });
       }
 
@@ -1380,7 +1589,7 @@ export function createApiApp(): express.Express {
         acquiredUtrLock = cleanUtr;
       }
 
-      const { data: existingOrderNumRow, error: orderNumCheckErr } = await supabaseAdmin
+      const { data: existingOrderNumRow, error: orderNumCheckErr } = await activeSupabaseAdmin
         .from('orders')
         .select('id')
         .eq('order_number', cleanOrderNumber)
@@ -1397,12 +1606,12 @@ export function createApiApp(): express.Express {
         return res.status(409).json({
           success: false,
           code: 'DUPLICATE_ORDER_NUMBER',
-          error: `Duplicate Order Number: Order "${cleanOrderNumber}" has already been placed.`,
+          error: `Duplicate Order Number: Order "${cleanOrderNumber}" already exists.`,
         });
       }
 
       if (cleanUtr) {
-        const { data: existingPayRows, error: payCheckErr } = await supabaseAdmin
+        const { data: existingPayRows, error: payCheckErr } = await activeSupabaseAdmin
           .from('payment_records')
           .select('id, transaction_reference')
           .ilike('transaction_reference', cleanUtr)
@@ -1426,7 +1635,7 @@ export function createApiApp(): express.Express {
       }
 
       const uniqueProductIds = Array.from(qtyByProduct.keys());
-      const prodRes = await supabaseAdmin
+      const prodRes = await activeSupabaseAdmin
         .from('products')
         .select('id, name, price, gst_rate, is_active, image_url, images')
         .in('id', uniqueProductIds);
@@ -1438,11 +1647,11 @@ export function createApiApp(): express.Express {
         return res.status(500).json({
           success: false,
           code: 'MISSING_GST_SCHEMA',
-          error: 'Database GST configuration missing: public.products.gst_rate column is required before commercial checkout.',
+          error: 'Tax configuration is temporarily unavailable. Please try again shortly.',
         });
       }
 
-      const invRes = await supabaseAdmin
+      const invRes = await activeSupabaseAdmin
         .from('inventory')
         .select('product_id, stock_count')
         .in('product_id', uniqueProductIds);
@@ -1664,14 +1873,14 @@ export function createApiApp(): express.Express {
 
           if (!finalScreenshotUrl) {
             try {
-              const { data: upData, error: upErr } = await supabaseAdmin.storage
+              const { data: upData, error: upErr } = await activeSupabaseAdmin.storage
                 .from('product-images')
                 .upload(`receipts/${filename}`, Buffer.from(screenshotBytesBase64, 'base64'), {
                   contentType: screenshotMimeType,
                   upsert: true,
                 });
               if (!upErr && upData?.path) {
-                const { data: pub } = supabaseAdmin.storage.from('product-images').getPublicUrl(upData.path);
+                const { data: pub } = activeSupabaseAdmin.storage.from('product-images').getPublicUrl(upData.path);
                 if (pub?.publicUrl) finalScreenshotUrl = pub.publicUrl;
               }
             } catch {
@@ -1799,7 +2008,7 @@ export function createApiApp(): express.Express {
       let savedOrderStatus = desiredOrderStatus;
       let savedPaymentStatus = desiredPaymentStatus;
 
-      let { data: rpcResult, error: rpcErr } = await supabaseAdmin.rpc('create_complete_order', {
+      let { data: rpcResult, error: rpcErr } = await activeSupabaseAdmin.rpc('create_complete_order', {
         p_order: rpcOrderPayload,
         p_items: authoritativeItems.map((item) => ({
           product_id: item.productId,
@@ -1843,11 +2052,11 @@ export function createApiApp(): express.Express {
         rpcErrCode !== '23505' &&
         rpcErrCode !== '42501' &&
         (rpcErrCode === '23514' ||
-          /unsupported payment method|12-character|invalid upi utr|transaction reference|gst configuration error|gst_rate is not configured|requires an explicit gst rate|deduct_product_inventory|does not exist|could not find the function|check constraint|orders_status_check|payment_status/i.test(
+          /unsupported payment method|12-character|invalid upi utr|transaction reference|utr.*required|invalid initial order status|invalid initial payment status|user account or profile does not exist|stock_quantity|gst configuration error|gst_rate is not configured|requires an explicit gst rate|deduct_product_inventory|does not exist|could not find the function|check constraint|orders_status_check|payment_status/i.test(
             rpcErrMsg
           ));
 
-      // Safe backward-compatible fallback when live Supabase RPC or CHECK constraints have not yet executed whatsapp_commerce_upgrade.sql
+      // Safe backward-compatible fallback when live Supabase RPC or CHECK constraints have not yet executed multi_customer_orders_fix.sql
       if (isLegacyRpcIncompatible) {
         console.warn('[orders/create] Using direct Supabase fallback for WhatsApp order:', cleanOrderNumber);
 
@@ -1856,7 +2065,7 @@ export function createApiApp(): express.Express {
         let orderInsertErr: any = null;
 
         for (let attempt = 0; attempt < 5; attempt++) {
-          const insertRes = await supabaseAdmin
+          const insertRes = await activeSupabaseAdmin
             .from('orders')
             .insert(insertPayload)
             .select('id')
@@ -1872,7 +2081,7 @@ export function createApiApp(): express.Express {
           const errMessage = String(orderInsertErr?.message || '');
           const errCode = String(orderInsertErr?.code || '');
 
-          // Gracefully adapt to legacy CHECK constraint before whatsapp_commerce_upgrade.sql is applied
+          // Gracefully adapt to legacy CHECK constraint before SQL migration is applied
           if (errCode === '23514' || /check constraint/i.test(errMessage)) {
             let adapted = false;
             if (insertPayload.status === 'pending_confirmation') {
@@ -1925,7 +2134,7 @@ export function createApiApp(): express.Express {
 
         const fallbackOrderId = String(insertedOrder.id);
 
-        const { error: itemsInsertErr } = await supabaseAdmin
+        const { error: itemsInsertErr } = await activeSupabaseAdmin
           .from('order_items')
           .insert(
             authoritativeItems.map((item) => ({
@@ -1942,7 +2151,7 @@ export function createApiApp(): express.Express {
 
         if (itemsInsertErr) {
           console.error('[orders/create] Fallback order_items insert failed:', itemsInsertErr);
-          await supabaseAdmin.from('orders').delete().eq('id', fallbackOrderId);
+          await activeSupabaseAdmin.from('orders').delete().eq('id', fallbackOrderId);
           return res.status(500).json({
             success: false,
             error: itemsInsertErr.message || 'Failed to persist order items.',
@@ -1952,7 +2161,7 @@ export function createApiApp(): express.Express {
 
         // Deduct inventory once per distinct product_id using canonical 4-arg RPC (with safe 2-arg fallback for older DBs)
         for (const [pId, totalQty] of qtyByProduct.entries()) {
-          let { data: deducted, error: stockErr } = await supabaseAdmin.rpc('deduct_product_inventory', {
+          let { data: deducted, error: stockErr } = await activeSupabaseAdmin.rpc('deduct_product_inventory', {
             p_product_id: pId,
             p_quantity: totalQty,
             p_order_number: cleanOrderNumber,
@@ -1963,7 +2172,7 @@ export function createApiApp(): express.Express {
             stockErr &&
             /could not find the function|does not exist/i.test(stockErr.message || '')
           ) {
-            const legacyStockRes = await supabaseAdmin.rpc('deduct_product_inventory', {
+            const legacyStockRes = await activeSupabaseAdmin.rpc('deduct_product_inventory', {
               p_product_id: pId,
               p_quantity: totalQty,
             });
@@ -1978,8 +2187,8 @@ export function createApiApp(): express.Express {
               deducted,
               stockErr,
             });
-            await supabaseAdmin.from('order_items').delete().eq('order_id', fallbackOrderId);
-            await supabaseAdmin.from('orders').delete().eq('id', fallbackOrderId);
+            await activeSupabaseAdmin.from('order_items').delete().eq('order_id', fallbackOrderId);
+            await activeSupabaseAdmin.from('orders').delete().eq('id', fallbackOrderId);
             const errText = stockErr?.message || `Insufficient stock or duplicate inventory deduction for product ${pId}.`;
             const mappedStatus = /insufficient stock/i.test(errText) || deducted === false ? 400 : 500;
             return res.status(mappedStatus).json({
@@ -1991,7 +2200,7 @@ export function createApiApp(): express.Express {
         }
 
         // Persist WhatsApp payment_records row (with safe fallback to pending_admin_verification if legacy CHECK constraint active)
-        let { error: payInsErr } = await supabaseAdmin.from('payment_records').insert({
+        let { error: payInsErr } = await activeSupabaseAdmin.from('payment_records').insert({
           order_id: fallbackOrderId,
           payment_method: normalizedPaymentMethod,
           amount: authoritativeTotalAmount,
@@ -2001,7 +2210,7 @@ export function createApiApp(): express.Express {
           raw_details: paymentRawDetails,
         });
         if (payInsErr && savedPaymentStatus === 'not_required_yet' && /check constraint|23514/i.test(`${payInsErr.code || ''} ${payInsErr.message || ''}`)) {
-          const retryPay = await supabaseAdmin.from('payment_records').insert({
+          const retryPay = await activeSupabaseAdmin.from('payment_records').insert({
             order_id: fallbackOrderId,
             payment_method: normalizedPaymentMethod,
             amount: authoritativeTotalAmount,
@@ -2014,7 +2223,7 @@ export function createApiApp(): express.Express {
         }
         if (payInsErr) {
           console.warn(
-            '[orders/create] Non-fatal payment_records insert warning (apply whatsapp_commerce_upgrade.sql to enable WhatsApp payment audit rows):',
+            '[orders/create] Non-fatal payment_records insert warning (apply multi_customer_orders_fix.sql to enable WhatsApp payment audit rows):',
             payInsErr.message
           );
         }
@@ -2152,14 +2361,15 @@ export function createApiApp(): express.Express {
         order: {
           id: orderId,
           order_number: cleanOrderNumber,
-          status: 'pending_confirmation',
-          db_status: 'order_placed',
+          user_id: verifiedUserId,
+          status: savedOrderStatus,
+          db_status: savedOrderStatus,
           status_label: 'Pending Confirmation',
           tracking_number: trackingNumber,
           carrier,
           estimated_delivery_date: estimatedDeliveryISO,
           payment_method: normalizedPaymentMethod,
-          payment_status: 'pending_admin_verification',
+          payment_status: savedPaymentStatus,
           subtotal: serverSubtotal,
           discount_amount: serverDiscount,
           shipping_fee: serverShippingFee,
@@ -2168,13 +2378,14 @@ export function createApiApp(): express.Express {
         },
         orderId,
         orderNumber: cleanOrderNumber,
-        status: 'pending_confirmation',
-        dbStatus: 'order_placed',
+        userId: verifiedUserId,
+        status: savedOrderStatus,
+        dbStatus: savedOrderStatus,
         statusLabel: 'Pending Confirmation',
         trackingNumber,
         carrier,
         estimatedDeliveryDate: estimatedDeliveryISO,
-        paymentStatus: 'pending_admin_verification',
+        paymentStatus: savedPaymentStatus,
         transactionReference: cleanUtr || null,
         screenshotUrl: finalScreenshotUrl || null,
         aiAnalysis: trustedAiAnalysis,
@@ -2191,7 +2402,7 @@ export function createApiApp(): express.Express {
         isStoredInSupabase: true,
         message: isWhatsappCheckout
           ? 'Order saved as Pending Confirmation. Continue on WhatsApp to confirm and receive payment instructions.'
-          : 'Order created successfully. Details recorded for administrative bank ledger verification.',
+          : 'Order created successfully. Details recorded for administrative verification.',
       });
     } catch (err: any) {
       console.error('Exception in /api/orders/create:', err);
@@ -2508,19 +2719,43 @@ export function createApiApp(): express.Express {
     try {
       const adminDb = (req as any).adminSupabase;
       if (!adminDb) {
-        return res.status(503).json({ error: 'Supabase client is not initialized for admin session' });
+        return res.status(503).json({ error: 'Database client is not initialized for admin session.' });
       }
-      const productId = req.params.id;
+      const productId = String(req.params.id || '').trim();
+      if (!productId) {
+        return res.status(400).json({ error: 'Invalid product ID.' });
+      }
+
+      // Preserve historical customer orders: block hard deletion if referenced by any order_items row
+      const { data: linkedItems, error: refErr } = await adminDb
+        .from('order_items')
+        .select('id')
+        .eq('product_id', productId)
+        .limit(1);
+
+      if (refErr) {
+        return res.status(500).json({ error: `Unable to verify product order history: ${refErr.message}` });
+      }
+
+      if (Array.isArray(linkedItems) && linkedItems.length > 0) {
+        return res.status(409).json({
+          success: false,
+          code: 'PRODUCT_IN_EXISTING_ORDERS',
+          error:
+            'This product is linked to existing customer orders and cannot be permanently deleted. Archive or deactivate it instead to hide it from the storefront while preserving order history.',
+        });
+      }
+
       try {
         await adminDb.from('inventory').delete().eq('product_id', productId);
       } catch {
-        // ignore
+        // ignore missing inventory row
       }
       const { error } = await adminDb.from('products').delete().eq('id', productId);
       if (error) {
         return res.status(400).json({ error: error.message });
       }
-      return res.json({ success: true });
+      return res.json({ success: true, deletedProductId: productId });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
     }
@@ -2769,149 +3004,271 @@ export function createApiApp(): express.Express {
   });
 
   // ---------------------------------------------------------------------------
-  // ADMIN ORDERS MANAGEMENT APIS
+  // ADMIN ORDERS & CUSTOMERS MANAGEMENT APIS
+  // Returns ALL customers' orders and profiles across all accounts (never filtered by admin user_id).
   // ---------------------------------------------------------------------------
-  app.get('/api/admin/orders', async (req: Request, res: Response) => {
+  app.get('/api/admin/customers', async (req: Request, res: Response) => {
     try {
       const adminDb = (req as any).adminSupabase;
-      const ordersMap = new Map<string, any>();
-
-      serverOrdersStore.forEach((ord, num) => {
-        ordersMap.set(num, ord);
-      });
-
-      if (adminDb) {
-        try {
-          let dbOrders: any[] | null = null;
-
-          const { data: joinedOrders, error: ordErr } = await adminDb
-            .from('orders')
-            .select('*, order_items(*, product:products(id, name, price, image_url, images, category_name)), payment_records(*)')
-            .order('created_at', { ascending: false });
-
-          if (!ordErr && joinedOrders) {
-            dbOrders = joinedOrders;
-          } else {
-            const { data: baseOrders, error: baseErr } = await adminDb
-              .from('orders')
-              .select('*, order_items(*), payment_records(*)')
-              .order('created_at', { ascending: false });
-            if (!baseErr && baseOrders) {
-              dbOrders = baseOrders;
-            } else {
-              console.warn('Error querying orders in /api/admin/orders:', ordErr?.message || baseErr?.message);
-            }
-          }
-
-          if (dbOrders && dbOrders.length > 0) {
-            const userIds = Array.from(new Set(dbOrders.map((o: any) => o.user_id).filter(Boolean)));
-            const profileMap = new Map<string, any>();
-            if (userIds.length > 0) {
-              try {
-                const { data: profs } = await adminDb
-                  .from('profiles')
-                  .select('id, full_name, email, phone, role, avatar_url, shipping_address')
-                  .in('id', userIds);
-                if (profs) {
-                  profs.forEach((p: any) => profileMap.set(p.id, p));
-                }
-              } catch (pErr) {
-                console.warn('Profiles query warning in /api/admin/orders:', pErr);
-              }
-            }
-
-            const missingProductIds = new Set<string>();
-            dbOrders.forEach((o: any) => {
-              (o.order_items || []).forEach((it: any) => {
-                if (it.product_id && (!it.product || !it.product.image_url)) {
-                  missingProductIds.add(it.product_id);
-                }
-              });
-            });
-
-            const productLookup = new Map<string, any>();
-            if (missingProductIds.size > 0) {
-              try {
-                const { data: prods } = await adminDb
-                  .from('products')
-                  .select('id, name, price, image_url, images, category_name')
-                  .in('id', Array.from(missingProductIds));
-                if (prods) {
-                  prods.forEach((p: any) => productLookup.set(p.id, p));
-                }
-              } catch (prodErr) {
-                console.warn('Products lookup warning in /api/admin/orders:', prodErr);
-              }
-            }
-
-            dbOrders.forEach((row: any) => {
-              const pay = row.payment_records?.[0] || {};
-              const shipAddr = row.shipping_address || {};
-              const custProfile = row.user_id ? profileMap.get(row.user_id) : null;
-
-              const normalizedItems = (row.order_items || []).map((it: any) => {
-                const prod = it.product || productLookup.get(it.product_id) || {};
-                const firstImg =
-                  it.product_image ||
-                  prod.image_url ||
-                  (Array.isArray(prod.images) ? prod.images[0] : null) ||
-                  '/placeholder-product.png';
-
-                return {
-                  ...it,
-                  product_id: it.product_id || prod.id,
-                  product_name: it.product_name || prod.name || 'Shopcart Product',
-                  product_image: firstImg,
-                  unit_price: Number(it.unit_price || prod.price || 0),
-                  quantity: Number(it.quantity || 1),
-                  total_price: Number(it.total_price || (it.unit_price * it.quantity) || 0),
-                  subtotal: Number(it.total_price || (it.unit_price * it.quantity) || 0),
-                  product: prod,
-                };
-              });
-
-              const normalizedOrder = {
-                ...row,
-                customer_name: row.customer_name || shipAddr.fullName || custProfile?.full_name || row.guest_email || 'Customer',
-                customer_email: row.customer_email || shipAddr.email || custProfile?.email || row.guest_email || '',
-                customer_phone: row.customer_phone || shipAddr.phone || custProfile?.phone || '',
-                customer_profile: custProfile,
-                order_items: normalizedItems,
-                paymentMethod: row.payment_method || pay.payment_method || 'all_upi',
-                paymentStatus: row.payment_status || pay.payment_status || 'pending_admin_verification',
-                transactionReference: row.transaction_reference || pay.transaction_reference || null,
-                screenshot_url: row.screenshot_url || pay.screenshot_url || null,
-                ai_analysis: row.ai_analysis || pay.ai_analysis || null,
-                ai_confidence_score: row.ai_confidence_score ?? pay.ai_confidence_score ?? null,
-                ai_recommendation: row.ai_recommendation || pay.ai_recommendation || null,
-                suspicious_indicators: row.suspicious_indicators || pay.suspicious_indicators || [],
-                verified_at: row.verified_at || pay.verified_at || null,
-                verified_by: row.verified_by || pay.verified_by || null,
-                rejection_reason: row.rejection_reason || pay.rejection_reason || null,
-                shipping_address: shipAddr,
-              };
-
-              ordersMap.set(row.order_number || row.id, normalizedOrder);
-            });
-          }
-        } catch (dbErr: any) {
-          console.warn('Exception querying Supabase orders:', dbErr?.message);
-        }
+      if (!adminDb) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database connection unavailable for administrative customers query.',
+        });
       }
 
-      const includeArchived = req.query.includeArchived === 'true';
+      const { data, error } = await adminDb
+        .from('profiles')
+        .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+        .order('created_at', { ascending: false });
 
-      const allOrders = Array.from(ordersMap.values())
-        .filter((o) => (includeArchived ? true : !o.is_archived_by_admin))
-        .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+      if (error) {
+        const mapped = mapAdminDbError(error, 'Failed to fetch customer directory', Boolean(activeSupabaseAdmin));
+        return res.status(mapped.status).json({
+          success: false,
+          error: mapped.message,
+        });
+      }
 
       return res.json({
         success: true,
-        count: allOrders.length,
-        orders: allOrders,
+        count: (data || []).length,
+        customers: data || [],
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Failed to fetch admin orders' });
+      return res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to fetch customer directory',
+      });
+    }
+  });
+
+  app.get('/api/admin/orders', async (req: Request, res: Response) => {
+    try {
+      const adminDb = (req as any).adminSupabase;
+      if (!adminDb) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database connection unavailable for administrative orders query.',
+        });
+      }
+
+      let dbOrders: any[] | null = null;
+      let queryError: any = null;
+
+      // Authoritative query across ALL customers (never filtered by admin user_id)
+      const { data: joinedOrders, error: ordErr } = await adminDb
+        .from('orders')
+        .select('*, order_items(*, product:products(id, name, price, image_url, images, category_name)), payment_records(*)')
+        .order('created_at', { ascending: false });
+
+      if (!ordErr && joinedOrders) {
+        dbOrders = joinedOrders;
+      } else {
+        const { data: baseOrders, error: baseErr } = await adminDb
+          .from('orders')
+          .select('*, order_items(*), payment_records(*)')
+          .order('created_at', { ascending: false });
+        if (!baseErr && baseOrders) {
+          dbOrders = baseOrders;
+        } else {
+          queryError = baseErr || ordErr;
+        }
+      }
+
+      if (queryError || dbOrders === null) {
+        console.error('[api/admin/orders] Failed to query orders from Supabase:', queryError);
+        const mapped = mapAdminDbError(queryError, 'Failed to load orders from database', Boolean(activeSupabaseAdmin));
+        return res.status(mapped.status === 400 ? 500 : mapped.status).json({
+          success: false,
+          error: mapped.message,
+        });
+      }
+
+      const normalizedList: any[] = [];
+
+      if (dbOrders.length > 0) {
+        const userIds = Array.from(new Set(dbOrders.map((o: any) => o.user_id).filter(Boolean)));
+        const profileMap = new Map<string, any>();
+        if (userIds.length > 0) {
+          try {
+            const { data: profs } = await adminDb
+              .from('profiles')
+              .select('id, full_name, email, phone, role, avatar_url, shipping_address')
+              .in('id', userIds);
+            if (profs) {
+              profs.forEach((p: any) => profileMap.set(p.id, p));
+            }
+          } catch (pErr) {
+            console.warn('Profiles query warning in /api/admin/orders:', pErr);
+          }
+        }
+
+        const missingProductIds = new Set<string>();
+        dbOrders.forEach((o: any) => {
+          (o.order_items || []).forEach((it: any) => {
+            if (it.product_id && (!it.product || !it.product.image_url)) {
+              missingProductIds.add(it.product_id);
+            }
+          });
+        });
+
+        const productLookup = new Map<string, any>();
+        if (missingProductIds.size > 0) {
+          try {
+            const { data: prods } = await adminDb
+              .from('products')
+              .select('id, name, price, image_url, images, category_name')
+              .in('id', Array.from(missingProductIds));
+            if (prods) {
+              prods.forEach((p: any) => productLookup.set(p.id, p));
+            }
+          } catch (prodErr) {
+            console.warn('Products lookup warning in /api/admin/orders:', prodErr);
+          }
+        }
+
+        dbOrders.forEach((row: any) => {
+          const pay = row.payment_records?.[0] || {};
+          const shipAddr = row.shipping_address || {};
+          const custProfile = row.user_id ? profileMap.get(row.user_id) : null;
+
+          const normalizedItems = (row.order_items || []).map((it: any) => {
+            const prod = it.product || productLookup.get(it.product_id) || {};
+            const firstImg =
+              it.product_image ||
+              prod.image_url ||
+              (Array.isArray(prod.images) ? prod.images[0] : null) ||
+              '/placeholder-product.png';
+
+            return {
+              ...it,
+              product_id: it.product_id || prod.id,
+              product_name: it.product_name || prod.name || 'Shopcart Product',
+              product_image: firstImg,
+              unit_price: Number(it.unit_price || prod.price || 0),
+              quantity: Number(it.quantity || 1),
+              total_price: Number(it.total_price || (it.unit_price * it.quantity) || 0),
+              subtotal: Number(it.total_price || (it.unit_price * it.quantity) || 0),
+              product: prod,
+            };
+          });
+
+          const normalizedOrder = {
+            ...row,
+            customer_name: row.customer_name || shipAddr.fullName || custProfile?.full_name || row.guest_email || 'Customer',
+            customer_email: row.customer_email || shipAddr.email || custProfile?.email || row.guest_email || '',
+            customer_phone: row.customer_phone || shipAddr.phone || custProfile?.phone || '',
+            customer_profile: custProfile,
+            order_items: normalizedItems,
+            paymentMethod: row.payment_method || pay.payment_method || 'whatsapp',
+            paymentStatus: row.payment_status || pay.payment_status || 'not_required_yet',
+            transactionReference: row.transaction_reference || pay.transaction_reference || null,
+            screenshot_url: row.screenshot_url || pay.screenshot_url || null,
+            ai_analysis: row.ai_analysis || pay.ai_analysis || null,
+            ai_confidence_score: row.ai_confidence_score ?? pay.ai_confidence_score ?? null,
+            ai_recommendation: row.ai_recommendation || pay.ai_recommendation || null,
+            suspicious_indicators: row.suspicious_indicators || pay.suspicious_indicators || [],
+            verified_at: row.verified_at || pay.verified_at || null,
+            verified_by: row.verified_by || pay.verified_by || null,
+            rejection_reason: row.rejection_reason || pay.rejection_reason || null,
+            shipping_address: shipAddr,
+          };
+
+          normalizedList.push(normalizedOrder);
+        });
+      }
+
+      normalizedList.sort(
+        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      );
+
+      const activeCount = normalizedList.filter((o) => !o.is_archived_by_admin).length;
+      const archivedCount = normalizedList.filter((o) => Boolean(o.is_archived_by_admin)).length;
+
+      const includeArchived = req.query.includeArchived === 'true';
+      const archivedOnly = req.query.archivedOnly === 'true';
+      const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : 'all';
+      const searchQuery = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+      let filteredOrders = normalizedList.filter((o) => {
+        if (archivedOnly) return Boolean(o.is_archived_by_admin);
+        if (!includeArchived && o.is_archived_by_admin) return false;
+        return true;
+      });
+
+      if (statusFilter && statusFilter !== 'all') {
+        filteredOrders = filteredOrders.filter((o) => {
+          const st = String(o.status || '').trim().toLowerCase();
+          if (statusFilter === 'pending_confirmation' || statusFilter === 'order_placed') {
+            return st === 'pending_confirmation' || st === 'order_placed' || st === 'pending';
+          }
+          return st === statusFilter;
+        });
+      }
+
+      if (searchQuery) {
+        filteredOrders = filteredOrders.filter((o) => {
+          const ship = o.shipping_address || {};
+          const itemNames = Array.isArray(o.order_items)
+            ? o.order_items.map((it: any) => String(it.product_name || '')).join(' ')
+            : '';
+          const haystack = [
+            o.order_number,
+            o.customer_name,
+            o.customer_email,
+            o.guest_email,
+            o.customer_phone,
+            o.tracking_number,
+            ship.fullName,
+            ship.email,
+            ship.phone,
+            ship.city,
+            ship.state,
+            ship.postalCode,
+            ship.pinCode,
+            itemNames,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          return haystack.includes(searchQuery);
+        });
+      }
+
+      const totalCount = filteredOrders.length;
+      const rawPage = req.query.page !== undefined ? Number(req.query.page) : undefined;
+      const rawPageSize = req.query.pageSize !== undefined ? Number(req.query.pageSize) : undefined;
+      const hasPagination =
+        rawPage !== undefined &&
+        rawPageSize !== undefined &&
+        Number.isFinite(rawPage) &&
+        Number.isFinite(rawPageSize) &&
+        rawPageSize > 0;
+
+      const pageSize = hasPagination ? Math.min(200, Math.max(1, Math.floor(rawPageSize!))) : Math.max(1, totalCount);
+      const totalPages = hasPagination ? Math.max(1, Math.ceil(totalCount / pageSize)) : 1;
+      const page = hasPagination ? Math.min(totalPages, Math.max(1, Math.floor(rawPage!))) : 1;
+      const pagedOrders = hasPagination
+        ? filteredOrders.slice((page - 1) * pageSize, page * pageSize)
+        : filteredOrders;
+
+      return res.json({
+        success: true,
+        count: pagedOrders.length,
+        totalCount,
+        activeCount,
+        archivedCount,
+        page,
+        pageSize,
+        totalPages,
+        orders: pagedOrders,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to fetch admin orders',
+      });
     }
   });
 
@@ -2927,6 +3284,7 @@ export function createApiApp(): express.Express {
       } = req.body || {};
 
       const validStatuses = [
+        'pending_confirmation',
         'order_placed',
         'confirmed',
         'processing',
@@ -3029,19 +3387,34 @@ export function createApiApp(): express.Express {
             updatePayload.payment_status = 'refunded';
           }
 
-          const { error: updateErr } = await adminDb
+          let persistedStatus = status;
+          let { error: updateErr } = await adminDb
             .from('orders')
             .update(updatePayload)
             .eq('id', existingOrder.id);
 
+          // Graceful fallback if unmigrated DB CHECK constraint rejects 'pending_confirmation'
+          if (
+            updateErr &&
+            status === 'pending_confirmation' &&
+            (updateErr.code === '23514' || /check constraint|orders_status_check/i.test(updateErr.message || ''))
+          ) {
+            persistedStatus = 'order_placed';
+            const retryRes = await adminDb
+              .from('orders')
+              .update({ ...updatePayload, status: persistedStatus })
+              .eq('id', existingOrder.id);
+            updateErr = retryRes.error;
+          }
+
           if (updateErr) {
-            if (!supabaseAdmin && (updateErr.code === '42501' || /permission denied/i.test(updateErr.message || ''))) {
-              const mapped = mapAdminDbError(updateErr, 'Failed to update order status');
+            if (!activeSupabaseAdmin && (updateErr.code === '42501' || /permission denied/i.test(updateErr.message || ''))) {
+              const mapped = mapAdminDbError(updateErr, 'Failed to update order status', Boolean(activeSupabaseAdmin));
               return res.status(mapped.status).json({ error: mapped.message });
             }
 
             const minimalPayload: Record<string, any> = {
-              status,
+              status: persistedStatus,
               updated_at: timestamp,
             };
             if (adminNotes !== undefined) minimalPayload.admin_notes = adminNotes;
@@ -3058,7 +3431,7 @@ export function createApiApp(): express.Express {
               .update(minimalPayload)
               .eq('id', existingOrder.id);
             if (minErr) {
-              const mapped = mapAdminDbError(minErr, 'Database error updating order status');
+              const mapped = mapAdminDbError(minErr, 'Database error updating order status', Boolean(activeSupabaseAdmin));
               return res.status(mapped.status).json({ error: mapped.message });
             }
           }
@@ -3232,9 +3605,169 @@ export function createApiApp(): express.Express {
     }
   });
 
+  // Safe Permanent Deletion for Unpaid Pending Orders ONLY.
+  // Confirmed, processing, shipped, delivered, cancelled, or financially paid/verified/refunded orders CANNOT be hard-deleted;
+  // they must be archived instead to preserve financial and audit history.
+  app.delete('/api/admin/orders/:orderId', async (req: Request, res: Response) => {
+    try {
+      const adminDb = (req as any).adminSupabase;
+      if (!adminDb) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database connection unavailable for administrative order deletion.',
+        });
+      }
+
+      const { orderId } = req.params;
+      const { row: existingOrder, error: lookupErr } = await resolveTargetOrderRow(adminDb, {
+        orderId,
+        selectColumns: 'id, order_number, status, payment_status',
+      });
+
+      if (lookupErr) {
+        const mapped = mapAdminDbError(lookupErr, 'Database error looking up order', Boolean(activeSupabaseAdmin));
+        return res.status(mapped.status).json({ success: false, error: mapped.message });
+      }
+
+      if (!existingOrder) {
+        return res.status(404).json({ success: false, error: `Order "${orderId}" not found.` });
+      }
+
+      const { data: orderItems } = await adminDb
+        .from('order_items')
+        .select('id, product_id, quantity')
+        .eq('order_id', existingOrder.id);
+
+      const { data: paymentRows } = await adminDb
+        .from('payment_records')
+        .select('id, payment_status')
+        .eq('order_id', existingOrder.id);
+
+      const normalizedOrderStatus = String(existingOrder.status || '').trim().toLowerCase();
+      const pendingDeletableStatuses = new Set(['pending_confirmation', 'order_placed', 'pending']);
+      const protectedPaymentStatuses = new Set(['verified', 'paid', 'completed', 'refunded']);
+
+      const orderPayStatus = String(existingOrder.payment_status || '').trim().toLowerCase();
+      const hasProtectedPayment =
+        protectedPaymentStatuses.has(orderPayStatus) ||
+        (Array.isArray(paymentRows) &&
+          paymentRows.some((p: any) =>
+            protectedPaymentStatuses.has(String(p?.payment_status || '').trim().toLowerCase())
+          ));
+
+      if (!pendingDeletableStatuses.has(normalizedOrderStatus) || hasProtectedPayment) {
+        return res.status(400).json({
+          success: false,
+          code: 'ORDER_DELETE_RESTRICTED',
+          error:
+            'Only unpaid Pending Confirmation orders can be permanently deleted. Archive this order instead to preserve order and financial audit history.',
+        });
+      }
+
+      // Restore deducted stock safely before deleting order rows
+      const restoreQtyByProduct = new Map<string, number>();
+      try {
+        const { data: deductions } = await adminDb
+          .from('inventory_deductions')
+          .select('id, product_id, quantity')
+          .eq('order_id', existingOrder.id);
+
+        if (Array.isArray(deductions) && deductions.length > 0) {
+          deductions.forEach((d: any) => {
+            const pId = String(d.product_id || '').trim();
+            const q = Number(d.quantity || 0);
+            if (pId && q > 0) {
+              restoreQtyByProduct.set(pId, (restoreQtyByProduct.get(pId) || 0) + q);
+            }
+          });
+          await adminDb.from('inventory_deductions').delete().eq('order_id', existingOrder.id);
+        } else if (Array.isArray(orderItems) && orderItems.length > 0) {
+          orderItems.forEach((it: any) => {
+            const pId = String(it.product_id || '').trim();
+            const q = Number(it.quantity || 0);
+            if (pId && q > 0) {
+              restoreQtyByProduct.set(pId, (restoreQtyByProduct.get(pId) || 0) + q);
+            }
+          });
+        }
+      } catch {
+        if (Array.isArray(orderItems) && orderItems.length > 0) {
+          orderItems.forEach((it: any) => {
+            const pId = String(it.product_id || '').trim();
+            const q = Number(it.quantity || 0);
+            if (pId && q > 0) {
+              restoreQtyByProduct.set(pId, (restoreQtyByProduct.get(pId) || 0) + q);
+            }
+          });
+        }
+      }
+
+      for (const [productId, restoreQty] of restoreQtyByProduct.entries()) {
+        try {
+          const { data: invRow } = await adminDb
+            .from('inventory')
+            .select('stock_count')
+            .eq('product_id', productId)
+            .maybeSingle();
+          if (invRow && Number.isFinite(Number(invRow.stock_count))) {
+            await adminDb
+              .from('inventory')
+              .update({
+                stock_count: Number(invRow.stock_count) + restoreQty,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('product_id', productId);
+          }
+        } catch (stockRestoreErr) {
+          console.warn('[admin/orders/delete] Stock restore warning for product:', productId, stockRestoreErr);
+        }
+      }
+
+      // Cleanly remove child records strictly scoped to existingOrder.id
+      try {
+        await adminDb.from('order_shipment_updates').delete().eq('order_id', existingOrder.id);
+      } catch {
+        // Optional table
+      }
+      await adminDb.from('payment_records').delete().eq('order_id', existingOrder.id);
+      await adminDb.from('order_items').delete().eq('order_id', existingOrder.id);
+
+      const { error: deleteOrderErr } = await adminDb
+        .from('orders')
+        .delete()
+        .eq('id', existingOrder.id);
+
+      if (deleteOrderErr) {
+        const mapped = mapAdminDbError(deleteOrderErr, 'Failed to permanently delete pending order', Boolean(activeSupabaseAdmin));
+        return res.status(mapped.status).json({ success: false, error: mapped.message });
+      }
+
+      // Remove from local in-memory mirror if present
+      serverOrdersStore.forEach((ord, key) => {
+        if (ord.id === existingOrder.id || ord.order_number === existingOrder.order_number) {
+          serverOrdersStore.delete(key);
+        }
+      });
+      saveOrdersToDisk();
+
+      return res.json({
+        success: true,
+        deletedOrderId: existingOrder.id,
+        orderNumber: existingOrder.order_number,
+        restoredItemsCount: restoreQtyByProduct.size,
+        message: `Pending order ${existingOrder.order_number} permanently deleted and inventory restored.`,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to delete pending order',
+      });
+    }
+  });
+
   app.post('/api/orders/:orderId/cancel', async (req: Request, res: Response) => {
     try {
-      const verification = await verifySupabaseBearerToken(req);
+      const verification = await verifyBearer(req);
       if (verification.errorStatus || !verification.user) {
         return res.status(verification.errorStatus || 401).json({
           error: verification.errorMessage || 'Unauthorized: Sign in required to cancel an order.',
@@ -3251,6 +3784,7 @@ export function createApiApp(): express.Express {
       }
 
       const timestamp = new Date().toISOString();
+      const eligibleStatuses = ['pending_confirmation', 'order_placed', 'confirmed', 'processing'];
 
       for (const ord of serverOrdersStore.values()) {
         if (ord.id === orderId || ord.order_number === orderId) {
@@ -3258,7 +3792,6 @@ export function createApiApp(): express.Express {
             return res.status(403).json({ error: 'Forbidden: You can only cancel your own orders.' });
           }
 
-          const eligibleStatuses = ['order_placed', 'confirmed', 'processing'];
           if (!eligibleStatuses.includes(ord.status)) {
             return res.status(400).json({
               error: `Order cannot be cancelled in status "${ord.status}". Contact support if shipped.`,
@@ -3294,7 +3827,7 @@ export function createApiApp(): express.Express {
       }
       saveOrdersToDisk();
 
-      const dbClient = supabaseAdmin || verification.userClient;
+      const dbClient = activeSupabaseAdmin || verification.userClient;
       if (dbClient) {
         const isUuid = UUID_REGEX.test(orderId);
         let existingQuery = dbClient.from('orders').select('id, user_id, status');
@@ -3305,7 +3838,6 @@ export function createApiApp(): express.Express {
           if (!isAdmin && existingDbOrder.user_id !== callerId) {
             return res.status(403).json({ error: 'Forbidden: You can only cancel your own orders.' });
           }
-          const eligibleStatuses = ['order_placed', 'confirmed', 'processing'];
           if (!eligibleStatuses.includes(existingDbOrder.status)) {
             return res.status(400).json({
               error: `Order cannot be cancelled in status "${existingDbOrder.status}". Contact support if shipped.`,
@@ -3400,7 +3932,23 @@ export function createApiApp(): express.Express {
 
   app.get('/api/orders/customer/:userId', async (req: Request, res: Response) => {
     try {
-      const verification = await verifySupabaseBearerToken(req);
+      let verification = await verifyBearer(req);
+      // If authenticated customer does not yet have a profiles row, auto-provision it as 'customer'
+      if (verification.errorStatus === 403 && verification.user) {
+        const bootstrapDb = activeSupabaseAdmin || verification.userClient;
+        if (bootstrapDb) {
+          const { profile } = await ensureCustomerProfileRow(bootstrapDb, verification.user);
+          if (profile) {
+            verification = {
+              ...verification,
+              profile,
+              errorStatus: undefined,
+              errorMessage: undefined,
+            };
+          }
+        }
+      }
+
       if (verification.errorStatus || !verification.user) {
         return res.status(verification.errorStatus || 401).json({
           error: verification.errorMessage || 'Unauthorized: Sign in required to view customer orders.',
@@ -3419,46 +3967,30 @@ export function createApiApp(): express.Express {
 
       const includeHidden = req.query.includeHidden === 'true';
 
-      const customerOrders: any[] = [];
-      serverOrdersStore.forEach((ord) => {
-        if (ord.user_id === userId) {
-          if (includeHidden || !ord.is_hidden_by_customer) {
-            customerOrders.push(ord);
-          }
-        }
-      });
-
-      const dbClient = supabaseAdmin || verification.userClient;
+      const dbClient = activeSupabaseAdmin || verification.userClient;
       if (dbClient && userId) {
-        try {
-          let query = dbClient
-            .from('orders')
-            .select('*, order_items(*), payment_records(*)')
-            .eq('user_id', userId);
+        let query = dbClient
+          .from('orders')
+          .select('*, order_items(*), payment_records(*)')
+          .eq('user_id', userId);
 
-          if (!includeHidden) {
-            query = query.eq('is_hidden_by_customer', false);
-          }
-
-          const { data, error } = await query.order('created_at', { ascending: false });
-          if (!error && data) {
-            const map = new Map<string, any>();
-            customerOrders.forEach((o) => map.set(o.order_number, o));
-            data.forEach((o: any) => map.set(o.order_number, o));
-            const merged = Array.from(map.values()).sort(
-              (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-            );
-            return res.json({ success: true, count: merged.length, orders: merged });
-          }
-        } catch (dbErr) {
-          console.warn('DB customer orders error:', dbErr);
+        if (!includeHidden) {
+          query = query.eq('is_hidden_by_customer', false);
         }
+
+        const { data, error } = await query.order('created_at', { ascending: false });
+        if (error) {
+          return res.status(500).json({
+            success: false,
+            error: 'Unable to load your order history right now.',
+          });
+        }
+
+        const ordersList = Array.isArray(data) ? data : [];
+        return res.json({ success: true, count: ordersList.length, orders: ordersList });
       }
 
-      customerOrders.sort(
-        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
-      return res.json({ success: true, count: customerOrders.length, orders: customerOrders });
+      return res.json({ success: true, count: 0, orders: [] });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || 'Failed to fetch customer orders' });
     }
@@ -4307,9 +4839,9 @@ export function createApiApp(): express.Express {
   });
 
   // ---------------------------------------------------------------------------
-  // SUPABASE STATUS / VERIFY / SAVE DIAGNOSTIC APIS
+  // SUPABASE STATUS / VERIFY / SAVE DIAGNOSTIC APIS (Strictly Admin-Only)
   // ---------------------------------------------------------------------------
-  app.get('/api/supabase/status', async (_req: Request, res: Response) => {
+  app.get('/api/supabase/status', requireAdmin, async (_req: Request, res: Response) => {
     const currentUrl = (process.env.VITE_SUPABASE_URL || supabaseUrl || '').trim();
     const currentKey = (process.env.VITE_SUPABASE_ANON_KEY || supabaseAnonKey || '').trim();
 
@@ -4320,7 +4852,7 @@ export function createApiApp(): express.Express {
         configured: false,
         isLive: false,
         url: currentUrl ? `${currentUrl.slice(0, 15)}...` : '',
-        message: 'Supabase credentials are not configured in environment or .env file. Running in local storage fallback mode.',
+        message: 'Supabase credentials are not configured in environment or .env file.',
       });
     }
 
@@ -4373,7 +4905,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/supabase/verify', async (req: Request, res: Response) => {
+  app.post('/api/supabase/verify', requireAdmin, async (req: Request, res: Response) => {
     try {
       const { url, anonKey } = req.body || {};
 
@@ -4397,7 +4929,7 @@ export function createApiApp(): express.Express {
           success: false,
           step: 'categories',
           latencyMs: Date.now() - startTime,
-          message: `Categories query failed: ${catErr.message}. Ensure supabase/schema.sql has been executed in the Supabase SQL Editor.`,
+          message: `Categories query failed: ${catErr.message}.`,
         });
       }
 
@@ -4441,26 +4973,8 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/supabase/save', async (req: Request, res: Response) => {
+  app.post('/api/supabase/save', requireAdmin, async (req: Request, res: Response) => {
     try {
-      const existingUrl = (process.env.VITE_SUPABASE_URL || '').trim();
-      const existingAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();
-      if (existingUrl && existingAnonKey) {
-        const verification = await verifySupabaseBearerToken(req);
-        if (verification.errorStatus) {
-          return res.status(verification.errorStatus).json({
-            success: false,
-            message: verification.errorMessage,
-          });
-        }
-        const normalizedRole = String(verification.profile?.role || '').trim().toLowerCase();
-        if (normalizedRole !== 'admin') {
-          return res.status(403).json({
-            success: false,
-            message: 'Forbidden: Only administrators can modify server Supabase credentials.',
-          });
-        }
-      }
 
       if (isServerlessRuntime) {
         return res.status(400).json({

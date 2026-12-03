@@ -33,6 +33,7 @@ import {
   Phone,
   Mail,
   Store,
+  ChevronLeft,
   ChevronRight,
   Database,
   Lock,
@@ -92,13 +93,16 @@ import {
   fetchProducts,
   fetchAdminProducts,
 } from '../services/productService';
-import { buildCustomerWhatsAppChatUrl } from '../utils/whatsapp';
+import { buildCustomerWhatsAppChatUrl, SHOPCART_WHATSAPP_NUMBER_DISPLAY } from '../utils/whatsapp';
+import { ENABLE_ADMIN_ORDER_MANAGEMENT } from '../config/commerce';
 import { ProductImageGalleryEditor } from '../components/admin/ProductImageGalleryEditor';
 import {
   updateOrderStatus,
   updateOrderTracking,
   addShipmentUpdate,
-  fetchAllAdminOrders,
+  fetchAdminOrdersWithMeta,
+  deleteAdminPendingOrder,
+  fetchAdminCustomers,
   cancelOrderByAdmin,
   archiveAdminOrder,
 } from '../services/orderService';
@@ -128,7 +132,6 @@ interface AdminPageProps {
   initialSection?: AdminSection;
   onSectionChange?: (section: AdminSection) => void;
   onNavigate: (page: PageView, params?: any) => void;
-  onOpenSupabaseModal?: () => void;
 }
 
 export type AdminSection =
@@ -148,19 +151,31 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   initialSection = 'dashboard',
   onSectionChange,
   onNavigate,
-  onOpenSupabaseModal,
 }) => {
   const { user, logout, refreshProfile } = useAuth();
   const { showToast } = useToast();
 
-  const [activeSection, setActiveSection] = useState<AdminSection>(initialSection);
+  const isOrderManagedSection = (sec?: AdminSection) =>
+    sec === 'orders' || sec === 'payments' || sec === 'analytics';
+
+  const resolveAllowedSection = (sec?: AdminSection): AdminSection => {
+    if (!ENABLE_ADMIN_ORDER_MANAGEMENT && isOrderManagedSection(sec)) {
+      return 'dashboard';
+    }
+    return sec || 'dashboard';
+  };
+
+  const [activeSection, setActiveSection] = useState<AdminSection>(() =>
+    resolveAllowedSection(initialSection)
+  );
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   // Sync active section when initialSection prop changes (e.g. from browser back/forward or direct route)
   useEffect(() => {
-    if (initialSection && initialSection !== activeSection) {
-      setActiveSection(initialSection);
+    const allowed = resolveAllowedSection(initialSection);
+    if (allowed !== activeSection) {
+      setActiveSection(allowed);
     }
   }, [initialSection]);
 
@@ -185,16 +200,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [dbPingLatency, setDbPingLatency] = useState<number | null>(null);
   const [isPingingDb, setIsPingingDb] = useState(false);
 
-  // Search & Filters
+  // Search, Filters & Pagination
+  const [ordersLoadError, setOrdersLoadError] = useState<string | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [orderViewMode, setOrderViewMode] = useState<'active' | 'archived'>('active');
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersPageSize, setOrdersPageSize] = useState(15);
   const [adminCancellingOrder, setAdminCancellingOrder] = useState<any | null>(null);
   const [adminCancellationReason, setAdminCancellationReason] = useState('Customer requested cancellation');
   const [adminCancellationNotes, setAdminCancellationNotes] = useState('');
   const [isSubmittingAdminCancel, setIsSubmittingAdminCancel] = useState(false);
   const [adminArchivingOrder, setAdminArchivingOrder] = useState<any | null>(null);
   const [isSubmittingAdminArchive, setIsSubmittingAdminArchive] = useState(false);
+  const [adminDeletingOrder, setAdminDeletingOrder] = useState<any | null>(null);
+  const [isSubmittingAdminDelete, setIsSubmittingAdminDelete] = useState(false);
   const [orderNotesDrawerOrder, setOrderNotesDrawerOrder] = useState<any | null>(null);
   const [orderNotesInput, setOrderNotesInput] = useState('');
   const [isSavingOrderNotes, setIsSavingOrderNotes] = useState(false);
@@ -410,20 +430,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [isLoadingReviews, setIsLoadingReviews] = useState(false);
   const [reviewStatusFilter, setReviewStatusFilter] = useState<'all' | 'approved' | 'hidden' | 'pending' | 'rejected'>('all');
 
-  // Fetch all administrative records from Supabase
+  // Fetch administrative records from Supabase (Products, Categories, Customers, Inventory)
   const loadAdminData = async () => {
     setIsLoading(true);
+    setOrdersLoadError(null);
     try {
+      // 1. Fetch Orders only when backend order management is enabled
+      if (ENABLE_ADMIN_ORDER_MANAGEMENT) {
+        const adminOrdersRes = await fetchAdminOrdersWithMeta({ includeArchived: true });
+        if (adminOrdersRes.error) {
+          setOrdersLoadError(adminOrdersRes.error);
+        } else {
+          setOrders(adminOrdersRes.orders);
+        }
+      } else {
+        setOrders([]);
+      }
+
+      // 2. Fetch Products for Admin (all products including archived, ordered newest first)
+      const prodRes = await fetchAdminProducts();
+      setProducts(prodRes.products || []);
+
+      // 3. Fetch Categories
       if (isSupabaseConfigured()) {
-        // 1. Fetch Orders with Items, Payments, and Archive status
-        const adminOrders = await fetchAllAdminOrders({ includeArchived: true });
-        setOrders(adminOrders);
-
-        // 2. Fetch Products for Admin (all products including archived, ordered newest first)
-        const prodRes = await fetchAdminProducts();
-        setProducts(prodRes.products || []);
-
-        // 3. Fetch Categories
         const { data: catsData } = await supabase
           .from('categories')
           .select('*')
@@ -431,17 +460,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         if (catsData && catsData.length > 0) {
           setCategories(catsData);
         }
+      }
 
-        // 4. Fetch Customers
-        const { data: profsData } = await supabase
+      // 4. Fetch registered customers via Admin RLS on public.profiles (with server API fallback)
+      if (isSupabaseConfigured()) {
+        const { data: profData, error: profErr } = await supabase
           .from('profiles')
-          .select('*')
+          .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
           .order('created_at', { ascending: false });
-        if (profsData) {
-          setCustomers(profsData);
+        if (!profErr && Array.isArray(profData)) {
+          setCustomers(profData);
+        } else if (ENABLE_ADMIN_ORDER_MANAGEMENT) {
+          const custRes = await fetchAdminCustomers();
+          if (custRes.customers) {
+            setCustomers(custRes.customers);
+          }
         }
+      }
 
-        // 5. Fetch Payment Records
+      // 5. Fetch Payment Records only when backend order management is enabled
+      if (ENABLE_ADMIN_ORDER_MANAGEMENT && isSupabaseConfigured()) {
         const { data: paymentsData } = await supabase
           .from('payment_records')
           .select('*')
@@ -450,36 +488,31 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           setPaymentRecords(paymentsData);
         }
       } else {
-        loadLocalOrders();
+        setPaymentRecords([]);
       }
-    } catch (err) {
-      console.warn('Error loading admin data from Supabase:', err);
-      loadLocalOrders();
+    } catch (err: any) {
+      console.warn('Error loading admin data:', err);
+      if (ENABLE_ADMIN_ORDER_MANAGEMENT) {
+        setOrdersLoadError(err?.message || 'Unable to load store records right now.');
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
-  const loadLocalOrders = () => {
-    try {
-      const local = JSON.parse(localStorage.getItem('shopcart_orders') || '[]');
-      setOrders(local);
-    } catch {
-      setOrders([]);
-    }
-  };
-
-  // Realtime order synchronization
+  // Load admin data on mount (subscribe to order updates only when order backend is enabled)
   useEffect(() => {
     loadAdminData();
 
-    // 1. Listen for local events across checkout and customer actions
+    if (!ENABLE_ADMIN_ORDER_MANAGEMENT) {
+      return;
+    }
+
     const handleLocalOrderUpdate = () => {
       loadAdminData();
     };
     window.addEventListener('shopcart-orders-updated', handleLocalOrderUpdate);
 
-    // 2. Supabase Realtime channel subscription on orders
     let channel: any = null;
     if (isSupabaseConfigured()) {
       try {
@@ -574,7 +607,35 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const activeOrdersCount = useMemo(() => orders.filter((o) => !o.is_archived_by_admin).length, [orders]);
   const archivedOrdersCount = useMemo(() => orders.filter((o) => !!o.is_archived_by_admin).length, [orders]);
 
-  // Filtered orders with active/archived separation, all 8 statuses & search
+  // Determine if an order is eligible for permanent deletion (unpaid Pending Confirmation orders only)
+  const canPermanentlyDeleteOrder = (ord: any): boolean => {
+    const rawStatus = String(ord?.status || '').trim().toLowerCase();
+    const isPendingStatus =
+      rawStatus === 'pending_confirmation' ||
+      rawStatus === 'order_placed' ||
+      rawStatus === 'pending';
+    if (!isPendingStatus) return false;
+
+    const pay = ord?.payment_records?.[0] || {};
+    const payStatus = String(ord?.payment_status || ord?.paymentStatus || pay?.payment_status || '')
+      .trim()
+      .toLowerCase();
+    const protectedPayStatuses = ['verified', 'paid', 'completed', 'refunded'];
+    if (protectedPayStatuses.includes(payStatus)) return false;
+
+    if (
+      Array.isArray(ord?.payment_records) &&
+      ord.payment_records.some((pr: any) =>
+        protectedPayStatuses.includes(String(pr?.payment_status || '').trim().toLowerCase())
+      )
+    ) {
+      return false;
+    }
+
+    return true;
+  };
+
+  // Filtered orders with active/archived separation, all statuses & multi-field search
   const filteredOrders = useMemo(() => {
     return orders.filter((ord) => {
       const isArchived = !!ord.is_archived_by_admin;
@@ -585,22 +646,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         orderStatusFilter === 'all' ||
         normalizeOrderStatus(ord.status) === normalizeOrderStatus(orderStatusFilter);
 
-      const q = orderSearchQuery.toLowerCase();
+      const q = orderSearchQuery.trim().toLowerCase();
+      const itemNames = Array.isArray(ord.order_items)
+        ? ord.order_items.map((it: any) => String(it.product_name || '')).join(' ').toLowerCase()
+        : '';
       const searchMatch =
         !q ||
         (ord.order_number || '').toLowerCase().includes(q) ||
+        (ord.customer_email || '').toLowerCase().includes(q) ||
         (ord.guest_email || '').toLowerCase().includes(q) ||
+        (ord.shipping_address?.email || '').toLowerCase().includes(q) ||
         (ord.customer_name || '').toLowerCase().includes(q) ||
         (ord.customer_phone || '').toLowerCase().includes(q) ||
         (ord.tracking_number || '').toLowerCase().includes(q) ||
         (ord.carrier || '').toLowerCase().includes(q) ||
         (ord.shipping_address?.fullName || '').toLowerCase().includes(q) ||
         (ord.shipping_address?.phone || '').toLowerCase().includes(q) ||
-        (ord.shipping_address?.city || '').toLowerCase().includes(q);
+        (ord.shipping_address?.city || '').toLowerCase().includes(q) ||
+        itemNames.includes(q);
 
       return statusMatch && searchMatch;
     });
   }, [orders, orderStatusFilter, orderSearchQuery, orderViewMode]);
+
+  const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ordersPageSize));
+  const safeOrdersPage = Math.min(ordersPage, totalOrderPages);
+  const paginatedOrders = useMemo(() => {
+    const startIdx = (safeOrdersPage - 1) * ordersPageSize;
+    return filteredOrders.slice(startIdx, startIdx + ordersPageSize);
+  }, [filteredOrders, safeOrdersPage, ordersPageSize]);
+
+  useEffect(() => {
+    setOrdersPage(1);
+  }, [orderSearchQuery, orderStatusFilter, orderViewMode, ordersPageSize]);
 
   const hasValidProductGst = (p: Product) =>
     typeof p.gstRate === 'number' && Number.isFinite(p.gstRate) && p.gstRate >= 0 && p.gstRate <= 100;
@@ -937,13 +1015,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const handleConfirmAdminArchive = async () => {
     if (!adminArchivingOrder) return;
     setIsSubmittingAdminArchive(true);
+    const nextArchiveState = !Boolean(adminArchivingOrder.is_archived_by_admin);
     try {
       const res = await archiveAdminOrder(
-        adminArchivingOrder.id || adminArchivingOrder.order_number
+        adminArchivingOrder.id || adminArchivingOrder.order_number,
+        nextArchiveState
       );
       if (res.success) {
         showToast(
-          `Order #${adminArchivingOrder.order_number} archived. Financial records preserved.`,
+          nextArchiveState
+            ? `Order #${adminArchivingOrder.order_number} archived. Financial records preserved.`
+            : `Order #${adminArchivingOrder.order_number} restored to active pipeline.`,
           'success'
         );
         setAdminArchivingOrder(null);
@@ -953,15 +1035,46 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           (selectedOrderDetails.id === adminArchivingOrder.id ||
             selectedOrderDetails.order_number === adminArchivingOrder.order_number)
         ) {
-          setSelectedOrderDetails((prev: any) => ({ ...prev, is_archived_by_admin: true }));
+          setSelectedOrderDetails((prev: any) => ({ ...prev, is_archived_by_admin: nextArchiveState }));
         }
       } else {
-        showToast(res.message || 'Failed to archive order', 'error');
+        showToast(res.message || 'Failed to update archive status', 'error');
       }
     } catch (err: any) {
-      showToast(err.message || 'Error archiving order', 'error');
+      showToast(err.message || 'Error updating archive status', 'error');
     } finally {
       setIsSubmittingAdminArchive(false);
+    }
+  };
+
+  const handleConfirmPermanentDeleteOrder = async () => {
+    if (!adminDeletingOrder) return;
+    setIsSubmittingAdminDelete(true);
+    try {
+      const res = await deleteAdminPendingOrder(
+        adminDeletingOrder.id || adminDeletingOrder.order_number
+      );
+      if (res.success) {
+        showToast(
+          res.message || `Pending order #${adminDeletingOrder.order_number} permanently deleted.`,
+          'success'
+        );
+        if (
+          selectedOrderDetails &&
+          (selectedOrderDetails.id === adminDeletingOrder.id ||
+            selectedOrderDetails.order_number === adminDeletingOrder.order_number)
+        ) {
+          setSelectedOrderDetails(null);
+        }
+        setAdminDeletingOrder(null);
+        loadAdminData();
+      } else {
+        showToast(res.message || 'Unable to permanently delete this order.', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Error deleting pending order', 'error');
+    } finally {
+      setIsSubmittingAdminDelete(false);
     }
   };
 
@@ -1849,18 +1962,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // Navigation Item List
-  const navItems = [
+  // Navigation Item List (DB-backed Orders/Payments/Analytics hidden in Direct WhatsApp Mode)
+  const navItems: Array<{
+    id: AdminSection;
+    label: string;
+    icon: any;
+    badge?: string | number | null;
+    count?: number;
+  }> = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'orders', label: 'Orders', icon: Package, badge: pendingOrders > 0 ? pendingOrders : null },
+    ...(ENABLE_ADMIN_ORDER_MANAGEMENT
+      ? [{ id: 'orders' as AdminSection, label: 'Orders', icon: Package, badge: pendingOrders > 0 ? pendingOrders : null }]
+      : []),
     { id: 'products', label: 'Products', icon: ShoppingBag, count: products.length },
     { id: 'categories', label: 'Categories', icon: Layers, count: categories.length },
     { id: 'customers', label: 'Customers', icon: Users, count: customers.length },
     { id: 'inventory', label: 'Inventory', icon: Boxes, badge: lowStockProducts > 0 ? `${lowStockProducts} Low` : null },
-    { id: 'payments', label: 'Payments', icon: CreditCard, badge: pendingUpiPayments.length > 0 ? `${pendingUpiPayments.length} Check` : null },
+    ...(ENABLE_ADMIN_ORDER_MANAGEMENT
+      ? [{ id: 'payments' as AdminSection, label: 'Payments', icon: CreditCard, badge: pendingUpiPayments.length > 0 ? `${pendingUpiPayments.length} Check` : null }]
+      : []),
     { id: 'videos', label: 'Demo Videos', icon: Video },
     { id: 'reviews', label: 'Product Reviews', icon: MessageSquare },
-    { id: 'analytics', label: 'Sales Analytics', icon: BarChart3 },
+    ...(ENABLE_ADMIN_ORDER_MANAGEMENT
+      ? [{ id: 'analytics' as AdminSection, label: 'Sales Analytics', icon: BarChart3 }]
+      : []),
     { id: 'settings', label: 'Admin Profile', icon: ShieldCheck },
   ];
 
@@ -2052,18 +2177,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <span className="text-xs uppercase font-mono font-bold tracking-wider text-[#0b5c37]">
                 Staff Console · {activeSection.toUpperCase()}
               </span>
-              <button
-                onClick={() => onOpenSupabaseModal?.()}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase border cursor-pointer transition-colors ${
-                  isSupabaseConfigured()
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                    : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                }`}
-                title="Click to view or update Supabase database connection"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${isSupabaseConfigured() ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                <span>{isSupabaseConfigured() ? 'LIVE SUPABASE (POSTGRESQL)' : 'LOCAL STORAGE FALLBACK'}</span>
-              </button>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase border bg-emerald-50 text-emerald-800 border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span>Store Online</span>
+              </span>
             </div>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight mt-1 capitalize">
               {activeSection === 'dashboard'
@@ -2078,22 +2195,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           <div className="flex items-center gap-2.5">
             <button
-              onClick={() => onOpenSupabaseModal?.()}
-              className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
-              title="Open Supabase Database Configuration & Diagnostics"
-            >
-              <Database className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">Database Config</span>
-            </button>
-
-            <button
               onClick={loadAdminData}
               disabled={isLoading}
               className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 shadow-2xs transition-colors flex items-center gap-2 cursor-pointer"
-              title="Refresh all database tables"
+              title="Refresh store orders, inventory, and customers"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[#0b5c37]' : 'text-slate-500'}`} />
-              <span className="hidden sm:inline">Sync Database</span>
+              <span className="hidden sm:inline">Refresh Data</span>
             </button>
 
             {activeSection === 'products' && (
@@ -2127,9 +2235,181 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
 
         {/* ===================================================================== */}
-        {/* 1. DASHBOARD OVERVIEW (ALL 7 CORE METRICS + RECENT ORDERS) */}
+        {/* 1. DASHBOARD OVERVIEW */}
         {/* ===================================================================== */}
-        {activeSection === 'dashboard' && (
+        {activeSection === 'dashboard' && !ENABLE_ADMIN_ORDER_MANAGEMENT && (
+          <div className="space-y-6">
+            {/* Direct WhatsApp Ordering Mode Banner */}
+            <div className="p-4 sm:p-5 bg-emerald-50/80 rounded-2xl border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 border border-emerald-300 text-[#0b5c37] flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Direct WhatsApp Ordering Active ({SHOPCART_WHATSAPP_NUMBER_DISPLAY})
+                  </h3>
+                  <p className="text-xs text-slate-600 max-w-2xl">
+                    Customer Buy Now and Cart checkouts open WhatsApp directly with product links, prices, and delivery addresses. Manage your storefront catalog, categories, images, and stock levels below.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  handleSelectSection('products');
+                  setIsAddProductOpen(true);
+                }}
+                className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Product</span>
+              </button>
+            </div>
+
+            {/* Catalog & Store KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-bold uppercase tracking-wider">Total Products</span>
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#0b5c37] flex items-center justify-center">
+                    <ShoppingBag className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="text-2xl font-black text-slate-900 tabular-nums">{totalProducts}</div>
+                <div className="text-[11px] text-slate-500">
+                  {products.filter((p) => p.isActive !== false).length} active ·{' '}
+                  {products.filter((p) => p.isActive === false).length} archived
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-bold uppercase tracking-wider">Categories</span>
+                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                    <Layers className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="text-2xl font-black text-slate-900 tabular-nums">{categories.length}</div>
+                <button
+                  onClick={() => handleSelectSection('categories')}
+                  className="text-[11px] text-[#0b5c37] font-bold hover:underline cursor-pointer"
+                >
+                  Manage Categories →
+                </button>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-bold uppercase tracking-wider">Registered Users</span>
+                  <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
+                    <Users className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="text-2xl font-black text-slate-900 tabular-nums">{totalCustomers}</div>
+                <button
+                  onClick={() => handleSelectSection('customers')}
+                  className="text-[11px] text-teal-700 font-bold hover:underline cursor-pointer"
+                >
+                  View Directory →
+                </button>
+              </div>
+
+              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="text-xs font-bold uppercase tracking-wider">Low Stock (≤ 5)</span>
+                  <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                </div>
+                <div className="text-2xl font-black text-rose-600 tabular-nums">
+                  {lowStockProducts} item{lowStockProducts === 1 ? '' : 's'}
+                </div>
+                <button
+                  onClick={() => handleSelectSection('inventory')}
+                  className="text-[11px] text-[#0b5c37] font-bold hover:underline cursor-pointer"
+                >
+                  Manage Inventory →
+                </button>
+              </div>
+            </div>
+
+            {/* Recent Products Quick-Manage Table */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Recent Catalog Products</h3>
+                  <p className="text-xs text-slate-500">Quick access to edit prices, images, visibility, and stock</p>
+                </div>
+                <button
+                  onClick={() => handleSelectSection('products')}
+                  className="text-xs font-bold text-[#0b5c37] hover:text-[#08482b] cursor-pointer"
+                >
+                  Manage All Products →
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-y border-slate-200">
+                    <tr>
+                      <th className="py-3 px-4">Product</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Price</th>
+                      <th className="py-3 px-4">Stock</th>
+                      <th className="py-3 px-4">Visibility</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {products.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                          No products found in catalog yet. Click &quot;Add Product&quot; to publish your first item.
+                        </td>
+                      </tr>
+                    ) : (
+                      products.slice(0, 6).map((prod) => (
+                        <tr key={prod.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3 px-4 font-bold text-slate-900 max-w-[240px] truncate">
+                            {prod.name}
+                          </td>
+                          <td className="py-3 px-4 text-slate-600">{prod.category}</td>
+                          <td className="py-3 px-4 font-bold text-[#0b5c37] tabular-nums">
+                            {formatPrice(prod.price)}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-bold text-slate-700">
+                            {prod.stockCount} units
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                prod.isActive !== false
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              }`}
+                            >
+                              {prod.isActive !== false ? 'Active' : 'Archived'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              onClick={() => handleStartEditProduct(prod)}
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-[#0b5c37] hover:text-white text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSection === 'dashboard' && ENABLE_ADMIN_ORDER_MANAGEMENT && (
           <div className="space-y-6">
             {/* 7 Core KPI Cards Grid */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2351,9 +2631,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         )}
 
         {/* ===================================================================== */}
-        {/* 2. ORDER MANAGEMENT (ALL 8 CANONICAL STATUSES + TRACKING) */}
+        {/* 2. ORDER MANAGEMENT (Active only when backend order management is enabled) */}
         {/* ===================================================================== */}
-        {activeSection === 'orders' && (
+        {ENABLE_ADMIN_ORDER_MANAGEMENT && activeSection === 'orders' && (
           <div className="space-y-5">
             {/* View Mode Toggle: Active Pipeline vs Archived Records */}
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3 flex-wrap">
@@ -2442,6 +2722,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
 
+            {ordersLoadError && (
+              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Unable to load customer orders</p>
+                    <p className="text-rose-700 mt-0.5">{ordersLoadError}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadAdminData}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shrink-0 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {/* Orders Table */}
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
@@ -2449,8 +2748,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
                     <tr>
                       <th className="py-3.5 px-4">Order # &amp; Date</th>
-                      <th className="py-3.5 px-4">Customer Details</th>
-                      <th className="py-3.5 px-4">Checkout Method &amp; Ref</th>
+                      <th className="py-3.5 px-4">Customer &amp; Delivery</th>
+                      <th className="py-3.5 px-4">Products &amp; Qty</th>
                       <th className="py-3.5 px-4">Grand Total</th>
                       <th className="py-3.5 px-4">Logistics &amp; ETA</th>
                       <th className="py-3.5 px-4">Payment Status</th>
@@ -2459,14 +2758,43 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredOrders.length === 0 ? (
+                    {isLoading && orders.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-12 text-center text-xs text-slate-400">
-                          No matching customer orders found.
+                        <td colSpan={8} className="py-12 text-center text-xs text-slate-500">
+                          <div className="inline-flex items-center gap-2 font-medium">
+                            <RefreshCw className="w-4 h-4 animate-spin text-[#0b5c37]" />
+                            <span>Loading all customer orders...</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-12 text-center text-xs text-slate-500">
+                          <div className="space-y-1">
+                            <p className="font-bold text-slate-700">
+                              {orderViewMode === 'archived'
+                                ? 'No archived orders found.'
+                                : orderSearchQuery || orderStatusFilter !== 'all'
+                                ? 'No customer orders match your current search or status filter.'
+                                : 'No customer orders have been placed yet.'}
+                            </p>
+                            {(orderSearchQuery || orderStatusFilter !== 'all') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOrderSearchQuery('');
+                                  setOrderStatusFilter('all');
+                                }}
+                                className="mt-2 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
+                              >
+                                Clear Filters
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ) : (
-                      filteredOrders.map((ord) => {
+                      paginatedOrders.map((ord) => {
                         const pay = ord.payment_records?.[0] || {};
                         const rawMethod = (ord.paymentMethod || pay.payment_method || '').toLowerCase();
                         const rawRef = pay.transaction_reference || ord.transactionReference || '';
@@ -2563,24 +2891,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               )}
                             </td>
                             <td className="py-3.5 px-4">
-                              <span className="font-semibold text-slate-800 uppercase text-[11px] block">
-                                {isWhatsappOrder
-                                  ? 'WhatsApp Order'
-                                  : pMethod.includes('phonepe')
-                                  ? 'PhonePe (UPI)'
-                                  : pMethod.includes('gpay') || pMethod.includes('google')
-                                  ? 'Google Pay (UPI)'
-                                  : pMethod.includes('paytm')
-                                  ? 'Paytm (UPI)'
-                                  : 'Legacy UPI'}
-                              </span>
-                              {isWhatsappOrder ? (
-                                <span className="text-[10px] text-emerald-700 font-medium block">
-                                  {(ord.order_items || []).length} item{(ord.order_items || []).length === 1 ? '' : 's'} · WhatsApp
-                                </span>
+                              {Array.isArray(ord.order_items) && ord.order_items.length > 0 ? (
+                                <div className="space-y-0.5 max-w-[200px]">
+                                  {ord.order_items.slice(0, 2).map((it: any, idx: number) => (
+                                    <div key={it.id || idx} className="text-[11px] font-semibold text-slate-800 truncate" title={`${it.product_name} × ${it.quantity}`}>
+                                      {it.product_name || 'Product'}{' '}
+                                      <span className="font-mono text-emerald-700">×{it.quantity || 1}</span>
+                                    </div>
+                                  ))}
+                                  {ord.order_items.length > 2 && (
+                                    <span className="text-[10px] text-slate-500 block">
+                                      +{ord.order_items.length - 2} more item{ord.order_items.length - 2 === 1 ? '' : 's'}
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] text-slate-400 block">
+                                    {isWhatsappOrder ? 'WhatsApp Order' : `Legacy UPI${ref && ref !== 'N/A' ? ` · ${ref}` : ''}`}
+                                  </span>
+                                </div>
                               ) : (
-                                <span className="text-[10px] font-mono text-slate-500 truncate max-w-[130px] block" title={ref}>
-                                  UTR: {ref}
+                                <span className="text-[11px] font-semibold text-slate-700">
+                                  {isWhatsappOrder ? 'WhatsApp Order' : pMethod}
                                 </span>
                               )}
                             </td>
@@ -2689,6 +3019,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   </>
                                 )}
                               </button>
+
+                              {/* Permanent Delete Button: Strictly for unpaid Pending Confirmation orders */}
+                              {canPermanentlyDeleteOrder(ord) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setAdminDeletingOrder(ord)}
+                                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg border bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 transition-colors cursor-pointer inline-flex items-center gap-1"
+                                  title="Permanently delete unpaid pending order and restore inventory"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );
@@ -2697,6 +3040,60 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </tbody>
                 </table>
               </div>
+
+              {/* Pagination Bar */}
+              {filteredOrders.length > 0 && (
+                <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+                  <div className="flex items-center gap-3">
+                    <span>
+                      Showing{' '}
+                      <strong className="text-slate-900">
+                        {(safeOrdersPage - 1) * ordersPageSize + 1}
+                      </strong>
+                      –
+                      <strong className="text-slate-900">
+                        {Math.min(safeOrdersPage * ordersPageSize, filteredOrders.length)}
+                      </strong>{' '}
+                      of <strong className="text-slate-900">{filteredOrders.length}</strong> orders
+                    </span>
+                    <select
+                      value={ordersPageSize}
+                      onChange={(e) => setOrdersPageSize(Number(e.target.value))}
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                      aria-label="Orders per page"
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={15}>15 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeOrdersPage <= 1}
+                      onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <span className="px-3 py-1 font-mono text-[11px] font-bold text-slate-700">
+                      Page {safeOrdersPage} of {totalOrderPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeOrdersPage >= totalOrderPages}
+                      onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -3064,22 +3461,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3 px-4">Role</th>
                       <th className="py-3 px-4">Phone</th>
                       <th className="py-3 px-4">Registered Date</th>
-                      <th className="py-3 px-4 text-right">Orders &amp; Spend</th>
-                      <th className="py-3 px-4 text-right">Action</th>
+                      {ENABLE_ADMIN_ORDER_MANAGEMENT && (
+                        <>
+                          <th className="py-3 px-4 text-right">Orders &amp; Spend</th>
+                          <th className="py-3 px-4 text-right">Action</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredCustomers.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-12 text-center text-xs text-slate-400">
+                        <td
+                          colSpan={ENABLE_ADMIN_ORDER_MANAGEMENT ? 7 : 5}
+                          className="py-12 text-center text-xs text-slate-400"
+                        >
                           No registered customer accounts matching the search query.
                         </td>
                       </tr>
                     ) : (
                       filteredCustomers.map((c) => {
-                        const custOrders = orders.filter(
-                          (o) => o.user_id === c.id || o.guest_email === c.email
-                        );
+                        const custOrders = ENABLE_ADMIN_ORDER_MANAGEMENT
+                          ? orders.filter((o) => o.user_id === c.id || o.guest_email === c.email)
+                          : [];
                         const custSpend = custOrders.reduce(
                           (sum, o) => sum + Number(o.total_amount || 0),
                           0
@@ -3106,22 +3510,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <td className="py-3.5 px-4 text-slate-500">
                               {c.created_at ? new Date(c.created_at).toLocaleDateString() : 'Recent'}
                             </td>
-                            <td className="py-3.5 px-4 text-right">
-                              <span className="font-bold text-slate-900 block tabular-nums">
-                                {formatPrice(custSpend)}
-                              </span>
-                              <span className="text-[10px] text-slate-500">
-                                {custOrders.length} order{custOrders.length === 1 ? '' : 's'}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 text-right">
-                              <button
-                                onClick={() => setViewingCustomer(c)}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-[#0b5c37] hover:text-white text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                View History
-                              </button>
-                            </td>
+                            {ENABLE_ADMIN_ORDER_MANAGEMENT && (
+                              <>
+                                <td className="py-3.5 px-4 text-right">
+                                  <span className="font-bold text-slate-900 block tabular-nums">
+                                    {formatPrice(custSpend)}
+                                  </span>
+                                  <span className="text-[10px] text-slate-500">
+                                    {custOrders.length} order{custOrders.length === 1 ? '' : 's'}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 text-right">
+                                  <button
+                                    onClick={() => setViewingCustomer(c)}
+                                    className="px-2.5 py-1 bg-slate-100 hover:bg-[#0b5c37] hover:text-white text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
+                                  >
+                                    View History
+                                  </button>
+                                </td>
+                              </>
+                            )}
                           </tr>
                         );
                       })
@@ -3286,7 +3694,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* ===================================================================== */}
         {/* 7. PAYMENTS & VERIFICATION (UNIVERSAL UPI & AI FRAUD SCREENING) */}
         {/* ===================================================================== */}
-        {activeSection === 'payments' && (
+        {ENABLE_ADMIN_ORDER_MANAGEMENT && activeSection === 'payments' && (
           <div className="space-y-5">
             {/* Filter Tabs, Search & Guide Banner */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-4">
@@ -3656,7 +4064,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* ===================================================================== */}
         {/* 8. SALES ANALYTICS (REAL DATABASE AGGREGATIONS & TIME PERIODS) */}
         {/* ===================================================================== */}
-        {activeSection === 'analytics' && (
+        {ENABLE_ADMIN_ORDER_MANAGEMENT && activeSection === 'analytics' && (
           <div className="space-y-6">
             {/* Range Toggle & KPI Summary */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -5501,6 +5909,79 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   : adminArchivingOrder.is_archived_by_admin
                   ? 'Confirm Restore to Active'
                   : 'Confirm Archive'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL: PERMANENT DELETE UNPAID PENDING ORDER */}
+      {/* --------------------------------------------------------------------- */}
+      {adminDeletingOrder && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-rose-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">
+                    Permanently Delete Order #{adminDeletingOrder.order_number}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Unpaid Pending Confirmation Order
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdminDeletingOrder(null)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-900 space-y-1.5">
+              <p className="font-bold">This action cannot be undone.</p>
+              <p>
+                Deleting this unpaid pending order will permanently remove the order record and restore its deducted product inventory. If you want to keep a historical record instead, cancel and use <strong>Archive</strong>.
+              </p>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 space-y-1">
+              <div>
+                <span className="text-slate-500">Customer:</span>{' '}
+                <strong>{adminDeletingOrder.customer_name || adminDeletingOrder.shipping_address?.fullName || 'Customer'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Email:</span>{' '}
+                <span>{adminDeletingOrder.customer_email || adminDeletingOrder.shipping_address?.email || '—'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">Order Total:</span>{' '}
+                <strong className="text-[#0b5c37]">{formatPrice(Number(adminDeletingOrder.total_amount || 0))}</strong>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setAdminDeletingOrder(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingAdminDelete}
+                onClick={handleConfirmPermanentDeleteOrder}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm transition-colors cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isSubmittingAdminDelete ? 'Deleting...' : 'Delete Permanently'}</span>
               </button>
             </div>
           </div>

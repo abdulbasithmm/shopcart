@@ -17,14 +17,15 @@ export interface WhatsAppOrderItemInput {
   unitPrice: number;
   lineTotal?: number;
   productUrl?: string;
+  productImageUrl?: string | null;
   selectedColor?: string | null;
   selectedSize?: string | null;
 }
 
 export interface WhatsAppOrderMessageInput {
-  orderNumber: string;
+  orderNumber?: string;
   customerName: string;
-  customerEmail: string;
+  customerEmail?: string;
   customerPhone: string;
   country?: string;
   houseBuilding: string;
@@ -54,7 +55,7 @@ function formatInrPlain(amount: number): string {
   });
 }
 
-function resolveProductUrl(item: WhatsAppOrderItemInput): string {
+export function resolveProductPageUrl(item: Pick<WhatsAppOrderItemInput, 'productId' | 'productUrl'>): string {
   if (item.productUrl && item.productUrl.trim()) {
     return item.productUrl.trim();
   }
@@ -69,9 +70,19 @@ function resolveProductUrl(item: WhatsAppOrderItemInput): string {
   return 'https://shopcart-olive.vercel.app/shop';
 }
 
+function resolveProductImageUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/') && typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${trimmed}`;
+  }
+  return null;
+}
+
 /**
- * Formats a clean, professional WhatsApp order message matching the exact
- * Shopcart WhatsApp Commerce specification.
+ * Formats a clean, professional WhatsApp order message for Direct WhatsApp Checkout.
  */
 export function formatWhatsAppOrderMessage(input: WhatsAppOrderMessageInput): string {
   const safeCountry = (input.country || 'India').trim();
@@ -82,26 +93,36 @@ export function formatWhatsAppOrderMessage(input: WhatsAppOrderMessageInput): st
   const safeState = (input.state || '').trim() || 'N/A';
   const safePin = (input.pinCode || '').trim() || 'N/A';
   const safeInstructions = (input.deliveryInstructions || '').trim() || 'None';
+  const safeEmail = (input.customerEmail || '').trim();
+  const safeOrderNumber = (input.orderNumber || '').trim();
 
-  const productBlocks = input.items.map((item) => {
+  const productBlocks = input.items.map((item, idx) => {
     const variantParts = [
       item.selectedColor ? `Color: ${item.selectedColor}` : '',
       item.selectedSize ? `Size: ${item.selectedSize}` : '',
     ].filter(Boolean);
     const displayName =
       variantParts.length > 0 ? `${item.name} (${variantParts.join(', ')})` : item.name;
-    const productLink = resolveProductUrl(item);
+    const itemHeading = input.items.length > 1 ? `${idx + 1}. ${displayName}` : displayName;
+    const productLink = resolveProductPageUrl(item);
+    const imageLink = resolveProductImageUrl(item.productImageUrl);
+    const qty = Math.max(1, Number(item.quantity || 1));
+    const unitPrice = Number(item.unitPrice || 0);
     const linePrice =
       item.lineTotal !== undefined && Number.isFinite(Number(item.lineTotal))
         ? Number(item.lineTotal)
-        : Number(item.unitPrice || 0) * Number(item.quantity || 1);
+        : unitPrice * qty;
 
-    return [
-      displayName,
+    const itemLines = [
+      itemHeading,
       `Product Link: ${productLink}`,
-      `Quantity: ${item.quantity}`,
-      `Price: ₹${formatInrPlain(linePrice)}`,
-    ].join('\n');
+      ...(imageLink ? [`Product Image: ${imageLink}`] : []),
+      `Quantity: ${qty}`,
+      `Price: ₹${formatInrPlain(unitPrice)} each`,
+      ...(qty > 1 ? [`Item Total: ₹${formatInrPlain(linePrice)}`] : []),
+    ];
+
+    return itemLines.join('\n');
   });
 
   const resolvedShipping = Number(input.shippingFee ?? input.deliveryCharge ?? 0);
@@ -110,36 +131,36 @@ export function formatWhatsAppOrderMessage(input: WhatsAppOrderMessageInput): st
   const discountValue = Math.max(0, Number(input.discountAmount || 0));
 
   const lines: string[] = [
-    'SHOPCART – NEW ORDER',
-    '',
-    `Order Number: ${input.orderNumber}`,
+    'SHOPCART – NEW WHATSAPP ORDER',
+    ...(safeOrderNumber ? ['', `Order Number: ${safeOrderNumber}`] : []),
     '',
     'CUSTOMER DETAILS',
     `Name: ${input.customerName.trim()}`,
-    `Email: ${input.customerEmail.trim() || 'N/A'}`,
     `Phone: ${input.customerPhone.trim()}`,
+    ...(safeEmail ? [`Email: ${safeEmail}`] : []),
     '',
     'DELIVERY ADDRESS',
-    `Country: ${safeCountry}`,
     `House/Building: ${safeHouse}`,
     `Street/Road: ${safeStreet}`,
     `Landmark: ${safeLandmark}`,
     `City: ${safeCity}`,
     ...(input.district?.trim() ? [`District: ${input.district.trim()}`] : []),
     `State: ${safeState}`,
-    `PIN Code: ${safePin}`,
+    `PIN / Postal Code: ${safePin}`,
+    `Country: ${safeCountry}`,
     `Delivery Instructions: ${safeInstructions}`,
     '',
-    'ORDER DETAILS',
+    'ORDER ITEMS',
     productBlocks.join('\n\n'),
     '',
-    `Subtotal: ₹${formatInrPlain(input.subtotal)}`,
-    `Shipping: ${shippingLabel}`,
-    `Discount: ₹${formatInrPlain(discountValue)}`,
+    'PRICE SUMMARY',
+    `Cart Subtotal: ₹${formatInrPlain(input.subtotal)}`,
+    ...(discountValue > 0 ? [`Discount: -₹${formatInrPlain(discountValue)}`] : []),
+    `Shipping Charge: ${shippingLabel}`,
     ...(Number(input.taxAmount || 0) > 0 ? [`GST / Tax: ₹${formatInrPlain(Number(input.taxAmount))}`] : []),
-    `Grand Total: ₹${formatInrPlain(input.grandTotal)}`,
+    `Final Total: ₹${formatInrPlain(input.grandTotal)}`,
     '',
-    'Please confirm this order and share the available payment and delivery instructions.',
+    'Please confirm availability, payment details, and delivery timeline for this order.',
   ];
 
   return lines.join('\n');

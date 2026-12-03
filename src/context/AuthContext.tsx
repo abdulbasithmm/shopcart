@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User } from '../types';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { fetchCustomerProfile, updateCustomerProfile, verifyUserRole } from '../services/profileService';
+import { supabase, isSupabaseConfigured, getAuthHeaders } from '../lib/supabase';
+import { fetchCustomerProfile, updateCustomerProfile } from '../services/profileService';
 
 interface AuthContextType {
   user: User | null;
@@ -89,17 +89,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   });
 
-  // Verify and sync user profile with Supabase
+  // Verify and automatically synchronize customer profile with backend & Supabase
   const syncSupabaseUser = useCallback(async (authUser: any): Promise<User | null> => {
     if (!authUser) {
       setUser(null);
       return null;
     }
 
+    const isConfirmed = Boolean(authUser.email_confirmed_at || authUser.confirmed_at);
+
     try {
-      // 1. Fetch authoritative DB profile from public.profiles
+      // 1. Primary path: Server-side idempotent profile creation/sync (handles brand-new Gmail/OAuth users seamlessly)
+      try {
+        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+        if (headers.Authorization) {
+          const syncRes = await fetch('/api/auth/sync-profile', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              fullName: authUser.user_metadata?.full_name || authUser.user_metadata?.name || undefined,
+              phone: authUser.phone || authUser.user_metadata?.phone || undefined,
+              avatarUrl: authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || undefined,
+            }),
+          });
+          if (syncRes.ok) {
+            const syncJson = await syncRes.json();
+            if (syncJson?.success && syncJson.profile) {
+              const p = syncJson.profile;
+              const syncedUser: User = {
+                id: p.id,
+                name: p.full_name || p.email?.split('@')[0] || 'Customer',
+                email: p.email || authUser.email || '',
+                avatar:
+                  p.avatar_url ||
+                  (p.full_name || p.email || 'US').substring(0, 2).toUpperCase(),
+                role: String(p.role || '').trim().toLowerCase() === 'admin' ? 'admin' : 'customer',
+                phone: p.phone || undefined,
+                address: p.shipping_address || undefined,
+                emailConfirmed: typeof syncJson.emailConfirmed === 'boolean' ? syncJson.emailConfirmed : isConfirmed,
+              };
+              setUser(syncedUser);
+              return syncedUser;
+            }
+          }
+        }
+      } catch (syncApiErr) {
+        console.warn('Server profile sync unavailable, falling back to direct profile read:', syncApiErr);
+      }
+
+      // 2. Fallback: Fetch authoritative DB profile from public.profiles
       const profile = await fetchCustomerProfile(authUser.id);
-      const isConfirmed = !!(authUser.email_confirmed_at || authUser.confirmed_at);
 
       if (profile) {
         const enrichedUser: User = {
@@ -110,7 +149,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return enrichedUser;
       }
 
-      // 2. Check whether profile row is genuinely missing vs transient query error
+      // 3. Check whether profile row is genuinely missing vs transient query error
       const { data: existingRow, error: checkErr } = await supabase
         .from('profiles')
         .select('id, role, email, full_name, avatar_url')
@@ -120,9 +159,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!checkErr && existingRow) {
         const recoveredUser: User = {
           id: existingRow.id,
-          name: existingRow.full_name || existingRow.email?.split('@')[0] || 'User',
+          name: existingRow.full_name || existingRow.email?.split('@')[0] || 'Customer',
           email: existingRow.email || authUser.email || '',
-          avatar: existingRow.avatar_url || (authUser.email || 'EM').substring(0, 2).toUpperCase(),
+          avatar: existingRow.avatar_url || (authUser.email || 'US').substring(0, 2).toUpperCase(),
           role: String(existingRow.role || '').trim().toLowerCase() === 'admin' ? 'admin' : 'customer',
           emailConfirmed: isConfirmed,
         };
@@ -134,12 +173,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: authUser.id,
         name: authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Customer',
         email: authUser.email || '',
-        avatar: (authUser.email || 'EM').substring(0, 2).toUpperCase(),
+        avatar: (authUser.email || 'US').substring(0, 2).toUpperCase(),
         role: 'customer',
         emailConfirmed: isConfirmed,
       };
 
-      // Only attempt insert if row genuinely does not exist yet (never upsert over existing role)
+      // Only attempt customer-only insert if row genuinely does not exist yet
       if (!checkErr && !existingRow) {
         try {
           await supabase.from('profiles').insert({
@@ -157,7 +196,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(fallbackUser);
       return fallbackUser;
     } catch (err) {
-      console.warn('Error syncing Supabase user:', err);
+      console.warn('Error syncing customer profile:', err);
       return null;
     }
   }, []);
@@ -291,14 +330,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // Local fallback for quick preview if Supabase is not yet populated
+    // Local fallback for quick preview only when backend auth is not configured
     const fallbackUser: User = {
       id: 'usr-' + Math.random().toString(36).substring(2, 8),
       name: email.split('@')[0].replace('.', ' ').replace(/^./, (c) => c.toUpperCase()),
       email,
       avatar: email.substring(0, 2).toUpperCase(),
-      role: email.toLowerCase().includes('admin') ? 'admin' : 'customer',
-      emailConfirmed: true,
+      role: 'customer',
+      emailConfirmed: false,
     };
     setUser(fallbackUser);
     return { success: true };
@@ -326,22 +365,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return { success: false, message: error.message };
         }
 
-        // If user returned without session, confirmation email was dispatched by Supabase
+        // If user returned without session, confirmation email was dispatched by Supabase Auth
         const isAwaitingConfirmation = !data.session && !!data.user;
 
         if (data.user) {
-          const registeredUser: User = {
-            id: data.user.id,
-            name: name.trim(),
-            email: email.trim(),
-            avatar: name.substring(0, 2).toUpperCase(),
-            role: 'customer',
-            emailConfirmed: !isAwaitingConfirmation,
-          };
-
-          // If session was granted immediately (auto-confirm enabled)
+          // If session was granted immediately (auto-confirm enabled), automatically sync profile server-side
           if (data.session) {
-            setUser(registeredUser);
+            await syncSupabaseUser(data.user);
           }
 
           return {

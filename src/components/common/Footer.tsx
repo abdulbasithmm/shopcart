@@ -13,6 +13,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { AmazonLogo } from './AmazonLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LanguageSwitcher } from '../navigation/LanguageSwitcher';
+import { ENABLE_ORDER_TRACKING } from '../../config/commerce';
 
 interface FooterProps {
   onNavigate: (page: PageView, params?: { category?: string }) => void;
@@ -216,14 +217,16 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                     Your Account
                   </button>
                 </li>
-                <li>
-                  <button
-                    onClick={() => onNavigate('track-order')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Track Your Order
-                  </button>
-                </li>
+                {ENABLE_ORDER_TRACKING && (
+                  <li>
+                    <button
+                      onClick={() => onNavigate('track-order')}
+                      className="hover:underline transition-colors text-left cursor-pointer"
+                    >
+                      Track Your Order
+                    </button>
+                  </li>
+                )}
                 <li>
                   <button
                     onClick={() => onNavigate('account')}

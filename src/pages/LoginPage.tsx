@@ -346,9 +346,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 text-center">
           <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
-          <span>
-            {isSupabaseBackend ? 'Protected by Supabase Auth & PostgreSQL RLS' : 'Supabase Auth Ready'}
-          </span>
+          <span>Protected by encrypted account authentication</span>
         </div>
       </div>
     </div>

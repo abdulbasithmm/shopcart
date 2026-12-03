@@ -26,6 +26,7 @@ import { AmazonLogo } from './AmazonLogo';
 import { formatPrice } from '../../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LanguageSwitcher } from '../navigation/LanguageSwitcher';
+import { ENABLE_ORDER_TRACKING } from '../../config/commerce';
 
 interface HeaderProps {
   currentPage: PageView;
@@ -332,24 +333,28 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       Your Account
                     </button>
-                    <button
-                      onClick={() => {
-                        setIsUserMenuOpen(false);
-                        onNavigate('account', { tab: 'orders' });
-                      }}
-                      className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
-                    >
-                      Your Orders &amp; Tracking
-                    </button>
-                    <button
-                      onClick={() => {
-                        setIsUserMenuOpen(false);
-                        onNavigate('track-order');
-                      }}
-                      className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
-                    >
-                      Track Order by ID
-                    </button>
+                    {ENABLE_ORDER_TRACKING && (
+                      <>
+                        <button
+                          onClick={() => {
+                            setIsUserMenuOpen(false);
+                            onNavigate('account', { tab: 'orders' });
+                          }}
+                          className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
+                        >
+                          Your Orders &amp; Tracking
+                        </button>
+                        <button
+                          onClick={() => {
+                            setIsUserMenuOpen(false);
+                            onNavigate('track-order');
+                          }}
+                          className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
+                        >
+                          Track Order by ID
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => {
                         setIsUserMenuOpen(false);
@@ -388,14 +393,24 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Returns & Orders */}
-            <button
-              onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
-              className="hidden sm:flex flex-col text-left px-2 py-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer leading-tight"
-            >
-              <span className="text-[10px] text-slate-500 font-normal">{t.nav.returns}</span>
-              <span className="text-xs font-bold text-slate-900">{t.nav.andOrders}</span>
-            </button>
+            {/* Returns & Orders (when backend orders enabled) or Direct WhatsApp Support */}
+            {ENABLE_ORDER_TRACKING ? (
+              <button
+                onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
+                className="hidden sm:flex flex-col text-left px-2 py-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer leading-tight"
+              >
+                <span className="text-[10px] text-slate-500 font-normal">{t.nav.returns}</span>
+                <span className="text-xs font-bold text-slate-900">{t.nav.andOrders}</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => onNavigate('contact')}
+                className="hidden sm:flex flex-col text-left px-2 py-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer leading-tight"
+              >
+                <span className="text-[10px] text-slate-500 font-normal">WhatsApp</span>
+                <span className="text-xs font-bold text-slate-900">Support</span>
+              </button>
+            )}
 
             {/* Shopping Cart with Count Badge */}
             <button
@@ -513,15 +528,17 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     Your Profile &amp; Addresses
                   </button>
-                  <button
-                    onClick={() => {
-                      onNavigate('account', { tab: 'orders' });
-                      setIsMobileMenuOpen(false);
-                    }}
-                    className="w-full text-left py-2 px-2 hover:bg-slate-50 rounded-md text-sm font-medium text-slate-800"
-                  >
-                    Your Orders &amp; Tracking
-                  </button>
+                  {ENABLE_ORDER_TRACKING && (
+                    <button
+                      onClick={() => {
+                        onNavigate('account', { tab: 'orders' });
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full text-left py-2 px-2 hover:bg-slate-50 rounded-md text-sm font-medium text-slate-800"
+                    >
+                      Your Orders &amp; Tracking
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       onNavigate('account', { tab: 'wishlist' });
@@ -566,15 +583,17 @@ export const Header: React.FC<HeaderProps> = ({
                 </>
               )}
 
-              <button
-                onClick={() => {
-                  onNavigate('track-order');
-                  setIsMobileMenuOpen(false);
-                }}
-                className="w-full text-left py-2 px-2 text-sm font-medium text-slate-800 hover:bg-slate-50 rounded-md border-t border-slate-100 pt-3"
-              >
-                Track Order by ID
-              </button>
+              {ENABLE_ORDER_TRACKING && (
+                <button
+                  onClick={() => {
+                    onNavigate('track-order');
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className="w-full text-left py-2 px-2 text-sm font-medium text-slate-800 hover:bg-slate-50 rounded-md border-t border-slate-100 pt-3"
+                >
+                  Track Order by ID
+                </button>
+              )}
               <button
                 onClick={() => {
                   onNavigate('contact');

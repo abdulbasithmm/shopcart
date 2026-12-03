@@ -21,24 +21,16 @@ import {
   MessageCircle,
   Phone,
   Mail,
-  Package,
 } from 'lucide-react';
-import { PageView, CartItem, SavedAddress, Order } from '../types';
+import { PageView, CartItem, SavedAddress } from '../types';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
-import {
-  ORDERS_STORAGE_KEY,
-  createOrder,
-  readLocalOrdersCache,
-  syncUserOrderHistory,
-  subscribeToUserOrderUpdates,
-} from '../services/orderService';
 import { addCustomerSavedAddress } from '../services/profileService';
-import { getStatusMeta } from '../utils/orderTracking';
+import { buildProductShareUrl } from '../utils/share';
 import {
   WHATSAPP_BUSINESS_DISPLAY,
   buildWhatsAppOrderUrl,
@@ -74,11 +66,7 @@ export interface CheckoutFormState {
   paymentMethod: PaymentMethodType;
 }
 
-export interface CompletedOrderState {
-  orderNumber: string;
-  orderId?: string;
-  trackingNumber?: string;
-  estimatedDeliveryDate?: string;
+export interface WhatsAppHandoffState {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
@@ -91,8 +79,6 @@ export interface CompletedOrderState {
   state: string;
   pinCode: string;
   deliveryInstructions?: string;
-  paymentMethod: PaymentMethodType;
-  paymentStatus: 'not_required_yet' | 'pending_admin_verification' | 'verified';
   subtotal: number;
   shippingFee: number;
   taxAmount: number;
@@ -100,8 +86,8 @@ export interface CompletedOrderState {
   discountAmount: number;
   totalAmount: number;
   items: CartItem[];
-  isStoredInSupabase: boolean;
-  placedAt: string;
+  isSingleBuyNow: boolean;
+  preparedAt: string;
   whatsappUrl: string;
   whatsappMessage: string;
 }
@@ -156,61 +142,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     [buyNowItem, cart]
   );
 
-  const [currentOrderNumber, setCurrentOrderNumber] = useState(
-    () => `SC-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
-  );
-
-  // Local orders state synchronized with Supabase for persistence across Checkout and Account views
-  const [orders, setOrders] = useState<Order[]>(() => readLocalOrdersCache(user?.id));
-  const syncRequestIdRef = useRef(0);
-
-  const synchronizeCheckoutOrders = useCallback(async () => {
-    const requestId = ++syncRequestIdRef.current;
-    try {
-      await syncUserOrderHistory(user?.id, {
-        setOrders: (nextOrders) => {
-          if (syncRequestIdRef.current === requestId) {
-            setOrders(nextOrders);
-          }
-        },
-      });
-    } catch (err) {
-      console.warn('Error synchronizing checkout order history:', err);
-    }
-  }, [user?.id]);
-
-  useEffect(() => {
-    setOrders(readLocalOrdersCache(user?.id));
-    void synchronizeCheckoutOrders();
-
-    const handleOrdersUpdated = () => {
-      void synchronizeCheckoutOrders();
-    };
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.key === ORDERS_STORAGE_KEY) {
-        void synchronizeCheckoutOrders();
-      }
-    };
-
-    window.addEventListener('shopcart-orders-updated', handleOrdersUpdated);
-    window.addEventListener('storage', handleStorageChange);
-    const unsubscribeRealtime = subscribeToUserOrderUpdates(user?.id, () => {
-      void synchronizeCheckoutOrders();
-    });
-
-    return () => {
-      window.removeEventListener('shopcart-orders-updated', handleOrdersUpdated);
-      window.removeEventListener('storage', handleStorageChange);
-      unsubscribeRealtime();
-    };
-  }, [user?.id, synchronizeCheckoutOrders]);
-
   const submittingRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
-  const [completedOrder, setCompletedOrder] = useState<CompletedOrderState | null>(null);
+  const [whatsappHandoff, setWhatsappHandoff] = useState<WhatsAppHandoffState | null>(null);
   const [copiedMessage, setCopiedMessage] = useState(false);
-  const [copiedOrderNum, setCopiedOrderNum] = useState(false);
 
   const couponInputId = useId();
   const hydratedUserIdRef = useRef<string | null>(null);
@@ -509,9 +445,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     );
   };
 
-  // WHATSAPP ORDER SUBMISSION HANDLER (Saves to Supabase first, then opens WhatsApp)
+  // DIRECT WHATSAPP ORDER HANDLER (No order backend, no database order insertion, no inventory deduction)
   const handleWhatsAppOrderSubmit: SubmitHandler<CheckoutFormState> = async (formData) => {
-    if (submittingRef.current || isSubmitting || completedOrder) {
+    if (submittingRef.current || isSubmitting) {
       return;
     }
 
@@ -540,79 +476,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       const cleanInstructions = (formData.deliveryInstructions || '').trim();
       const orderedItemsSnapshot = [...activeItems];
 
-      // 1. Persist the order securely in Supabase before opening WhatsApp
-      const orderRes = await createOrder({
-        orderNumber: currentOrderNumber,
-        user,
-        guestEmail: cleanEmail,
-        cart: orderedItemsSnapshot,
-        subtotal,
-        discountAmount,
-        shippingFee: computedShippingFee,
-        taxAmount,
-        totalAmount: finalPayableTotal,
-        couponCode: coupon ? coupon.code : undefined,
-        shippingSpeed,
-        shippingAddress: {
-          fullName: cleanName,
-          phone: cleanPhone,
-          email: cleanEmail,
-          flatHouseNumber: cleanFlat,
-          buildingApartment: cleanBuilding,
-          houseBuilding: composedHouse,
-          streetArea: cleanStreet,
-          street: [composedHouse, cleanStreet].filter(Boolean).join(', '),
-          apartment: cleanBuilding || composedHouse,
-          city: cleanCity,
-          district: cleanDistrict,
-          state: cleanState,
-          postalCode: cleanPin,
-          pinCode: cleanPin,
-          landmark: cleanLandmark,
-          deliveryInstructions: cleanInstructions,
-          country: cleanCountry,
-        },
-        customerNotes: cleanInstructions || undefined,
-        paymentMethod: 'whatsapp',
-        paymentStatus: 'not_required_yet',
-        transactionReference: null,
-      });
-
-      if (!orderRes.success) {
-        // Generate a fresh order number only if the server reported a duplicate order number collision
-        if (/duplicate order number/i.test(orderRes.errorMessage || '')) {
-          setCurrentOrderNumber(
-            `SC-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
-          );
-        }
-        throw new Error(orderRes.errorMessage || 'Failed to save your order in the database. Please verify your details and retry.');
-      }
-
-      const confirmedOrderNumber = orderRes.orderNumber || currentOrderNumber;
-      const authPricing = orderRes.pricing;
-      const finalSubtotal = authPricing?.subtotal ?? subtotal;
-      const finalShipping = authPricing?.shippingFee ?? computedShippingFee;
-      const finalTax = authPricing?.taxAmount ?? taxAmount;
-      const finalHasConfiguredGst = authPricing?.hasConfiguredGst ?? hasConfiguredGst;
-      const finalDiscount = authPricing?.discountAmount ?? discountAmount;
-      const finalTotal = authPricing?.totalAmount ?? finalPayableTotal;
-
       const waPayload = {
-        orderNumber: confirmedOrderNumber,
         items: orderedItemsSnapshot.map((item) => ({
           productId: item.product.id,
           name: item.product.name,
           quantity: item.quantity,
           unitPrice: item.product.price,
           lineTotal: Number((item.product.price * item.quantity).toFixed(2)),
+          productUrl: buildProductShareUrl(item.product.id) || undefined,
+          productImageUrl: item.product.image || item.product.images?.[0] || null,
           selectedColor: item.selectedColor,
           selectedSize: item.selectedSize,
         })),
-        subtotal: finalSubtotal,
-        shippingFee: finalShipping,
-        taxAmount: finalHasConfiguredGst ? finalTax : undefined,
-        discountAmount: finalDiscount,
-        grandTotal: finalTotal,
+        subtotal,
+        shippingFee: computedShippingFee,
+        taxAmount: hasConfiguredGst ? taxAmount : undefined,
+        discountAmount,
+        grandTotal: finalPayableTotal,
         customerName: cleanName,
         customerEmail: cleanEmail,
         customerPhone: cleanPhone,
@@ -630,7 +510,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       const whatsappUrl = buildWhatsAppOrderUrl(waPayload);
       const whatsappMessage = formatWhatsAppOrderMessage(waPayload);
 
-      // Save address to customer profile (non-blocking)
+      // Save address to customer profile (non-blocking, uses user's own Supabase profile RLS)
       if (user && saveAddressToProfile && !user.id.startsWith('usr-demo')) {
         addCustomerSavedAddress(user.id, {
           isDefault: selectedAddressId === 'default' || (user.savedAddresses?.length || 0) === 0,
@@ -652,12 +532,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         }).catch((e) => console.warn('Non-blocking address save to profile error:', e));
       }
 
-      // 2. Store confirmation state, clear active order source, and ONLY NOW launch WhatsApp
-      setCompletedOrder({
-        orderNumber: confirmedOrderNumber,
-        orderId: orderRes.orderId,
-        trackingNumber: orderRes.trackingNumber,
-        estimatedDeliveryDate: orderRes.estimatedDeliveryDate,
+      // Open the native WhatsApp deep link directly
+      openWhatsAppUrl(whatsappUrl);
+
+      // Present an honest WhatsApp handoff screen (without claiming an order was saved in a database)
+      setWhatsappHandoff({
         customerName: cleanName,
         customerEmail: cleanEmail,
         customerPhone: cleanPhone,
@@ -670,37 +549,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         state: cleanState,
         pinCode: cleanPin,
         deliveryInstructions: cleanInstructions,
-        paymentMethod: 'whatsapp',
-        paymentStatus: 'not_required_yet',
-        subtotal: finalSubtotal,
-        shippingFee: finalShipping,
-        taxAmount: finalTax,
-        hasConfiguredGst: finalHasConfiguredGst,
-        discountAmount: finalDiscount,
-        totalAmount: finalTotal,
+        subtotal,
+        shippingFee: computedShippingFee,
+        taxAmount,
+        hasConfiguredGst,
+        discountAmount,
+        totalAmount: finalPayableTotal,
         items: orderedItemsSnapshot,
-        isStoredInSupabase: orderRes.isStoredInSupabase,
-        placedAt: new Date().toLocaleTimeString(),
+        isSingleBuyNow,
+        preparedAt: new Date().toLocaleTimeString(),
         whatsappUrl,
         whatsappMessage,
       });
 
-      if (isSingleBuyNow) {
-        onClearBuyNow?.();
-      } else {
-        clearCart();
-      }
-      if (coupon) {
-        removeCoupon();
-      }
-
-      // Synchronize local orders state and persistent cache immediately with Supabase
-      void syncUserOrderHistory(user?.id, { setOrders });
-
-      openWhatsAppUrl(whatsappUrl);
-      showToast('Order saved in Supabase! Opening WhatsApp to confirm your order with Shopcart.', 'success');
+      showToast('Opening WhatsApp with your pre-filled order message.', 'info');
     } catch (err: any) {
-      const message = err?.message || 'Unable to save your order. Please verify your details and try again.';
+      const message = err?.message || 'Unable to prepare your WhatsApp order message. Please verify your details and try again.';
       setSubmissionError(message);
       showToast(message, 'error');
     } finally {
@@ -735,23 +599,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   };
 
   const handleCopyWhatsAppMessage = () => {
-    if (!completedOrder?.whatsappMessage || !navigator?.clipboard) return;
-    navigator.clipboard.writeText(completedOrder.whatsappMessage);
+    if (!whatsappHandoff?.whatsappMessage || !navigator?.clipboard) return;
+    navigator.clipboard.writeText(whatsappHandoff.whatsappMessage);
     setCopiedMessage(true);
-    showToast('Order message copied! You can paste it directly into WhatsApp.', 'success');
+    showToast('WhatsApp order message copied! Paste it into your chat with Shopcart.', 'success');
     setTimeout(() => setCopiedMessage(false), 2500);
   };
 
-  const handleCopyOrderNumber = () => {
-    if (!completedOrder?.orderNumber || !navigator?.clipboard) return;
-    navigator.clipboard.writeText(completedOrder.orderNumber);
-    setCopiedOrderNum(true);
-    showToast(`Order #${completedOrder.orderNumber} copied`, 'info');
-    setTimeout(() => setCopiedOrderNum(false), 2000);
-  };
-
-  // ORDER CONFIRMATION VIEW (Shown immediately after saving order to Supabase)
-  if (completedOrder) {
+  // DIRECT WHATSAPP HANDOFF VIEW (Transparent — does not claim any backend order was saved)
+  if (whatsappHandoff) {
     return (
       <div className="bg-slate-50/60 py-6 sm:py-12 w-full max-w-full overflow-x-hidden">
         <div className="max-w-3xl mx-auto px-3 sm:px-6 space-y-6">
@@ -763,36 +619,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>{t.checkout.pendingConfirmationBadge}</span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-[#0b5c37] border border-emerald-200">
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Direct WhatsApp Checkout</span>
                 </span>
 
                 <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight pt-1">
-                  {t.checkout.orderPlacedTitle}
+                  Send Your Order on WhatsApp
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
-                  {t.checkout.orderPlacedSubtitle}
+                  WhatsApp has been opened with your pre-filled order message. Send the message to{' '}
+                  <span className="font-mono font-bold text-slate-900">{WHATSAPP_BUSINESS_DISPLAY}</span>{' '}
+                  to confirm stock, payment options, and delivery directly with Shopcart.
                 </p>
-
-                <div className="inline-flex items-center gap-2 bg-slate-100 px-3.5 py-1.5 rounded-xl border border-slate-200 mt-1">
-                  <span className="text-xs text-slate-500">Order Number:</span>
-                  <strong className="font-mono font-bold text-slate-900 text-sm">
-                    #{completedOrder.orderNumber}
-                  </strong>
-                  <button
-                    type="button"
-                    onClick={handleCopyOrderNumber}
-                    className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
-                    title="Copy Order Number"
-                  >
-                    {copiedOrderNum ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
               </div>
             </div>
 
@@ -802,28 +641,26 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <MessageCircle className="w-4 h-4 text-[#0b5c37]" />
-                    <span>Complete Confirmation on WhatsApp</span>
+                    <span>Didn&apos;t see WhatsApp open?</span>
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Send your pre-filled order message to{' '}
-                    <span className="font-mono font-bold text-slate-900">{WHATSAPP_BUSINESS_DISPLAY}</span>{' '}
-                    to confirm delivery &amp; payment instructions.
+                    Tap the button below to launch WhatsApp directly, or copy your formatted order message.
                   </p>
                 </div>
-                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-amber-800 border border-amber-200 self-start sm:self-auto shrink-0">
-                  Payment: Unpaid · Pending Confirmation
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-700 border border-slate-200 self-start sm:self-auto shrink-0">
+                  No Online Payment Charged
                 </span>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <a
-                  href={completedOrder.whatsappUrl}
+                  href={whatsappHandoff.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex-1 py-3.5 px-5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>{t.checkout.whatsappOrderBtn}</span>
+                  <span>Open WhatsApp ({WHATSAPP_BUSINESS_DISPLAY})</span>
                   <ExternalLink className="w-3.5 h-3.5 opacity-80" />
                 </a>
 
@@ -855,33 +692,35 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   <span>Customer &amp; Delivery Address</span>
                 </h3>
                 <div className="space-y-1 text-slate-700">
-                  <p className="font-bold text-slate-900">{completedOrder.customerName}</p>
+                  <p className="font-bold text-slate-900">{whatsappHandoff.customerName}</p>
                   <p className="flex items-center gap-1.5 text-slate-600">
                     <Phone className="w-3 h-3 text-slate-400" />
-                    <span>{completedOrder.customerPhone}</span>
+                    <span>{whatsappHandoff.customerPhone}</span>
                   </p>
-                  <p className="flex items-center gap-1.5 text-slate-600">
-                    <Mail className="w-3 h-3 text-slate-400" />
-                    <span className="truncate">{completedOrder.customerEmail}</span>
-                  </p>
+                  {whatsappHandoff.customerEmail && (
+                    <p className="flex items-center gap-1.5 text-slate-600">
+                      <Mail className="w-3 h-3 text-slate-400" />
+                      <span className="truncate">{whatsappHandoff.customerEmail}</span>
+                    </p>
+                  )}
                   <div className="pt-1.5 border-t border-slate-200/80 space-y-0.5">
-                    <p>{completedOrder.houseBuilding}</p>
-                    <p>{completedOrder.street}</p>
-                    {completedOrder.landmark && (
-                      <p className="text-slate-500">Landmark: {completedOrder.landmark}</p>
+                    <p>{whatsappHandoff.houseBuilding}</p>
+                    <p>{whatsappHandoff.street}</p>
+                    {whatsappHandoff.landmark && (
+                      <p className="text-slate-500">Landmark: {whatsappHandoff.landmark}</p>
                     )}
                     <p className="font-semibold text-slate-900">
-                      {completedOrder.city}
-                      {completedOrder.district ? `, ${completedOrder.district}` : ''}
+                      {whatsappHandoff.city}
+                      {whatsappHandoff.district ? `, ${whatsappHandoff.district}` : ''}
                     </p>
                     <p>
-                      {completedOrder.state} —{' '}
-                      <span className="font-mono font-bold">{completedOrder.pinCode}</span>
-                      {completedOrder.country ? ` (${completedOrder.country})` : ''}
+                      {whatsappHandoff.state} —{' '}
+                      <span className="font-mono font-bold">{whatsappHandoff.pinCode}</span>
+                      {whatsappHandoff.country ? ` (${whatsappHandoff.country})` : ''}
                     </p>
-                    {completedOrder.deliveryInstructions && (
+                    {whatsappHandoff.deliveryInstructions && (
                       <p className="text-[11px] text-slate-500 pt-1">
-                        Instructions: {completedOrder.deliveryInstructions}
+                        Instructions: {whatsappHandoff.deliveryInstructions}
                       </p>
                     )}
                   </div>
@@ -891,44 +730,44 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                 <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
                   <ShoppingBag className="w-3.5 h-3.5 text-[#0b5c37]" />
-                  <span>Order Totals</span>
+                  <span>Price Summary</span>
                 </h3>
                 <div className="space-y-1.5 text-slate-600">
                   <div className="flex justify-between">
-                    <span>Items ({completedOrder.items.reduce((s, i) => s + i.quantity, 0)}):</span>
+                    <span>Items ({whatsappHandoff.items.reduce((s, i) => s + i.quantity, 0)}):</span>
                     <span className="font-semibold text-slate-900 tabular-nums">
-                      {formatPrice(completedOrder.subtotal)}
+                      {formatPrice(whatsappHandoff.subtotal)}
                     </span>
                   </div>
-                  {completedOrder.discountAmount > 0 && (
+                  {whatsappHandoff.discountAmount > 0 && (
                     <div className="flex justify-between text-emerald-700 font-semibold">
                       <span>Discount:</span>
-                      <span className="tabular-nums">-{formatPrice(completedOrder.discountAmount)}</span>
+                      <span className="tabular-nums">-{formatPrice(whatsappHandoff.discountAmount)}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
                     <span>Delivery Charge:</span>
                     <span className="font-semibold text-slate-900 tabular-nums">
-                      {completedOrder.shippingFee === 0 ? 'FREE' : formatPrice(completedOrder.shippingFee)}
+                      {whatsappHandoff.shippingFee === 0 ? 'FREE' : formatPrice(whatsappHandoff.shippingFee)}
                     </span>
                   </div>
-                  {completedOrder.hasConfiguredGst && (
+                  {whatsappHandoff.hasConfiguredGst && (
                     <div className="flex justify-between">
                       <span>GST / Tax:</span>
                       <span className="font-semibold text-slate-900 tabular-nums">
-                        {formatPrice(completedOrder.taxAmount)}
+                        {formatPrice(whatsappHandoff.taxAmount)}
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-black text-slate-900">
-                    <span>Grand Total:</span>
+                    <span>Final Total:</span>
                     <span className="text-[#0b5c37] tabular-nums">
-                      {formatPrice(completedOrder.totalAmount)}
+                      {formatPrice(whatsappHandoff.totalAmount)}
                     </span>
                   </div>
-                  <div className="pt-2 flex items-center gap-1.5 text-[11px] text-emerald-700 font-semibold">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Saved in Shopcart Order History</span>
+                  <div className="pt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <Clock className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                    <span>Order is finalized once you send the WhatsApp message</span>
                   </div>
                 </div>
               </div>
@@ -936,7 +775,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
             {/* Ordered Items */}
             <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
-              {completedOrder.items.map((item, idx) => (
+              {whatsappHandoff.items.map((item, idx) => (
                 <div
                   key={`${item.product.id}-${idx}`}
                   className="p-3.5 flex items-center justify-between gap-3 text-xs bg-white"
@@ -963,25 +802,32 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => {
-                  setCompletedOrder(null);
-                  onNavigate('account', { tab: 'orders' });
-                }}
-                className="flex-1 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
+                onClick={() => setWhatsappHandoff(null)}
+                className="flex-1 py-3 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
-                <span>View Order in Customer Account{orders.length > 0 ? ` (${orders.length})` : ''}</span>
-                <ChevronRight className="w-4 h-4" />
+                <ArrowLeft className="w-4 h-4" />
+                <span>Edit Delivery Details</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  setCompletedOrder(null);
+                  const wasSingle = whatsappHandoff.isSingleBuyNow;
+                  setWhatsappHandoff(null);
+                  if (wasSingle) {
+                    onClearBuyNow?.();
+                  } else {
+                    clearCart();
+                  }
+                  if (coupon) {
+                    removeCoupon();
+                  }
                   onNavigate('shop');
                 }}
-                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                className="flex-1 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
               >
-                Continue Shopping
+                <span>Done · Continue Shopping</span>
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -1020,67 +866,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </button>
             </div>
           </div>
-
-          {/* Persisted Recent Orders synced from Supabase */}
-          {orders.length > 0 && (
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/70 text-[#0b5c37] flex items-center justify-center">
-                    <Package className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900">Your Recent Orders</h2>
-                    <p className="text-[11px] text-slate-500">
-                      Synced with your order history ({orders.length})
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('account', { tab: 'orders' })}
-                  className="text-xs font-bold text-[#0b5c37] hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <span>View All</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="divide-y divide-slate-100">
-                {orders.slice(0, 3).map((ord) => {
-                  const statusMeta = getStatusMeta(ord.status);
-                  const placedDate = new Date(ord.created_at).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  });
-                  return (
-                    <div
-                      key={ord.id || ord.order_number}
-                      className="py-3 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-mono font-bold text-slate-900 truncate">
-                          #{ord.order_number}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {placedDate} · {(ord.order_items || []).reduce((sum, i) => sum + (i.quantity || 1), 0)} item(s)
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0 space-y-1">
-                        <p className="font-extrabold text-slate-900 tabular-nums">
-                          {formatPrice(ord.total_amount || 0)}
-                        </p>
-                        <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                          {statusMeta.label}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     );

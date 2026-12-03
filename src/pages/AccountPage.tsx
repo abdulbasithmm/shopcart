@@ -64,6 +64,7 @@ import {
   AMAZON_TRACKING_MILESTONES,
 } from '../utils/orderTracking';
 import { buildWhatsAppOrderUrl } from '../utils/whatsapp';
+import { ENABLE_ORDER_TRACKING } from '../config/commerce';
 
 interface AccountPageProps {
   onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string; tab?: string }) => void;
@@ -87,12 +88,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
   const { t } = useLanguage();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'orders' | 'wishlist' | 'security'>(
-    initialTab || 'profile'
+    !ENABLE_ORDER_TRACKING && initialTab === 'orders' ? 'profile' : initialTab || 'profile'
   );
 
   useEffect(() => {
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(!ENABLE_ORDER_TRACKING && initialTab === 'orders' ? 'profile' : initialTab);
     }
   }, [initialTab]);
 
@@ -461,9 +462,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
     [isAuthenticated, user?.id]
   );
 
-  // Initial sync on mount/auth change + live listeners (local events, cross-tab storage, Supabase Realtime)
+  // Initial sync on mount/auth change + live listeners (active only when order backend is enabled)
   useEffect(() => {
-    if (!isAuthenticated || !user?.id) {
+    if (!ENABLE_ORDER_TRACKING || !isAuthenticated || !user?.id) {
       setOrders([]);
       setIsLoadingOrders(false);
       return;
@@ -548,7 +549,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
       });
 
       if (res.success) {
-        showToast('Profile updated in Supabase successfully!', 'success');
+        showToast('Profile updated successfully!', 'success');
       } else {
         showToast(res.message || 'Failed to update profile', 'error');
       }
@@ -677,17 +678,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <span>{t.account.profileTab}</span>
         </button>
 
-        <button
-          onClick={() => setActiveTab('orders')}
-          className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
-            activeTab === 'orders'
-              ? 'border-[#0b5c37] text-[#0b5c37]'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Package className="w-4 h-4" />
-          <span>{t.account.ordersTab} ({orders.length})</span>
-        </button>
+        {ENABLE_ORDER_TRACKING && (
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+              activeTab === 'orders'
+                ? 'border-[#0b5c37] text-[#0b5c37]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Package className="w-4 h-4" />
+            <span>{t.account.ordersTab} ({orders.length})</span>
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab('wishlist')}
@@ -722,7 +725,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <div>
             <h2 className="text-base font-bold text-slate-900">Personal Information &amp; Default Shipping</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Updates made here synchronize with your verified customer record in Supabase.
+              Updates made here are saved automatically to your Shopcart account.
             </p>
           </div>
 
@@ -998,8 +1001,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
         </div>
       )}
 
-      {/* TAB 2: Orders (Amazon-Style Order Management & Tracking) */}
-      {activeTab === 'orders' && (
+      {/* TAB 2: Orders (Enabled only when order backend is active) */}
+      {ENABLE_ORDER_TRACKING && activeTab === 'orders' && (
         <div className="space-y-6">
           {/* Header & Filter Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1046,7 +1049,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                 onClick={() => void synchronizeOrders()}
                 disabled={isLoadingOrders || isSyncingOrders}
                 className="p-2 bg-white border border-slate-200 hover:border-[#0b5c37] text-slate-600 hover:text-[#0b5c37] rounded-xl transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                title="Refresh order history from Supabase"
+                title="Refresh order history"
                 aria-label="Refresh order history"
               >
                 <RefreshCw className={`w-4 h-4 ${isSyncingOrders ? 'animate-spin' : ''}`} />
@@ -1057,7 +1060,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           {isLoadingOrders ? (
             <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-12 border border-slate-200/90 text-center space-y-3">
               <RefreshCw className="w-6 h-6 animate-spin text-[#0b5c37] mx-auto" />
-              <p className="text-xs text-slate-500 font-medium">Fetching your orders from Supabase...</p>
+              <p className="text-xs text-slate-500 font-medium">Loading your order history...</p>
             </div>
           ) : orders.length === 0 ? (
             <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-12 border border-slate-200/90 text-center space-y-4">
@@ -1492,14 +1495,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Products saved to your private list stored securely in the Supabase <code className="font-mono text-[#0b5c37] bg-emerald-50 px-1 py-0.5 rounded">public.wishlist</code> table.
+                Products saved to your private wishlist are automatically synced across your devices.
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-[#0b5c37] border border-emerald-200 rounded-full text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Supabase Sync Active</span>
+                <span>Saved to Account</span>
               </span>
             </div>
           </div>
@@ -1660,7 +1663,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               {isUpdatingPassword ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Updating Password in Supabase...</span>
+                  <span>Updating Password...</span>
                 </>
               ) : (
                 <span>Update Password</span>
@@ -1671,7 +1674,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <div className="pt-6 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Supabase Auth Session is active and secured.</span>
+              <span>Your account session is active and protected.</span>
             </div>
           </div>
         </div>

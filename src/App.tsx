@@ -8,7 +8,6 @@ import { Header } from './components/common/Header';
 import { Footer } from './components/common/Footer';
 import { CartDrawer } from './components/common/CartDrawer';
 import { QuickViewModal } from './components/common/QuickViewModal';
-import { SupabaseStatusModal } from './components/common/SupabaseStatusModal';
 import { AdminGuard } from './components/AdminGuard';
 import { BackToTop } from './components/common/BackToTop';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
@@ -121,18 +120,19 @@ function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: st
     return { page: 'access-denied' };
   }
 
-  // 6. Product Detail check
+  // 6. Product Detail check (preserve exact product ID casing & URL decoding)
+  const originalPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const originalHash = window.location.hash.split('?')[0].replace(/^#\/?/, '').replace(/\/+$/, '');
   if (hash.startsWith('product-')) {
-    const prodId = hash.replace('product-', '');
-    return { page: 'product', productId: prodId };
+    const rawProdId = originalHash.slice('product-'.length).trim();
+    return { page: 'product', productId: rawProdId ? decodeURIComponent(rawProdId) : '' };
   }
   if (pathname.startsWith('/product/')) {
-    const prodId = pathname.replace('/product/', '');
-    return { page: 'product', productId: prodId };
+    const rawProdId = originalPath.slice('/product/'.length).trim();
+    return { page: 'product', productId: rawProdId ? decodeURIComponent(rawProdId) : '' };
   }
 
   // 6b. Order Tracking routes: /track-order, /track-order/:orderId, /order-tracking, /track-order?order=...
-  const originalPath = window.location.pathname.replace(/\/+$/, '') || '/';
   const queryOrderId = new URLSearchParams(window.location.search).get('order')?.trim() || undefined;
   if (
     pathname === '/track-order' ||
@@ -188,7 +188,6 @@ function AppContent() {
   const [shopCategory, setShopCategory] = useState<string>('all');
   const [shopSearchQuery, setShopSearchQuery] = useState<string>('');
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
-  const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<'profile' | 'orders' | 'wishlist' | 'security'>('profile');
   const [accessDeniedReason, setAccessDeniedReason] = useState<string | null>(null);
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
@@ -446,7 +445,6 @@ function AppContent() {
                 }
               }}
               onNavigate={handleNavigate}
-              onOpenSupabaseModal={() => setIsSupabaseModalOpen(true)}
             />
           </AdminGuard>
         )}
@@ -470,12 +468,6 @@ function AppContent() {
           setQuickViewProduct(null);
           handleNavigate('product', { productId: prodId });
         }}
-      />
-
-      {/* Supabase Connection & Schema Assistant */}
-      <SupabaseStatusModal
-        isOpen={isSupabaseModalOpen}
-        onClose={() => setIsSupabaseModalOpen(false)}
       />
 
       {/* Offline Connectivity Notification */}

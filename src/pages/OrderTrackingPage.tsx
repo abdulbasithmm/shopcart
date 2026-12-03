@@ -37,6 +37,9 @@ import {
   normalizeOrderStatus,
 } from '../utils/orderTracking';
 import { formatPrice } from '../utils/format';
+import { ENABLE_ORDER_TRACKING } from '../config/commerce';
+import { SHOPCART_WHATSAPP_BASE_URL, SHOPCART_WHATSAPP_NUMBER_DISPLAY } from '../utils/whatsapp';
+import { MessageCircle, ExternalLink } from 'lucide-react';
 
 interface OrderTrackingPageProps {
   initialOrderId?: string;
@@ -110,8 +113,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
   const lastSearchedIdRef = useRef<string>('');
 
-  // Keep signed-in user's recent orders hydrated from Supabase for one-tap lookup
+  // Keep signed-in user's recent orders hydrated from Supabase only when order tracking backend is enabled
   useEffect(() => {
+    if (!ENABLE_ORDER_TRACKING) return;
     let active = true;
     setRecentOrders(readLocalOrdersCache(user?.id).slice(0, 4));
 
@@ -138,6 +142,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
   const performLookup = useCallback(
     async (rawId: string, options?: { silent?: boolean; updateUrl?: boolean }) => {
+      if (!ENABLE_ORDER_TRACKING) return;
       const clean = sanitizeOrderLookupId(rawId);
       if (!clean) {
         setLookupError('Please enter an order ID or tracking number to check your order status.');
@@ -292,6 +297,47 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     }
     return statusMeta?.label || 'In progress';
   }, [trackedOrder, normalizedStatus, sortedTimeline, statusMeta]);
+
+  if (!ENABLE_ORDER_TRACKING) {
+    return (
+      <div className="min-h-[65vh] bg-slate-50/70 py-10 sm:py-16 px-4">
+        <div className="max-w-xl mx-auto bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-10 text-center space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#0b5c37] flex items-center justify-center mx-auto">
+            <MessageCircle className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              WhatsApp Order Support
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Shopcart currently handles all orders and delivery updates directly on WhatsApp. Message us at{' '}
+              <span className="font-mono font-bold text-slate-900">{SHOPCART_WHATSAPP_NUMBER_DISPLAY}</span>{' '}
+              for instant assistance with your order.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+            <a
+              href={SHOPCART_WHATSAPP_BASE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-sm transition-colors inline-flex items-center justify-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>Chat on WhatsApp</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+            </a>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="px-6 py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              Continue Shopping
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[75vh] bg-slate-50/70 pb-16">

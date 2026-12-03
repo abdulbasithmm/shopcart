@@ -1,10 +1,11 @@
-import express, { Express, Request, Response, Router } from 'express';
+import express, { Express, Request, RequestHandler, Response, Router } from 'express';
 
 export interface DebugRouteOptions {
   isServerlessRuntime: boolean;
   supabaseAnonInitialized: boolean;
   supabaseAdminInitialized: boolean;
   serializeJson?: (payload: unknown) => string;
+  middleware?: RequestHandler;
 }
 
 export interface HandlerDescriptor {
@@ -183,7 +184,7 @@ function getSafeEnvironmentState(options: DebugRouteOptions) {
 export function createDebugRouter(app: Express, options: DebugRouteOptions): Router {
   const router = express.Router();
 
-  router.get('/api/debug-routes', function handleDebugRoutes(req: Request, res: Response) {
+  const handleDebugRoutes = function handleDebugRoutes(req: Request, res: Response) {
     const routerStack = (app as any)?._router?.stack || [];
     const rawRoutes = collectRegisteredRoutes(routerStack);
     const routeMap = new Map<
@@ -292,7 +293,13 @@ export function createDebugRouter(app: Express, options: DebugRouteOptions): Rou
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).send(serialized);
-  });
+  };
+
+  if (options.middleware) {
+    router.get('/api/debug-routes', options.middleware, handleDebugRoutes);
+  } else {
+    router.get('/api/debug-routes', handleDebugRoutes);
+  }
 
   return router;
 }
