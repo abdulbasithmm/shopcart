@@ -1,10 +1,25 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "trailingSlash": false,
-  "rewrites": [
+  "headers": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/$1"
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api",
+      "destination": "/api/router"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/router?__vercel_path=$1"
     },
     {
       "source": "/admin/login",
@@ -99,11 +114,23 @@
       "destination": "/index.html"
     },
     {
+      "source": "/track-order",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/track-order/:id*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/order-tracking",
+      "destination": "/index.html"
+    },
+    {
       "source": "/product/:id*",
       "destination": "/index.html"
     },
     {
-      "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|workbox|manifest|favicon|apple-touch|pwa-|\\.well-known).*)",
+      "source": "/((?!api/|api$|assets/|sw\\.js|registerSW\\.js|workbox|manifest|favicon|apple-touch|pwa-|\\.well-known).*)",
       "destination": "/index.html"
     }
   ]

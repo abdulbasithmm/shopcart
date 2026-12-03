@@ -35,7 +35,7 @@ export const AccessDeniedPage: React.FC<AccessDeniedPageProps> = ({ onNavigate, 
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 text-slate-100 selection:bg-rose-600 selection:text-white relative overflow-hidden">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-950 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 text-slate-100 selection:bg-rose-600 selection:text-white relative">
       {/* Background radial glow */}
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[700px] h-[450px] bg-gradient-to-tr from-rose-600/15 via-emerald-600/10 to-emerald-700/5 blur-3xl pointer-events-none rounded-full" />
 

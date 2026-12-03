@@ -40,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   };
 
   return (
-    <footer className="mt-4 sm:mt-8 lg:mt-12 text-white font-sans w-full">
+    <footer className="mt-4 sm:mt-8 lg:mt-12 text-white font-sans w-full max-w-full overflow-x-hidden">
       {/* Back to top button */}
       <button
         onClick={scrollToTop}
@@ -214,6 +214,14 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                     className="hover:underline transition-colors text-left cursor-pointer"
                   >
                     Your Account
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('track-order')}
+                    className="hover:underline transition-colors text-left cursor-pointer"
+                  >
+                    Track Your Order
                   </button>
                 </li>
                 <li>

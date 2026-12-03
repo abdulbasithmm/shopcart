@@ -1,0 +1,192 @@
+import { buildProductShareUrl } from './share';
+
+/**
+ * Shopcart WhatsApp Business Checkout Utilities
+ * Official WhatsApp Business Number: +91 8547515968
+ */
+
+export const SHOPCART_WHATSAPP_NUMBER_DISPLAY = '+91 8547515968';
+export const WHATSAPP_BUSINESS_DISPLAY = SHOPCART_WHATSAPP_NUMBER_DISPLAY;
+export const SHOPCART_WHATSAPP_NUMBER_E164 = '918547515968';
+export const SHOPCART_WHATSAPP_BASE_URL = `https://wa.me/${SHOPCART_WHATSAPP_NUMBER_E164}`;
+
+export interface WhatsAppOrderItemInput {
+  productId?: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal?: number;
+  productUrl?: string;
+  selectedColor?: string | null;
+  selectedSize?: string | null;
+}
+
+export interface WhatsAppOrderMessageInput {
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  country?: string;
+  houseBuilding: string;
+  streetRoad?: string;
+  street?: string;
+  landmark?: string;
+  city: string;
+  district?: string;
+  state: string;
+  pinCode: string;
+  deliveryInstructions?: string;
+  items: WhatsAppOrderItemInput[];
+  subtotal: number;
+  discountAmount?: number;
+  shippingFee?: number;
+  deliveryCharge?: number;
+  taxAmount?: number;
+  grandTotal: number;
+}
+
+function formatInrPlain(amount: number): string {
+  const safe = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  const rounded = Number(safe.toFixed(2));
+  return rounded.toLocaleString('en-IN', {
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function resolveProductUrl(item: WhatsAppOrderItemInput): string {
+  if (item.productUrl && item.productUrl.trim()) {
+    return item.productUrl.trim();
+  }
+  if (item.productId && item.productId.trim()) {
+    const built = buildProductShareUrl(item.productId.trim());
+    if (built) return built;
+    return `https://shopcart-olive.vercel.app/product/${encodeURIComponent(item.productId.trim())}`;
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/shop`;
+  }
+  return 'https://shopcart-olive.vercel.app/shop';
+}
+
+/**
+ * Formats a clean, professional WhatsApp order message matching the exact
+ * Shopcart WhatsApp Commerce specification.
+ */
+export function formatWhatsAppOrderMessage(input: WhatsAppOrderMessageInput): string {
+  const safeCountry = (input.country || 'India').trim();
+  const safeHouse = (input.houseBuilding || '').trim() || 'N/A';
+  const safeStreet = (input.streetRoad || input.street || '').trim() || 'N/A';
+  const safeLandmark = (input.landmark || '').trim() || 'N/A';
+  const safeCity = (input.city || '').trim() || 'N/A';
+  const safeState = (input.state || '').trim() || 'N/A';
+  const safePin = (input.pinCode || '').trim() || 'N/A';
+  const safeInstructions = (input.deliveryInstructions || '').trim() || 'None';
+
+  const productBlocks = input.items.map((item) => {
+    const variantParts = [
+      item.selectedColor ? `Color: ${item.selectedColor}` : '',
+      item.selectedSize ? `Size: ${item.selectedSize}` : '',
+    ].filter(Boolean);
+    const displayName =
+      variantParts.length > 0 ? `${item.name} (${variantParts.join(', ')})` : item.name;
+    const productLink = resolveProductUrl(item);
+    const linePrice =
+      item.lineTotal !== undefined && Number.isFinite(Number(item.lineTotal))
+        ? Number(item.lineTotal)
+        : Number(item.unitPrice || 0) * Number(item.quantity || 1);
+
+    return [
+      displayName,
+      `Product Link: ${productLink}`,
+      `Quantity: ${item.quantity}`,
+      `Price: ₹${formatInrPlain(linePrice)}`,
+    ].join('\n');
+  });
+
+  const resolvedShipping = Number(input.shippingFee ?? input.deliveryCharge ?? 0);
+  const shippingLabel =
+    resolvedShipping > 0 ? `₹${formatInrPlain(resolvedShipping)}` : '₹0 (FREE)';
+  const discountValue = Math.max(0, Number(input.discountAmount || 0));
+
+  const lines: string[] = [
+    'SHOPCART – NEW ORDER',
+    '',
+    `Order Number: ${input.orderNumber}`,
+    '',
+    'CUSTOMER DETAILS',
+    `Name: ${input.customerName.trim()}`,
+    `Email: ${input.customerEmail.trim() || 'N/A'}`,
+    `Phone: ${input.customerPhone.trim()}`,
+    '',
+    'DELIVERY ADDRESS',
+    `Country: ${safeCountry}`,
+    `House/Building: ${safeHouse}`,
+    `Street/Road: ${safeStreet}`,
+    `Landmark: ${safeLandmark}`,
+    `City: ${safeCity}`,
+    ...(input.district?.trim() ? [`District: ${input.district.trim()}`] : []),
+    `State: ${safeState}`,
+    `PIN Code: ${safePin}`,
+    `Delivery Instructions: ${safeInstructions}`,
+    '',
+    'ORDER DETAILS',
+    productBlocks.join('\n\n'),
+    '',
+    `Subtotal: ₹${formatInrPlain(input.subtotal)}`,
+    `Shipping: ${shippingLabel}`,
+    `Discount: ₹${formatInrPlain(discountValue)}`,
+    ...(Number(input.taxAmount || 0) > 0 ? [`GST / Tax: ₹${formatInrPlain(Number(input.taxAmount))}`] : []),
+    `Grand Total: ₹${formatInrPlain(input.grandTotal)}`,
+    '',
+    'Please confirm this order and share the available payment and delivery instructions.',
+  ];
+
+  return lines.join('\n');
+}
+
+/**
+ * Generates the URL-encoded WhatsApp redirect URL (https://wa.me/918547515968?text=...)
+ */
+export function buildWhatsAppOrderUrl(input: WhatsAppOrderMessageInput): string {
+  const message = formatWhatsAppOrderMessage(input);
+  return `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(message)}`;
+}
+
+/**
+ * Safely launches an external WhatsApp URL using a synthetic anchor click
+ * (works reliably across desktop, mobile browsers, and iframe previews without window.open popups).
+ */
+export function openWhatsAppUrl(url: string): void {
+  if (typeof document === 'undefined' || !url) return;
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } catch {
+    if (typeof window !== 'undefined') {
+      window.location.href = url;
+    }
+  }
+}
+
+/**
+ * Builds a clean WhatsApp chat link to contact a customer directly from Admin Orders.
+ * Normalizes 10-digit Indian phone numbers by prefixing country code 91.
+ */
+export function buildCustomerWhatsAppChatUrl(
+  rawPhone?: string | null,
+  prefillMessage?: string
+): string | null {
+  if (!rawPhone) return null;
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 8) return null;
+  const e164 = digits.length === 10 ? `91${digits}` : digits;
+  const base = `https://wa.me/${e164}`;
+  return prefillMessage ? `${base}?text=${encodeURIComponent(prefillMessage)}` : base;
+}

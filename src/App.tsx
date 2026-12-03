@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { PageView, Product } from './types';
+import { PageView, Product, CartItem } from './types';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -30,9 +30,10 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { AdminPage, AdminSection } from './pages/AdminPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
+import { OrderTrackingPage } from './pages/OrderTrackingPage';
 
 // Helper to parse current browser URL (supporting single-domain /admin/*, hash fallbacks, and admin.* subdomains)
-function parseCurrentRoute(): { page: PageView; productId?: string; adminSection?: AdminSection } {
+function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: string; adminSection?: AdminSection } {
   if (typeof window === 'undefined') return { page: 'home' };
 
   const hostname = window.location.hostname.toLowerCase();
@@ -130,6 +131,28 @@ function parseCurrentRoute(): { page: PageView; productId?: string; adminSection
     return { page: 'product', productId: prodId };
   }
 
+  // 6b. Order Tracking routes: /track-order, /track-order/:orderId, /order-tracking, /track-order?order=...
+  const originalPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const queryOrderId = new URLSearchParams(window.location.search).get('order')?.trim() || undefined;
+  if (
+    pathname === '/track-order' ||
+    pathname === '/order-tracking' ||
+    hash === 'track-order' ||
+    hash === 'order-tracking'
+  ) {
+    return { page: 'track-order', orderId: queryOrderId };
+  }
+  if (pathname.startsWith('/track-order/')) {
+    const rawOrderParam = originalPath.slice('/track-order/'.length).trim();
+    const decodedOrderId = rawOrderParam ? decodeURIComponent(rawOrderParam) : queryOrderId;
+    return { page: 'track-order', orderId: decodedOrderId };
+  }
+  if (pathname.startsWith('/order-tracking/')) {
+    const rawOrderParam = originalPath.slice('/order-tracking/'.length).trim();
+    const decodedOrderId = rawOrderParam ? decodeURIComponent(rawOrderParam) : queryOrderId;
+    return { page: 'track-order', orderId: decodedOrderId };
+  }
+
   // 7. Common storefront pages
   const candidate = (hash || pathname.replace(/^\//, '')) as PageView;
   if (
@@ -141,6 +164,7 @@ function parseCurrentRoute(): { page: PageView; productId?: string; adminSection
       'cart',
       'checkout',
       'contact',
+      'track-order',
       'login',
       'register',
       'account',
@@ -160,12 +184,14 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<PageView>(initialRoute.page);
   const [adminSection, setAdminSection] = useState<AdminSection>(initialRoute.adminSection || 'dashboard');
   const [selectedProductId, setSelectedProductId] = useState<string>(initialRoute.productId || 'deal-prod-1');
+  const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialRoute.orderId);
   const [shopCategory, setShopCategory] = useState<string>('all');
   const [shopSearchQuery, setShopSearchQuery] = useState<string>('');
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<'profile' | 'orders' | 'wishlist' | 'security'>('profile');
   const [accessDeniedReason, setAccessDeniedReason] = useState<string | null>(null);
+  const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
 
   // Synchronize with URL pathname and hash for browser back/forward and direct links
   useEffect(() => {
@@ -208,6 +234,9 @@ function AppContent() {
       if (route.productId) {
         setSelectedProductId(route.productId);
       }
+      if (route.page === 'track-order') {
+        setTrackingOrderId(route.orderId);
+      }
       if (route.adminSection) {
         setAdminSection(route.adminSection);
       }
@@ -230,10 +259,20 @@ function AppContent() {
 
   const handleNavigate = useCallback((
     page: PageView,
-    params?: { productId?: string; category?: string; query?: string; tab?: string; adminSection?: AdminSection; reason?: string }
+    params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null }
   ) => {
     if (params?.tab) {
       setAccountTab(params.tab as any);
+    }
+
+    if (page === 'checkout') {
+      if (params && 'buyNowItem' in params) {
+        setBuyNowItem(params.buyNowItem ?? null);
+      } else {
+        setBuyNowItem(null);
+      }
+    } else if (page !== 'product') {
+      setBuyNowItem(null);
     }
 
     if (page === 'access-denied') {
@@ -252,6 +291,11 @@ function AppContent() {
       setSelectedProductId(params.productId);
       targetPath = `/product/${params.productId}`;
       targetHash = `product-${params.productId}`;
+    } else if (page === 'track-order') {
+      const cleanOrderId = params?.orderId?.trim();
+      setTrackingOrderId(cleanOrderId);
+      targetPath = cleanOrderId ? `/track-order/${encodeURIComponent(cleanOrderId)}` : '/track-order';
+      targetHash = 'track-order';
     } else if (page === 'admin-login') {
       targetPath = isAdminSubdomain ? '/login' : '/admin/login';
       targetHash = isAdminSubdomain ? '/login' : '/admin/login';
@@ -305,7 +349,7 @@ function AppContent() {
   const isAdminRoute = currentPage === 'admin' || currentPage === 'admin-login' || currentPage === 'access-denied';
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900 selection:bg-[#0b5c37] selection:text-white overflow-x-clip w-full max-w-full">
+    <div className="min-h-screen flex flex-col bg-white text-slate-900 selection:bg-[#0b5c37] selection:text-white overflow-x-hidden w-full max-w-full">
       {/* Top Header - Hidden on dedicated Admin portal views for clean separation */}
       {!isAdminRoute && (
         <Header
@@ -316,7 +360,7 @@ function AppContent() {
       )}
 
       {/* Main Viewport Content */}
-      <main className={`flex-1 w-full max-w-full ${isAdminRoute ? 'pb-16 md:pb-0' : 'pb-0'}`}>
+      <main className={`flex-1 w-full max-w-full overflow-x-hidden ${isAdminRoute ? 'pb-16 md:pb-0' : 'pb-0'}`}>
         {currentPage === 'home' && (
           <HomePage
             onNavigate={handleNavigate}
@@ -351,9 +395,22 @@ function AppContent() {
 
         {currentPage === 'cart' && <CartPage onNavigate={handleNavigate} />}
 
-        {currentPage === 'checkout' && <CheckoutPage onNavigate={handleNavigate} />}
+        {currentPage === 'checkout' && (
+          <CheckoutPage
+            onNavigate={handleNavigate}
+            buyNowItem={buyNowItem}
+            onClearBuyNow={() => setBuyNowItem(null)}
+          />
+        )}
 
         {currentPage === 'contact' && <ContactPage onNavigate={handleNavigate} />}
+
+        {currentPage === 'track-order' && (
+          <OrderTrackingPage
+            initialOrderId={trackingOrderId}
+            onNavigate={handleNavigate}
+          />
+        )}
 
         {currentPage === 'login' && <LoginPage onNavigate={handleNavigate} />}
 

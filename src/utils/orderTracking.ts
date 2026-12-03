@@ -12,6 +12,7 @@ export interface StatusMeta {
 }
 
 export const ALL_ORDER_STATUSES: OrderStatus[] = [
+  'pending_confirmation',
   'order_placed',
   'confirmed',
   'processing',
@@ -23,22 +24,24 @@ export const ALL_ORDER_STATUSES: OrderStatus[] = [
 ];
 
 /**
- * Normalizes any legacy or external status string to one of the 8 canonical OrderStatus types
+ * Normalizes any legacy or external status string to one of the canonical OrderStatus types
  */
 export function normalizeOrderStatus(rawStatus?: string | null): OrderStatus {
-  if (!rawStatus) return 'order_placed';
+  if (!rawStatus) return 'pending_confirmation';
   const s = rawStatus.toLowerCase().trim().replace(/[\s-]+/g, '_');
 
-  if (s === 'pending' || s === 'placed' || s === 'order_placed') return 'order_placed';
+  if (s === 'pending_confirmation' || s === 'pending' || s === 'placed' || s === 'order_placed') {
+    return 'pending_confirmation';
+  }
   if (s === 'confirmed') return 'confirmed';
-  if (s === 'processing' || s === 'in_progress') return 'processing';
+  if (s === 'processing' || s === 'in_progress' || s === 'packed') return 'processing';
   if (s === 'shipped' || s === 'dispatched' || s === 'in_transit') return 'shipped';
   if (s === 'out_for_delivery' || s === 'outfordelivery') return 'out_for_delivery';
   if (s === 'delivered' || s === 'completed') return 'delivered';
   if (s === 'cancelled' || s === 'canceled') return 'cancelled';
   if (s === 'refunded' || s === 'returned') return 'refunded';
 
-  return 'order_placed';
+  return 'pending_confirmation';
 }
 
 /**
@@ -48,16 +51,17 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
   const status = normalizeOrderStatus(rawStatus);
 
   switch (status) {
+    case 'pending_confirmation':
     case 'order_placed':
       return {
-        key: 'order_placed',
-        label: 'Order Placed',
-        badgeLabel: 'Order Placed',
+        key: 'pending_confirmation',
+        label: 'Pending Confirmation',
+        badgeLabel: 'Pending Confirmation',
         color: 'amber',
         bgClass: 'bg-amber-500/10',
-        textClass: 'text-amber-500',
+        textClass: 'text-amber-600',
         borderClass: 'border-amber-500/30',
-        description: 'Your order has been submitted and is awaiting confirmation.',
+        description: 'Your order has been saved and is awaiting store confirmation via WhatsApp.',
       };
     case 'confirmed':
       return {
@@ -150,7 +154,7 @@ export interface AmazonTrackingMilestone {
 }
 
 export const AMAZON_TRACKING_MILESTONES: AmazonTrackingMilestone[] = [
-  { index: 0, key: 'order_placed', label: 'Ordered', sublabel: 'Order Placed' },
+  { index: 0, key: 'pending_confirmation', label: 'Ordered', sublabel: 'Pending Confirmation' },
   { index: 1, key: 'confirmed', label: 'Confirmed', sublabel: 'Ready to Ship' },
   { index: 2, key: 'shipped', label: 'Shipped', sublabel: 'In Transit' },
   { index: 3, key: 'out_for_delivery', label: 'Out for Delivery', sublabel: 'Today' },
@@ -167,7 +171,7 @@ export function getAmazonStepIndex(rawStatus?: string | null): number {
   if (status === 'cancelled' || status === 'refunded') {
     return -1;
   }
-  if (status === 'order_placed') return 0;
+  if (status === 'pending_confirmation' || status === 'order_placed') return 0;
   if (status === 'confirmed') return 1;
   if (status === 'processing') return 1; // Processing is between confirmed and shipped
   if (status === 'shipped') return 2;

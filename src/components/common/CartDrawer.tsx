@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Trash2, ArrowRight, ShoppingBag, ShieldCheck } from 'lucide-react';
+import { X, Trash2, ArrowRight, ShoppingBag, ShieldCheck, MessageCircle } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { ProductImage } from './ProductImage';
@@ -225,13 +225,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
                 }}
                 className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
               >
-                {t.cart.proceedToBuy} <ArrowRight className="w-3.5 h-3.5" />
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.cart.proceedToWhatsAppOrder}</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             </div>
 
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
-              <span>{t.cart.sslEncrypted}</span>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-1">
+              <span className="inline-flex items-center gap-1">
+                <MessageCircle className="w-3.5 h-3.5 text-[#0b5c37]" />
+                <span className="font-semibold text-slate-700">WhatsApp Checkout</span>
+              </span>
+              <span className="text-slate-300">·</span>
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
+                <span>{t.cart.sslEncrypted}</span>
+              </span>
             </div>
           </div>
         )}

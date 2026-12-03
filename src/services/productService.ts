@@ -1,50 +1,74 @@
 import { Product } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { PRODUCTS, CATEGORIES } from '../data/mockData';
+import { CATEGORIES } from '../data/mockData';
 
 // Helper to map Supabase database row to domain Product interface
 export function mapSupabaseProductToDomain(row: any, inventoryCount?: number): Product {
+  let parsedImages: string[] = [];
+  if (Array.isArray(row.images) && row.images.length > 0) {
+    parsedImages = row.images.filter(Boolean);
+  } else if (typeof row.images === 'string' && row.images.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(row.images);
+      if (Array.isArray(parsed)) parsedImages = parsed.filter(Boolean);
+    } catch {
+      parsedImages = [];
+    }
+  } else if (Array.isArray(row.specs?._gallery_images) && row.specs._gallery_images.length > 0) {
+    parsedImages = row.specs._gallery_images.filter(Boolean);
+  } else if (row.image_url) {
+    parsedImages = [row.image_url];
+  }
+
+  const cleanSpecs: Record<string, string> = {};
+  if (row.specs && typeof row.specs === 'object') {
+    for (const [k, v] of Object.entries(row.specs)) {
+      if (k !== '_gallery_images' && v !== undefined && v !== null) {
+        cleanSpecs[k] = String(v);
+      }
+    }
+  }
+
+  const resolvedStock =
+    inventoryCount !== undefined && Number.isFinite(Number(inventoryCount))
+      ? Number(inventoryCount)
+      : 0;
+
   return {
     id: row.id,
     name: row.name,
     brand: row.brand,
-    category: row.category_name || row.category_id,
+    category: row.category_name || row.category_id || 'General',
     price: Number(row.price),
-    originalPrice: Number(row.original_price),
+    originalPrice: Number(row.original_price || row.price),
     gstRate:
       row.gst_rate !== null && row.gst_rate !== undefined && Number.isFinite(Number(row.gst_rate))
         ? Number(row.gst_rate)
         : undefined,
     rating: Number(row.rating || 5.0),
     reviewsCount: Number(row.reviews_count || 0),
-    inStock: inventoryCount !== undefined ? inventoryCount > 0 : true,
-    stockCount: inventoryCount !== undefined ? inventoryCount : 20,
+    inStock: resolvedStock > 0,
+    stockCount: resolvedStock,
     isFeatured: Boolean(row.is_featured),
     isBestSeller: Boolean(row.is_bestseller),
     isSpecialOffer: Boolean(row.is_special_offer),
     isNewArrival: Boolean(row.is_new_arrival),
+    isActive: row.is_active !== false,
+    sku: row.sku || undefined,
     claimedPercentage: Number(row.claimed_percentage || 0),
     discountPercentage: Number(row.discount_percentage || 0),
     badge: row.badge || undefined,
     shortDescription: row.short_description || '',
     fullDescription: row.full_description || '',
     features: Array.isArray(row.features) ? row.features : [],
-    specs: (row.specs && typeof row.specs === 'object') ? row.specs : {},
+    specs: cleanSpecs,
     colors: Array.isArray(row.colors) ? row.colors : [],
     sizes: Array.isArray(row.sizes) ? row.sizes : [],
     visualType: row.visual_type || 'headphones',
-    accentColor: row.accent_color || '#f97316',
+    accentColor: row.accent_color || '#0b5c37',
     tags: Array.isArray(row.tags) ? row.tags : [],
-    images: (Array.isArray(row.images) && row.images.length > 0)
-      ? row.images
-      : (typeof row.images === 'string' && row.images.startsWith('[')
-        ? JSON.parse(row.images)
-        : (Array.isArray(row.specs?._gallery_images) && row.specs._gallery_images.length > 0
-          ? row.specs._gallery_images
-          : (row.image_url ? [row.image_url] : []))),
-    image: (Array.isArray(row.images) && row.images[0]) ||
-      (Array.isArray(row.specs?._gallery_images) && row.specs._gallery_images[0]) ||
-      row.image_url || undefined,
+    images: parsedImages,
+    image: parsedImages[0] || row.image_url || undefined,
   };
 }
 
@@ -58,11 +82,11 @@ export interface FetchProductsFilter {
 }
 
 /**
- * Fetch all categories from Supabase, or fallback to mock data
+ * Fetch all categories from Supabase (with category list fallback only if table is empty/unavailable)
  */
 export async function fetchCategories(): Promise<{ id: string; name: string; count: number; icon: string }[]> {
   if (!isSupabaseConfigured()) {
-    return CATEGORIES;
+    return CATEGORIES.map((c) => ({ ...c, count: 0 }));
   }
 
   try {
@@ -72,8 +96,7 @@ export async function fetchCategories(): Promise<{ id: string; name: string; cou
       .order('name', { ascending: true });
 
     if (error || !data || data.length === 0) {
-      console.warn('Supabase categories fetch error, using local fallback:', error?.message);
-      return CATEGORIES;
+      return CATEGORIES.map((c) => ({ ...c, count: 0 }));
     }
 
     return data.map((cat: any) => ({
@@ -84,79 +107,36 @@ export async function fetchCategories(): Promise<{ id: string; name: string; cou
     }));
   } catch (err) {
     console.warn('Unexpected error in fetchCategories:', err);
-    return CATEGORIES;
+    return CATEGORIES.map((c) => ({ ...c, count: 0 }));
   }
 }
 
 /**
- * Fetch products from Supabase with relational inventory and filters
+ * Fetch real active products strictly from Supabase with relational inventory and filters.
+ * Never returns hardcoded demo fallback products.
  */
 export async function fetchProducts(filters?: FetchProductsFilter): Promise<{
   products: Product[];
   isFromSupabase: boolean;
 }> {
   if (!isSupabaseConfigured()) {
-    let result = [...PRODUCTS];
-
-    if (filters) {
-      if (filters.category && filters.category !== 'all') {
-        result = result.filter(
-          (p) => p.category.toLowerCase() === filters.category!.toLowerCase()
-        );
-      }
-      if (filters.searchQuery) {
-        const q = filters.searchQuery.toLowerCase();
-        result = result.filter(
-          (p) =>
-            p.name.toLowerCase().includes(q) ||
-            p.brand.toLowerCase().includes(q) ||
-            p.tags.some((t) => t.toLowerCase().includes(q))
-        );
-      }
-      if (filters.minPrice !== undefined) {
-        result = result.filter((p) => p.price >= filters.minPrice!);
-      }
-      if (filters.maxPrice !== undefined) {
-        result = result.filter((p) => p.price <= filters.maxPrice!);
-      }
-      if (filters.inStockOnly) {
-        result = result.filter((p) => p.inStock);
-      }
-      if (filters.sortBy) {
-        switch (filters.sortBy) {
-          case 'price-low':
-            result.sort((a, b) => a.price - b.price);
-            break;
-          case 'price-high':
-            result.sort((a, b) => b.price - a.price);
-            break;
-          case 'rating':
-            result.sort((a, b) => b.rating - a.rating);
-            break;
-          case 'newest':
-            result.sort((a, b) => (b.isNewArrival ? 1 : 0) - (a.isNewArrival ? 1 : 0));
-            break;
-          default:
-            result.sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0));
-        }
-      }
-    }
-
-    return { products: result, isFromSupabase: false };
+    return { products: [], isFromSupabase: false };
   }
 
   try {
-    let query = supabase
+    const { data, error } = await supabase
       .from('products')
       .select('*, inventory(stock_count)')
       .eq('is_active', true)
       .order('created_at', { ascending: false });
 
-    const { data, error } = await query;
+    if (error) {
+      console.warn('Supabase products fetch failed:', error.message);
+      return { products: [], isFromSupabase: false };
+    }
 
-    if (error || !data || data.length === 0) {
-      console.warn('Supabase products fetch failed or empty, using fallback:', error?.message);
-      return { products: PRODUCTS, isFromSupabase: false };
+    if (!data || data.length === 0) {
+      return { products: [], isFromSupabase: true };
     }
 
     let mapped: Product[] = data.map((item: any) => {
@@ -178,6 +158,7 @@ export async function fetchProducts(filters?: FetchProductsFilter): Promise<{
           (p) =>
             p.name.toLowerCase().includes(q) ||
             p.brand.toLowerCase().includes(q) ||
+            (p.sku && p.sku.toLowerCase().includes(q)) ||
             p.shortDescription.toLowerCase().includes(q) ||
             p.tags.some((t) => t.toLowerCase().includes(q))
         );
@@ -206,7 +187,7 @@ export async function fetchProducts(filters?: FetchProductsFilter): Promise<{
             mapped.sort((a, b) => (b.isNewArrival ? 1 : 0) - (a.isNewArrival ? 1 : 0));
             break;
           default:
-            mapped.sort((a, b) => (b.isNewArrival ? 80 : 0) - (a.isNewArrival ? 80 : 0));
+            mapped.sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0));
         }
       }
     }
@@ -214,16 +195,16 @@ export async function fetchProducts(filters?: FetchProductsFilter): Promise<{
     return { products: mapped, isFromSupabase: true };
   } catch (err) {
     console.warn('Error fetching products from Supabase:', err);
-    return { products: PRODUCTS, isFromSupabase: false };
+    return { products: [], isFromSupabase: false };
   }
 }
 
 /**
- * Fetch all administrative products (both active and inactive), strictly ordered newest first (created_at DESC)
+ * Fetch all administrative products (active & archived) strictly from Supabase, ordered newest first.
  */
 export async function fetchAdminProducts(): Promise<{ products: Product[]; isFromSupabase: boolean }> {
   if (!isSupabaseConfigured()) {
-    return { products: [...PRODUCTS], isFromSupabase: false };
+    return { products: [], isFromSupabase: false };
   }
 
   try {
@@ -232,9 +213,13 @@ export async function fetchAdminProducts(): Promise<{ products: Product[]; isFro
       .select('*, inventory(stock_count)')
       .order('created_at', { ascending: false });
 
-    if (error || !data || data.length === 0) {
-      console.warn('Supabase admin products query empty/failed:', error?.message);
-      return { products: PRODUCTS, isFromSupabase: false };
+    if (error) {
+      console.warn('Supabase admin products query failed:', error.message);
+      return { products: [], isFromSupabase: false };
+    }
+
+    if (!data || data.length === 0) {
+      return { products: [], isFromSupabase: true };
     }
 
     const mapped = data.map((item: any) => {
@@ -247,17 +232,16 @@ export async function fetchAdminProducts(): Promise<{ products: Product[]; isFro
     return { products: mapped, isFromSupabase: true };
   } catch (err) {
     console.warn('Exception in fetchAdminProducts:', err);
-    return { products: PRODUCTS, isFromSupabase: false };
+    return { products: [], isFromSupabase: false };
   }
 }
 
 /**
- * Fetch a single product by ID from Supabase
+ * Fetch a single real product by ID strictly from Supabase.
  */
 export async function fetchProductById(productId: string): Promise<{ product: Product | null; isFromSupabase: boolean }> {
-  if (!isSupabaseConfigured()) {
-    const found = PRODUCTS.find((p) => p.id === productId) || null;
-    return { product: found, isFromSupabase: false };
+  if (!productId || !isSupabaseConfigured()) {
+    return { product: null, isFromSupabase: false };
   }
 
   try {
@@ -268,8 +252,7 @@ export async function fetchProductById(productId: string): Promise<{ product: Pr
       .maybeSingle();
 
     if (error || !data) {
-      const found = PRODUCTS.find((p) => p.id === productId) || null;
-      return { product: found, isFromSupabase: false };
+      return { product: null, isFromSupabase: !error };
     }
 
     const invCount = Array.isArray(data.inventory)
@@ -279,14 +262,50 @@ export async function fetchProductById(productId: string): Promise<{ product: Pr
     return { product: mapSupabaseProductToDomain(data, invCount), isFromSupabase: true };
   } catch (err) {
     console.warn('Error fetching product from Supabase:', err);
-    const found = PRODUCTS.find((p) => p.id === productId) || null;
-    return { product: found, isFromSupabase: false };
+    return { product: null, isFromSupabase: false };
   }
 }
 
 /**
- * Validate and upload a product image to Supabase Storage bucket 'product-images'.
- * Gracefully falls back to local data URL if storage is unconfigured or offline.
+ * Batch-fetch authoritative product records (price, gst_rate, stock) from Supabase by IDs.
+ */
+export async function fetchProductsByIds(
+  productIds: string[]
+): Promise<{ productsById: Record<string, Product>; isFromSupabase: boolean }> {
+  const uniqueIds = Array.from(new Set(productIds.filter(Boolean)));
+  if (uniqueIds.length === 0 || !isSupabaseConfigured()) {
+    return { productsById: {}, isFromSupabase: false };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, inventory(stock_count)')
+      .in('id', uniqueIds);
+
+    if (error || !data) {
+      console.warn('Batch product refresh failed:', error?.message);
+      return { productsById: {}, isFromSupabase: false };
+    }
+
+    const map: Record<string, Product> = {};
+    for (const row of data) {
+      const invCount = Array.isArray(row.inventory)
+        ? row.inventory[0]?.stock_count
+        : row.inventory?.stock_count;
+      map[row.id] = mapSupabaseProductToDomain(row, invCount);
+    }
+
+    return { productsById: map, isFromSupabase: true };
+  } catch (err) {
+    console.warn('Exception in fetchProductsByIds:', err);
+    return { productsById: {}, isFromSupabase: false };
+  }
+}
+
+/**
+ * Validate and upload a product image strictly to Supabase Storage bucket 'product-images'.
+ * Returns a permanent public Supabase Storage URL — NEVER falls back to Base64 or localStorage.
  */
 export async function uploadProductImage(
   file: File,
@@ -295,76 +314,131 @@ export async function uploadProductImage(
 ): Promise<{ url: string; error?: string }> {
   // 1. Validation: Allowed formats
   const validMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-  if (!validMimes.includes(file.type.toLowerCase())) {
+  const fileExt = (file.name.split('.').pop() || '').toLowerCase();
+  const validExts = ['jpg', 'jpeg', 'png', 'webp'];
+
+  if (!validMimes.includes(file.type.toLowerCase()) && !validExts.includes(fileExt)) {
     return {
       url: '',
-      error: `Invalid file format: "${file.type || 'unknown'}". Please upload JPG, JPEG, PNG, or WEBP images.`,
+      error: `Invalid file format: "${file.type || fileExt || 'unknown'}". Please upload JPG, JPEG, PNG, or WEBP images.`,
     };
   }
 
   // 2. Validation: Max 5MB file size
-  const maxBytes = 5 * 1024 * 1024; // 5MB
-  if (file.size > maxBytes) {
+  const maxBytes = 5 * 1024 * 1024;
+  if (file.size <= 0 || file.size > maxBytes) {
     const sizeInMB = (file.size / (1024 * 1024)).toFixed(1);
     return {
       url: '',
-      error: `File is too large (${sizeInMB} MB). Maximum allowed size is 5 MB.`,
+      error: file.size <= 0
+        ? 'Selected image file is empty.'
+        : `File is too large (${sizeInMB} MB). Maximum allowed size is 5 MB.`,
     };
   }
 
-  // Helper to convert to base64 Data URL
-  const toDataUrl = (): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (err) => reject(err);
-      reader.readAsDataURL(file);
-    });
+  if (!isSupabaseConfigured()) {
+    return {
+      url: '',
+      error: 'Supabase Storage is not configured. Please verify VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.',
+    };
+  }
 
-  // If Supabase is configured, attempt real upload to Supabase Storage 'product-images' bucket
-  if (isSupabaseConfigured()) {
-    try {
-      const cleanExt = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const filePath = `products/${productId}/slot-${slotIndex}-${Date.now()}.${cleanExt}`;
+  const resolvedMime = validMimes.includes(file.type.toLowerCase())
+    ? file.type.toLowerCase()
+    : fileExt === 'png'
+      ? 'image/png'
+      : fileExt === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
 
-      const { data: uploadData, error: uploadErr } = await supabase.storage
+  // 3. Primary Path: Direct Supabase Storage upload to 'product-images' bucket
+  let directError = '';
+  try {
+    const cleanExt = validExts.includes(fileExt) ? fileExt : 'jpg';
+    const safeProdId = (productId || 'catalog').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    const filePath = `products/${safeProdId}/slot-${slotIndex}-${Date.now()}.${cleanExt}`;
+
+    const { data: uploadData, error: uploadErr } = await supabase.storage
+      .from('product-images')
+      .upload(filePath, file, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: resolvedMime,
+      });
+
+    if (!uploadErr && uploadData?.path) {
+      const { data: pubData } = supabase.storage
         .from('product-images')
-        .upload(filePath, file, {
-          cacheControl: '3600',
-          upsert: true,
-          contentType: file.type,
-        });
+        .getPublicUrl(uploadData.path);
 
-      if (!uploadErr && uploadData?.path) {
-        const { data: pubData } = supabase.storage
-          .from('product-images')
-          .getPublicUrl(uploadData.path);
+      if (pubData?.publicUrl) {
+        return { url: pubData.publicUrl };
+      }
+    }
 
-        if (pubData?.publicUrl) {
-          return { url: pubData.publicUrl };
-        }
+    directError = uploadErr?.message || 'Direct Supabase Storage upload did not return a public URL.';
+  } catch (err: any) {
+    directError = err?.message || 'Supabase Storage upload failed.';
+  }
+
+  // 4. Secondary Path: Authenticated Admin Server Upload to Supabase Storage ('product-images')
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (session?.access_token) {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file for upload.'));
+        reader.readAsDataURL(file);
+      });
+
+      const apiRes = await fetch('/api/admin/products/upload-image', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          fileName: file.name,
+          contentType: resolvedMime,
+          base64Data,
+          productId,
+          slotIndex,
+        }),
+      });
+
+      const apiJson = await apiRes.json().catch(() => null);
+      if (apiRes.ok && apiJson?.success && typeof apiJson.url === 'string' && apiJson.url.startsWith('http')) {
+        return { url: apiJson.url };
       }
 
-      console.warn('Supabase storage upload fallback to base64:', uploadErr?.message);
-      const dataUrl = await toDataUrl();
-      return { url: dataUrl };
-    } catch (err: any) {
-      console.warn('Storage exception, using base64 preview:', err);
-      const dataUrl = await toDataUrl();
-      return { url: dataUrl };
+      const serverMsg = apiJson?.error || `Server image upload failed (HTTP ${apiRes.status}).`;
+      return {
+        url: '',
+        error: `Could not upload image to Supabase Storage ('product-images' bucket). ${serverMsg}`,
+      };
     }
+  } catch (serverErr: any) {
+    return {
+      url: '',
+      error: `Supabase Storage upload failed: ${serverErr?.message || directError}`,
+    };
   }
 
-  // Local / Demo mode fallback: Instant base64 Data URL
-  try {
-    const dataUrl = await toDataUrl();
-    return { url: dataUrl };
-  } catch (err: any) {
-    return { url: '', error: err.message || 'Failed to read image file' };
-  }
+  return {
+    url: '',
+    error: `Supabase Storage upload failed: ${directError}. Ensure the "product-images" bucket and admin upload policy exist in Supabase.`,
+  };
 }
 
-async function verifyAdminSession(): Promise<{ authorized: boolean; error?: string }> {
+async function verifyAdminSession(): Promise<{
+  authorized: boolean;
+  accessToken?: string;
+  error?: string;
+}> {
   if (!isSupabaseConfigured()) {
     return {
       authorized: false,
@@ -372,7 +446,10 @@ async function verifyAdminSession(): Promise<{ authorized: boolean; error?: stri
     };
   }
   try {
-    const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
+    const {
+      data: { session },
+      error: sessionErr,
+    } = await supabase.auth.getSession();
     if (sessionErr || !session?.user) {
       return {
         authorized: false,
@@ -386,13 +463,14 @@ async function verifyAdminSession(): Promise<{ authorized: boolean; error?: stri
       .eq('id', session.user.id)
       .maybeSingle();
 
-    if (!profileData || profileData.role !== 'admin') {
+    const normalizedRole = String(profileData?.role || '').trim().toLowerCase();
+    if (!profileData || normalizedRole !== 'admin') {
       return {
         authorized: false,
         error: 'Unauthorized: Account does not have administrator privileges in public.profiles.',
       };
     }
-    return { authorized: true };
+    return { authorized: true, accessToken: session.access_token };
   } catch (authCheckErr: any) {
     return {
       authorized: false,
@@ -402,24 +480,36 @@ async function verifyAdminSession(): Promise<{ authorized: boolean; error?: stri
 }
 
 /**
- * Admin: Add a new product to Supabase with full 4-image gallery support
+ * Admin: Add a new product to Supabase with full multi-image gallery, SKU, specs, variants, visibility, and GST validation
  */
 export async function createAdminProduct(
   productData: Partial<Product>,
   stock = 10
 ): Promise<{ success: boolean; product?: Product; error?: string }> {
   const prodId = productData.id || `eko-prod-${Date.now()}`;
-  const images = Array.isArray(productData.images) ? productData.images.filter(Boolean) : [];
-  const mainImage = images[0] || productData.image || null;
+  const images = Array.isArray(productData.images)
+    ? productData.images.filter((u) => Boolean(u) && !String(u).startsWith('data:'))
+    : [];
+  const mainImage = images[0] || (productData.image && !productData.image.startsWith('data:') ? productData.image : null);
 
-  // 1. Enforce authenticated administrator session
+  const numericGst =
+    productData.gstRate === undefined || productData.gstRate === null
+      ? null
+      : Number(productData.gstRate);
+
+  if (numericGst === null || !Number.isFinite(numericGst) || numericGst < 0 || numericGst > 100) {
+    return {
+      success: false,
+      error: 'An explicit GST rate between 0% and 100% is required for every product.',
+    };
+  }
+
   const authCheck = await verifyAdminSession();
   if (!authCheck.authorized) {
     return { success: false, error: authCheck.error };
   }
 
   try {
-    // 2. Prepare product row matching Supabase schema exactly
     const productRow: any = {
       id: prodId,
       name: productData.name,
@@ -427,12 +517,10 @@ export async function createAdminProduct(
       category_name: productData.category || 'Electronics',
       price: productData.price,
       original_price: productData.originalPrice || productData.price,
-      ...(productData.gstRate !== undefined && productData.gstRate !== null
-        ? { gst_rate: Number(productData.gstRate) }
-        : {}),
+      gst_rate: numericGst,
       rating: 5.0,
       reviews_count: 0,
-      is_active: true,
+      is_active: productData.isActive !== false,
       is_featured: Boolean(productData.isFeatured),
       is_bestseller: Boolean(productData.isBestSeller),
       is_special_offer: Boolean(productData.isSpecialOffer),
@@ -443,16 +531,19 @@ export async function createAdminProduct(
       full_description: productData.fullDescription || 'Premium craftsmanship and durable design.',
       features: productData.features || [],
       specs: productData.specs || {},
-      colors: productData.colors || [{ name: 'Default', hex: '#334155' }],
+      colors: productData.colors && productData.colors.length > 0 ? productData.colors : [{ name: 'Default', hex: '#334155' }],
       sizes: productData.sizes || [],
       visual_type: productData.visualType || 'headphones',
-      accent_color: productData.accentColor || '#f97316',
+      accent_color: productData.accentColor || '#0b5c37',
       tags: productData.tags || ['New'],
-      images, // Stores full array of 4 gallery slots in JSONB column
+      images,
       image_url: mainImage,
     };
 
-    // Primary insert attempt using public.products.images JSONB column
+    if (productData.sku && productData.sku.trim()) {
+      productRow.sku = productData.sku.trim();
+    }
+
     let insertedRow: any = null;
     let { data: primaryData, error: prodErr } = await supabase
       .from('products')
@@ -464,7 +555,24 @@ export async function createAdminProduct(
       insertedRow = primaryData;
     }
 
-    // Handle missing optional columns ('images' or 'gst_rate') in PostgREST schema cache
+    // Retry gracefully if optional sku column isn't migrated yet
+    if (prodErr && /'sku'|column "sku"/i.test(prodErr.message || '') && 'sku' in productRow) {
+      const noSkuRow = { ...productRow };
+      delete noSkuRow.sku;
+      const retrySku = await supabase
+        .from('products')
+        .insert(noSkuRow)
+        .select('*, inventory(stock_count)')
+        .maybeSingle();
+      if (!retrySku.error && retrySku.data) {
+        insertedRow = retrySku.data;
+        prodErr = null;
+      } else {
+        prodErr = retrySku.error;
+      }
+    }
+
+    // Handle missing optional 'images' column or stale schema cache WITHOUT ever dropping gst_rate
     if (
       prodErr &&
       prodErr.message &&
@@ -472,12 +580,10 @@ export async function createAdminProduct(
         prodErr.message.toLowerCase().includes("'gst_rate' column") ||
         (prodErr as any).code === 'PGRST204')
     ) {
-      console.warn('PostgREST schema cache missing optional column on products. Retrying with resilient fallback...');
-
       try {
         await supabase.rpc('refresh_schema_cache');
       } catch {
-        // ignore if RPC not yet created
+        // ignore
       }
 
       const retryRes = await supabase
@@ -485,57 +591,74 @@ export async function createAdminProduct(
         .insert(productRow)
         .select('*, inventory(stock_count)')
         .maybeSingle();
-      if (!retryRes.error) {
+
+      if (!retryRes.error && retryRes.data) {
         insertedRow = retryRes.data;
         prodErr = null;
-      } else {
+      } else if (retryRes.error?.message?.toLowerCase().includes('images')) {
         const fallbackRow = { ...productRow };
-        if (retryRes.error.message?.toLowerCase().includes('images')) {
-          delete fallbackRow.images;
-          fallbackRow.image_url = mainImage;
-          fallbackRow.specs = {
-            ...(fallbackRow.specs || {}),
-            _gallery_images: images,
-          };
-        }
-        if (retryRes.error.message?.toLowerCase().includes('gst_rate')) {
-          delete fallbackRow.gst_rate;
-        }
-
+        delete fallbackRow.images;
+        fallbackRow.image_url = mainImage;
+        fallbackRow.specs = {
+          ...(fallbackRow.specs || {}),
+          _gallery_images: images,
+        };
         const fallbackRes = await supabase
           .from('products')
           .insert(fallbackRow)
           .select('*, inventory(stock_count)')
           .maybeSingle();
-        if (!fallbackRes.error) {
+        if (!fallbackRes.error && fallbackRes.data) {
           insertedRow = fallbackRes.data;
           prodErr = null;
         } else {
-          // Strip both optional columns if both were missing
-          const minimalFallbackRow = { ...fallbackRow };
-          delete minimalFallbackRow.images;
-          delete minimalFallbackRow.gst_rate;
-          const minimalRes = await supabase
-            .from('products')
-            .insert(minimalFallbackRow)
-            .select('*, inventory(stock_count)')
-            .maybeSingle();
-          if (!minimalRes.error) {
-            insertedRow = minimalRes.data;
+          prodErr = fallbackRes.error || retryRes.error;
+        }
+      } else {
+        prodErr = retryRes.error;
+      }
+    }
+
+    if ((prodErr || !insertedRow) && authCheck.accessToken) {
+      try {
+        const apiRes = await fetch('/api/admin/products', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authCheck.accessToken}`,
+          },
+          body: JSON.stringify({ productRow, stock }),
+        });
+        if (apiRes.ok) {
+          const apiData = await apiRes.json().catch(() => null);
+          if (apiData?.success && apiData.product) {
+            insertedRow = apiData.product;
             prodErr = null;
-          } else {
-            prodErr = minimalRes.error;
           }
         }
+      } catch {
+        // keep original prodErr
       }
     }
 
     if (prodErr) {
-      console.error('Supabase product insert failed:', prodErr.message);
+      if (prodErr.message?.toLowerCase().includes('gst_rate')) {
+        return {
+          success: false,
+          error:
+            'Database column public.products.gst_rate is missing or schema cache needs reload. Run supabase/schema.sql or NOTIFY pgrst, "reload schema"; in Supabase SQL Editor.',
+        };
+      }
       return { success: false, error: prodErr.message };
     }
 
-    // 3. Insert inventory row with onConflict handling
+    if (!insertedRow) {
+      return {
+        success: false,
+        error: 'Product insert could not be confirmed in Supabase. Please check admin RLS permissions.',
+      };
+    }
+
     const { error: invErr } = await supabase.from('inventory').upsert(
       {
         product_id: prodId,
@@ -550,7 +673,7 @@ export async function createAdminProduct(
       console.warn('Inventory record upsert warning:', invErr.message);
     }
 
-    const finalProduct = mapSupabaseProductToDomain(insertedRow || productRow, stock);
+    const finalProduct = mapSupabaseProductToDomain(insertedRow, stock);
     return { success: true, product: finalProduct };
   } catch (err: any) {
     return { success: false, error: err.message };
@@ -558,7 +681,7 @@ export async function createAdminProduct(
 }
 
 /**
- * Admin: Update product details and inventory in Supabase with 4-image gallery support
+ * Admin: Update product details (including SKU, specs, variants, visibility, GST rate) and inventory in Supabase
  */
 export async function updateAdminProduct(
   productId: string,
@@ -570,6 +693,16 @@ export async function updateAdminProduct(
     return { success: false, error: authCheck.error || 'Database is not connected.' };
   }
 
+  if (updates.gstRate !== undefined) {
+    const numGst = updates.gstRate === null ? null : Number(updates.gstRate);
+    if (numGst === null || !Number.isFinite(numGst) || numGst < 0 || numGst > 100) {
+      return {
+        success: false,
+        error: 'GST rate must be a valid percentage between 0% and 100%.',
+      };
+    }
+  }
+
   try {
     const payload: any = { updated_at: new Date().toISOString() };
     if (updates.name !== undefined) payload.name = updates.name;
@@ -578,15 +711,24 @@ export async function updateAdminProduct(
     if (updates.price !== undefined) payload.price = updates.price;
     if (updates.originalPrice !== undefined) payload.original_price = updates.originalPrice;
     if (updates.gstRate !== undefined) {
-      payload.gst_rate = updates.gstRate === null ? null : Number(updates.gstRate);
+      payload.gst_rate = Number(updates.gstRate);
     }
     if (updates.discountPercentage !== undefined) payload.discount_percentage = updates.discountPercentage;
     if (updates.badge !== undefined) payload.badge = updates.badge;
     if (updates.shortDescription !== undefined) payload.short_description = updates.shortDescription;
     if (updates.fullDescription !== undefined) payload.full_description = updates.fullDescription;
     if (updates.visualType !== undefined) payload.visual_type = updates.visualType;
+    if (updates.isActive !== undefined) payload.is_active = Boolean(updates.isActive);
+    if (updates.isFeatured !== undefined) payload.is_featured = Boolean(updates.isFeatured);
+    if (updates.isBestSeller !== undefined) payload.is_bestseller = Boolean(updates.isBestSeller);
+    if (updates.isSpecialOffer !== undefined) payload.is_special_offer = Boolean(updates.isSpecialOffer);
+    if (updates.specs !== undefined) payload.specs = updates.specs;
+    if (updates.colors !== undefined) payload.colors = updates.colors;
+    if (updates.sizes !== undefined) payload.sizes = updates.sizes;
+    if (updates.features !== undefined) payload.features = updates.features;
+    if (updates.sku !== undefined) payload.sku = updates.sku.trim() || null;
     if (updates.images !== undefined) {
-      const cleanImages = updates.images.filter(Boolean);
+      const cleanImages = updates.images.filter((u) => Boolean(u) && !String(u).startsWith('data:'));
       payload.images = cleanImages;
       payload.image_url = cleanImages[0] || null;
     }
@@ -603,7 +745,23 @@ export async function updateAdminProduct(
       updatedRow = primaryUpdated;
     }
 
-    // Handle missing optional columns ('images' or 'gst_rate') in PostgREST schema cache during update
+    if (error && /'sku'|column "sku"/i.test(error.message || '') && 'sku' in payload) {
+      const noSkuPayload = { ...payload };
+      delete noSkuPayload.sku;
+      const retrySku = await supabase
+        .from('products')
+        .update(noSkuPayload)
+        .eq('id', productId)
+        .select('*, inventory(stock_count)')
+        .maybeSingle();
+      if (!retrySku.error && retrySku.data) {
+        updatedRow = retrySku.data;
+        error = null;
+      } else {
+        error = retrySku.error;
+      }
+    }
+
     if (
       error &&
       error.message &&
@@ -611,8 +769,6 @@ export async function updateAdminProduct(
         error.message.toLowerCase().includes("'gst_rate' column") ||
         (error as any).code === 'PGRST204')
     ) {
-      console.warn('PostgREST schema cache missing optional column during update. Applying resilient fallback...');
-
       try {
         await supabase.rpc('refresh_schema_cache');
       } catch {
@@ -625,23 +781,20 @@ export async function updateAdminProduct(
         .eq('id', productId)
         .select('*, inventory(stock_count)')
         .maybeSingle();
-      if (!retryRes.error) {
+
+      if (!retryRes.error && retryRes.data) {
         updatedRow = retryRes.data;
         error = null;
-      } else {
+      } else if (retryRes.error?.message?.toLowerCase().includes('images')) {
         const fallbackPayload = { ...payload };
-        if (retryRes.error.message?.toLowerCase().includes('images')) {
-          delete fallbackPayload.images;
-          fallbackPayload.image_url = (updates.images && updates.images.filter(Boolean)[0]) || null;
-          if (updates.images) {
-            fallbackPayload.specs = {
-              ...(updates.specs || {}),
-              _gallery_images: updates.images.filter(Boolean),
-            };
-          }
-        }
-        if (retryRes.error.message?.toLowerCase().includes('gst_rate')) {
-          delete fallbackPayload.gst_rate;
+        delete fallbackPayload.images;
+        const cleanImgs = (updates.images || []).filter((u) => Boolean(u) && !String(u).startsWith('data:'));
+        fallbackPayload.image_url = cleanImgs[0] || null;
+        if (updates.images) {
+          fallbackPayload.specs = {
+            ...(updates.specs || {}),
+            _gallery_images: cleanImgs,
+          };
         }
         const fallbackRes = await supabase
           .from('products')
@@ -649,30 +802,56 @@ export async function updateAdminProduct(
           .eq('id', productId)
           .select('*, inventory(stock_count)')
           .maybeSingle();
-        if (!fallbackRes.error) {
+        if (!fallbackRes.error && fallbackRes.data) {
           updatedRow = fallbackRes.data;
           error = null;
         } else {
-          const minimalPayload = { ...fallbackPayload };
-          delete minimalPayload.images;
-          delete minimalPayload.gst_rate;
-          const minimalRes = await supabase
-            .from('products')
-            .update(minimalPayload)
-            .eq('id', productId)
-            .select('*, inventory(stock_count)')
-            .maybeSingle();
-          if (!minimalRes.error) {
-            updatedRow = minimalRes.data;
-            error = null;
-          } else {
-            error = minimalRes.error;
-          }
+          error = fallbackRes.error || retryRes.error;
         }
+      } else {
+        error = retryRes.error;
       }
     }
 
-    if (error) return { success: false, error: error.message };
+    if ((error || !updatedRow) && authCheck.accessToken) {
+      try {
+        const apiRes = await fetch(`/api/admin/products/${encodeURIComponent(productId)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authCheck.accessToken}`,
+          },
+          body: JSON.stringify({ productRow: payload, stock }),
+        });
+        if (apiRes.ok) {
+          const apiData = await apiRes.json().catch(() => null);
+          if (apiData?.success && apiData.product) {
+            updatedRow = apiData.product;
+            error = null;
+          }
+        }
+      } catch {
+        // keep original error
+      }
+    }
+
+    if (error) {
+      if (error.message?.toLowerCase().includes('gst_rate')) {
+        return {
+          success: false,
+          error:
+            'Unable to save GST rate: public.products.gst_rate column or schema cache needs updating in Supabase.',
+        };
+      }
+      return { success: false, error: error.message };
+    }
+
+    if (!updatedRow) {
+      return {
+        success: false,
+        error: 'Product update did not persist in Supabase. Check administrator RLS permissions or reload schema cache.',
+      };
+    }
 
     if (stock !== undefined) {
       await supabase.from('inventory').upsert(
@@ -685,11 +864,28 @@ export async function updateAdminProduct(
       );
     }
 
-    const domainProduct = updatedRow ? mapSupabaseProductToDomain(updatedRow, stock) : undefined;
+    const invCount =
+      stock !== undefined
+        ? stock
+        : Array.isArray(updatedRow.inventory)
+          ? updatedRow.inventory[0]?.stock_count
+          : updatedRow.inventory?.stock_count;
+
+    const domainProduct = mapSupabaseProductToDomain(updatedRow, invCount);
     return { success: true, product: domainProduct };
   } catch (err: any) {
     return { success: false, error: err.message };
   }
+}
+
+/**
+ * Admin: Archive or Unarchive a product (toggles is_active cleanly without deleting historical order references)
+ */
+export async function toggleAdminProductActive(
+  productId: string,
+  isActive: boolean
+): Promise<{ success: boolean; product?: Product; error?: string }> {
+  return updateAdminProduct(productId, { isActive });
 }
 
 /**
@@ -724,13 +920,11 @@ export async function refreshSupabaseSchemaCache(): Promise<{ success: boolean; 
 }
 
 /**
- * Admin: Delete product
+ * Admin: Permanently delete a product from Supabase
  */
 export async function deleteAdminProduct(productId: string): Promise<{ success: boolean; error?: string }> {
   if (!isSupabaseConfigured()) {
-    const idx = PRODUCTS.findIndex((p) => p.id === productId);
-    if (idx !== -1) PRODUCTS.splice(idx, 1);
-    return { success: true };
+    return { success: false, error: 'Supabase database is not configured.' };
   }
 
   const authCheck = await verifyAdminSession();
@@ -755,7 +949,7 @@ export async function deleteAdminProduct(productId: string): Promise<{ success: 
 }
 
 /**
- * Admin: Update stock count directly
+ * Admin: Update stock count directly in Supabase
  */
 export async function updateAdminStock(productId: string, stockCount: number): Promise<{ success: boolean; error?: string }> {
   if (stockCount < 0 || !Number.isFinite(stockCount)) {
@@ -763,12 +957,7 @@ export async function updateAdminStock(productId: string, stockCount: number): P
   }
 
   if (!isSupabaseConfigured()) {
-    const prod = PRODUCTS.find((p) => p.id === productId);
-    if (prod) {
-      prod.stockCount = stockCount;
-      prod.inStock = stockCount > 0;
-    }
-    return { success: true };
+    return { success: false, error: 'Supabase database is not configured.' };
   }
 
   const authCheck = await verifyAdminSession();
@@ -779,8 +968,14 @@ export async function updateAdminStock(productId: string, stockCount: number): P
   try {
     const { error } = await supabase
       .from('inventory')
-      .update({ stock_count: Math.floor(stockCount), updated_at: new Date().toISOString() })
-      .eq('product_id', productId);
+      .upsert(
+        {
+          product_id: productId,
+          stock_count: Math.floor(stockCount),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'product_id' }
+      );
 
     if (error) return { success: false, error: error.message };
     return { success: true };
@@ -788,4 +983,3 @@ export async function updateAdminStock(productId: string, stockCount: number): P
     return { success: false, error: err.message };
   }
 }
-

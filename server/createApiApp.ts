@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { GoogleGenAI } from '@google/genai';
 import nodemailer from 'nodemailer';
+import { registerDebugRoutes } from './routes/debug';
 
 dotenv.config();
 
@@ -49,7 +50,11 @@ function canWriteLocalDisk(): boolean {
 // - supabaseAdmin uses the private server-only SUPABASE_SERVICE_ROLE_KEY (never exposed to browser/VITE_*).
 const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://kciglyawyagwtgkwsxau.supabase.co').trim();
 const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_9KTWhKGnHHGRmtmkaYz1eg_ib2A0bUp').trim();
-const supabaseServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const supabaseServiceRoleKey = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SERVICE_KEY ||
+  ''
+).trim();
 
 const supabaseAnon = (supabaseUrl && supabaseAnonKey)
   ? createClient(supabaseUrl, supabaseAnonKey, {
@@ -103,6 +108,8 @@ const recordedUtrMemory = new Set<string>();
 const inFlightOrderNumbers = new Set<string>();
 const inFlightUtrs = new Set<string>();
 
+const SUPPORTED_WHATSAPP_METHODS = new Set(['whatsapp', 'whatsapp_order']);
+
 const SUPPORTED_UPI_METHODS = new Set([
   'upi',
   'google_pay',
@@ -124,6 +131,59 @@ function roundCurrency(value: number): number {
 function normalizeUtrValue(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw.replace(/[\s-]+/g, '').trim().toUpperCase();
+}
+
+export function safeJsonStringify(payload: unknown): string {
+  const seen = new WeakSet<object>();
+  try {
+    return JSON.stringify(payload, (_key, val) => {
+      if (typeof val === 'bigint') return val.toString();
+      if (val instanceof Error) {
+        return {
+          name: val.name,
+          message: val.message,
+          code: (val as any).code,
+        };
+      }
+      if (val && typeof val === 'object') {
+        if (seen.has(val)) return '[Circular]';
+        seen.add(val);
+      }
+      return val;
+    });
+  } catch (err: any) {
+    return JSON.stringify({
+      success: false,
+      code: 'JSON_SERIALIZATION_ERROR',
+      error: err?.message || 'Unable to serialize response object as JSON.',
+    });
+  }
+}
+
+export function buildJsonErrorPayload(err: any, fallbackCode = 'INTERNAL_API_ERROR') {
+  const status =
+    typeof err?.status === 'number' && err.status >= 400 && err.status <= 599
+      ? err.status
+      : typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode <= 599
+        ? err.statusCode
+        : 500;
+  const code =
+    err?.code ||
+    (err?.type === 'entity.parse.failed' ? 'INVALID_JSON_BODY' : fallbackCode);
+  const message =
+    typeof err?.message === 'string' && err.message.trim()
+      ? err.message.trim()
+      : typeof err === 'string' && err.trim()
+        ? err.trim()
+        : 'Internal API error.';
+  return {
+    status,
+    payload: {
+      success: false,
+      code,
+      error: message,
+    },
+  };
 }
 
 const serverAiAnalysisCache = new Map<string, { provider: string; analysis: any; createdAt: number }>();
@@ -406,13 +466,20 @@ function saveContactMessage(msg: any) {
 
 loadOrdersFromDisk();
 
-function createInitialShipmentMilestones(orderDate: Date = new Date(), isVerified: boolean = false) {
+function createInitialShipmentMilestones(
+  orderDate: Date = new Date(),
+  isVerified: boolean = false,
+  paymentMethod: string = 'whatsapp'
+) {
+  const isWhatsapp = SUPPORTED_WHATSAPP_METHODS.has(String(paymentMethod || '').trim().toLowerCase());
   const milestones = [
     {
       id: `milestone-placed-${Date.now()}`,
       status: 'order_placed',
-      title: 'Order Placed & Awaiting Verification',
-      description: 'Customer submitted UPI payment reference. Awaiting manual admin confirmation.',
+      title: isWhatsapp ? 'Pending Confirmation (WhatsApp Order)' : 'Order Placed & Awaiting Verification',
+      description: isWhatsapp
+        ? 'Order placed via WhatsApp Checkout. Awaiting store confirmation & payment instructions.'
+        : 'Customer submitted UPI payment reference. Awaiting manual admin confirmation.',
       location: 'Shopcart Fulfillment Center',
       timestamp: orderDate.toISOString(),
     },
@@ -424,7 +491,7 @@ function createInitialShipmentMilestones(orderDate: Date = new Date(), isVerifie
       id: `milestone-conf-${Date.now() + 1}`,
       status: 'confirmed',
       title: 'Payment Confirmed',
-      description: 'Payment verified against merchant bank statement. Order approved for packing.',
+      description: 'Payment confirmed by store administrator. Order approved for packing.',
       location: 'Shopcart Accounts & Audit',
       timestamp: verifiedTime.toISOString(),
     });
@@ -474,8 +541,8 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
       profile: null,
       token: null,
       userClient: null,
-      errorStatus: 503,
-      errorMessage: 'Authentication service unavailable: Supabase is not configured.',
+      errorStatus: 500,
+      errorMessage: 'Authentication service configuration error: Supabase is not configured.',
     };
   }
 
@@ -500,8 +567,8 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
         profile: null,
         token,
         userClient,
-        errorStatus: 503,
-        errorMessage: 'Database client unavailable while verifying profile.',
+        errorStatus: 500,
+        errorMessage: 'Database client configuration error while verifying profile.',
       };
     }
 
@@ -517,7 +584,7 @@ export async function verifySupabaseBearerToken(req: Request): Promise<{
         profile: null,
         token,
         userClient,
-        errorStatus: 503,
+        errorStatus: 500,
         errorMessage: `Unable to verify role in public.profiles: ${profError.message}`,
       };
     }
@@ -584,7 +651,7 @@ function mapAdminDbError(err: any, fallbackMessage: string): { status: number; m
   const msg = String(err?.message || fallbackMessage);
   if (!supabaseAdmin && (code === '42501' || /permission denied/i.test(msg))) {
     return {
-      status: 503,
+      status: 500,
       message: 'Server configuration required: SUPABASE_SERVICE_ROLE_KEY must be configured in your deployment environment variables to perform privileged administrative updates.',
     };
   }
@@ -623,16 +690,242 @@ async function resolveTargetOrderRow(
 export function createApiApp(): express.Express {
   const app = express();
 
+  // Strict JSON guard + optional debug diagnostics for POST /api/orders/create
+  // Guarantees application/json output regardless of success or error state.
+  app.use(function orderCreateStrictJsonGuard(req: any, res: Response, next: express.NextFunction) {
+    const cleanPath =
+      String(req.path || req.originalUrl || req.url || '')
+        .split('?')[0]
+        .replace(/\/+$/, '') || '/';
+    const isOrderCreate = req.method === 'POST' && cleanPath === '/api/orders/create';
+
+    if (isOrderCreate) {
+      const startedAt = Date.now();
+      let finalResponseObject: unknown = undefined;
+      let handledViaSend = false;
+
+      const forceJsonHeader = () => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+      };
+
+      const sanitizeRequestHeaders = () => {
+        const sanitized: Record<string, any> = {};
+        for (const [k, v] of Object.entries(req.headers || {})) {
+          const lower = k.toLowerCase();
+          sanitized[k] =
+            lower === 'authorization' || lower === 'cookie' || lower === 'x-api-key'
+              ? '[REDACTED]'
+              : v;
+        }
+        return sanitized;
+      };
+
+      forceJsonHeader();
+
+      const originalSetHeader = res.setHeader.bind(res);
+      (res as any).setHeader = (name: string, value: number | string | readonly string[]) => {
+        if (String(name).toLowerCase() === 'content-type') {
+          return originalSetHeader('Content-Type', 'application/json; charset=utf-8');
+        }
+        return originalSetHeader(name, value as any);
+      };
+
+      const originalWriteHead = res.writeHead.bind(res);
+      (res as any).writeHead = (statusCode: number, ...rest: any[]) => {
+        forceJsonHeader();
+        if (rest.length > 0) {
+          const maybeHeaders = typeof rest[0] === 'string' ? rest[1] : rest[0];
+          if (maybeHeaders && typeof maybeHeaders === 'object') {
+            for (const key of Object.keys(maybeHeaders)) {
+              if (key.toLowerCase() === 'content-type') {
+                delete maybeHeaders[key];
+              }
+            }
+            maybeHeaders['Content-Type'] = 'application/json; charset=utf-8';
+          }
+        }
+        return originalWriteHead(statusCode, ...(rest as [any]));
+      };
+
+      const originalJson = res.json.bind(res);
+      (res as any).json = (body: any) => {
+        forceJsonHeader();
+        finalResponseObject = body;
+        handledViaSend = true;
+        try {
+          return originalJson(body);
+        } catch (serErr: any) {
+          const errPayload = {
+            success: false,
+            code: 'RESPONSE_SERIALIZATION_ERROR',
+            error: serErr?.message || 'Failed to serialize order response as JSON.',
+          };
+          finalResponseObject = errPayload;
+          res.statusCode = 500;
+          return originalSend(safeJsonStringify(errPayload));
+        }
+      };
+
+      const originalSend = res.send.bind(res);
+      (res as any).send = (body?: any) => {
+        forceJsonHeader();
+        handledViaSend = true;
+
+        if (body !== null && typeof body === 'object' && !Buffer.isBuffer(body)) {
+          finalResponseObject = body;
+          return originalSend(safeJsonStringify(body));
+        }
+
+        if (typeof body === 'string' || Buffer.isBuffer(body)) {
+          const text = Buffer.isBuffer(body) ? body.toString('utf8') : body;
+          const trimmed = text.trim();
+          let parsedJson: unknown = undefined;
+          let isValidJson = false;
+          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+              parsedJson = JSON.parse(trimmed);
+              isValidJson = true;
+            } catch {
+              isValidJson = false;
+            }
+          }
+
+          if (isValidJson) {
+            if (finalResponseObject === undefined) {
+              finalResponseObject = parsedJson;
+            }
+            return originalSend(text);
+          }
+
+          const fallbackStatus = res.statusCode && res.statusCode >= 400 ? res.statusCode : 500;
+          res.statusCode = fallbackStatus;
+          const guardedPayload = {
+            success: false,
+            code: 'NON_JSON_RESPONSE_GUARDED',
+            error: 'API guarded against non-JSON response payload.',
+            preview: trimmed.slice(0, 300),
+          };
+          finalResponseObject = guardedPayload;
+          return originalSend(safeJsonStringify(guardedPayload));
+        }
+
+        const emptyPayload = {
+          success: false,
+          code: 'EMPTY_RESPONSE_GUARDED',
+          error: 'API prevented an empty non-JSON response.',
+        };
+        finalResponseObject = emptyPayload;
+        res.statusCode = res.statusCode && res.statusCode >= 400 ? res.statusCode : 500;
+        return originalSend(safeJsonStringify(emptyPayload));
+      };
+
+      const originalEnd = res.end.bind(res);
+      (res as any).end = (chunk?: any, ...rest: any[]) => {
+        if (!handledViaSend) {
+          forceJsonHeader();
+          const rawText = Buffer.isBuffer(chunk)
+            ? chunk.toString('utf8')
+            : typeof chunk === 'string'
+              ? chunk
+              : '';
+          const trimmed = rawText.trim();
+          let parsed: unknown = undefined;
+          let isValidJson = false;
+          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+              parsed = JSON.parse(trimmed);
+              isValidJson = true;
+            } catch {
+              isValidJson = false;
+            }
+          }
+          if (isValidJson) {
+            if (finalResponseObject === undefined) {
+              finalResponseObject = parsed;
+            }
+            return originalEnd(chunk, ...(rest as [any]));
+          }
+          const guardedPayload = {
+            success: false,
+            code: 'NON_JSON_END_GUARDED',
+            error: 'API guarded against raw non-JSON response stream.',
+            preview: trimmed.slice(0, 300),
+          };
+          finalResponseObject = guardedPayload;
+          res.statusCode = res.statusCode && res.statusCode >= 400 ? res.statusCode : 500;
+          const serialized = safeJsonStringify(guardedPayload);
+          originalSetHeader('Content-Length', Buffer.byteLength(serialized));
+          return originalEnd(serialized, 'utf8');
+        }
+        return originalEnd(chunk, ...(rest as [any]));
+      };
+
+      if (process.env.DEBUG_ORDER_API === 'true') {
+        res.on('finish', () => {
+          const rawBodyCaptured =
+            typeof req.__rawBody === 'string'
+              ? req.__rawBody
+              : req.body !== undefined
+                ? safeJsonStringify(req.body)
+                : '';
+
+          console.info(
+            '[ORDER_API_TRACE][POST /api/orders/create]',
+            safeJsonStringify({
+              timestamp: new Date().toISOString(),
+              durationMs: Date.now() - startedAt,
+              runtime: isServerlessRuntime ? 'vercel-serverless' : 'express-node',
+              method: req.method,
+              url: req.url,
+              originalUrl: req.originalUrl,
+              requestContentType: req.headers?.['content-type'] || null,
+              responseContentType: res.getHeader('content-type') || null,
+              requestHeaders: sanitizeRequestHeaders(),
+              rawRequestBodyLength: rawBodyCaptured.length,
+              rawRequestBody: rawBodyCaptured,
+              responseStatus: res.statusCode,
+              responseHeaders: res.getHeaders(),
+              finalResponseObject: finalResponseObject ?? null,
+            })
+          );
+        });
+      }
+    }
+
+    next();
+  });
+
   // Handle pre-parsed or already-consumed request streams on Vercel Serverless Node runtime without stalling express.json()
-  app.use((req: any, _res: Response, next: express.NextFunction) => {
+  app.use(function preParsedVercelBodyMiddleware(req: any, _res: Response, next: express.NextFunction) {
     if (req.body !== undefined || req.readableEnded) {
       if (req.body === undefined) {
+        req.__rawBody = '';
         req.body = {};
-      } else if (typeof req.body === 'string' && String(req.headers['content-type'] || '').includes('application/json')) {
+      } else if (Buffer.isBuffer(req.body)) {
+        const textBody = req.body.toString('utf8');
+        req.__rawBody = textBody;
+        if (String(req.headers['content-type'] || '').includes('application/json')) {
+          try {
+            req.body = textBody.trim() ? JSON.parse(textBody) : {};
+          } catch (parseErr: any) {
+            return next(Object.assign(parseErr, { status: 400, type: 'entity.parse.failed' }));
+          }
+        }
+      } else if (typeof req.body === 'string') {
+        req.__rawBody = req.body;
+        if (String(req.headers['content-type'] || '').includes('application/json')) {
+          try {
+            req.body = req.body.trim() ? JSON.parse(req.body) : {};
+          } catch (parseErr: any) {
+            return next(Object.assign(parseErr, { status: 400, type: 'entity.parse.failed' }));
+          }
+        }
+      } else {
         try {
-          req.body = req.body.trim() ? JSON.parse(req.body) : {};
+          req.__rawBody = JSON.stringify(req.body);
         } catch {
-          // Leave string as-is if malformed
+          req.__rawBody = '[unserializable body object]';
         }
       }
       if (req._body === undefined) {
@@ -642,12 +935,29 @@ export function createApiApp(): express.Express {
     next();
   });
 
-  // High-limit parser for screenshot base64 payloads
-  app.use(express.json({ limit: '25mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+  // High-limit parser for screenshot base64 payloads (verify hook captures exact raw UTF-8 body)
+  app.use(
+    express.json({
+      limit: '25mb',
+      verify: (req: any, _res, buf) => {
+        req.__rawBody = buf.toString('utf8');
+      },
+    })
+  );
+  app.use(
+    express.urlencoded({
+      extended: true,
+      limit: '25mb',
+      verify: (req: any, _res, buf) => {
+        if (req.__rawBody === undefined) {
+          req.__rawBody = buf.toString('utf8');
+        }
+      },
+    })
+  );
 
   // CORS configuration supporting shopcart.com, vercel.app, localhost and cloud environments
-  app.use((req: Request, res: Response, next: express.NextFunction) => {
+  app.use(function corsMiddleware(req: Request, res: Response, next: express.NextFunction) {
     const origin = req.headers.origin;
     if (origin) {
       if (
@@ -676,8 +986,14 @@ export function createApiApp(): express.Express {
     next();
   });
 
+  app.use('/api', function apiJsonHeadersMiddleware(_req: Request, res: Response, next: express.NextFunction) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   // Health probe
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', function handleHealthCheck(_req: Request, res: Response) {
     return res.json({
       ok: true,
       service: 'shopcart-api',
@@ -688,22 +1004,30 @@ export function createApiApp(): express.Express {
     });
   });
 
+  // Diagnostic route & non-sensitive env-state probe
+  registerDebugRoutes(app, {
+    isServerlessRuntime,
+    supabaseAnonInitialized: Boolean(supabaseAnon),
+    supabaseAdminInitialized: Boolean(supabaseAdmin),
+    serializeJson: safeJsonStringify,
+  });
+
   app.use('/api/admin', requireAdminAuth);
 
   // ---------------------------------------------------------------------------
   // RETIRED PAYPAL NOTICE
   // ---------------------------------------------------------------------------
-  app.all('/api/paypal/*', (_req: Request, res: Response) => {
+  app.all('/api/paypal/*', function handleRetiredPaypal(_req: Request, res: Response) {
     return res.status(410).json({
-      error: 'PayPal checkout has been retired. Shopcart accepts UPI payments across Google Pay, PhonePe, Paytm, BHIM, and all UPI applications.',
-      supportedPaymentMethods: ['upi'],
+      error: 'PayPal and online payment gateways have been retired. Shopcart uses WhatsApp Checkout.',
+      supportedPaymentMethods: ['whatsapp'],
     });
   });
 
   // ---------------------------------------------------------------------------
   // SECURE ORDER CREATION & DATABASE PERSISTENCE API
   // ---------------------------------------------------------------------------
-  app.post('/api/orders/create', async (req: Request, res: Response) => {
+  app.post('/api/orders/create', async function handleCreateOrder(req: Request, res: Response) {
     let acquiredOrderLock = '';
     let acquiredUtrLock = '';
 
@@ -720,6 +1044,7 @@ export function createApiApp(): express.Express {
         houseBuilding,
         streetArea,
         city,
+        district,
         state,
         pinCode,
         landmark,
@@ -728,7 +1053,7 @@ export function createApiApp(): express.Express {
         shippingSpeed: rawShippingSpeed,
         cartItems = [],
         pricing = {},
-        paymentMethod = 'upi',
+        paymentMethod = 'whatsapp',
         transactionReference,
         screenshotBase64,
         screenshotUrl: providedScreenshotUrl,
@@ -736,53 +1061,104 @@ export function createApiApp(): express.Express {
       } = req.body || {};
 
       if (!supabaseAdmin) {
-        return res.status(503).json({
-          error: 'Order service unavailable: server-side SUPABASE_SERVICE_ROLE_KEY credentials are required.',
+        return res.status(500).json({
+          success: false,
+          code: 'SERVER_CONFIG_ERROR',
+          error:
+            'Server configuration required: Add SUPABASE_SERVICE_ROLE_KEY in AI Studio Secrets (for preview) or Vercel Environment Variables (for production) so orders can be saved to Supabase.',
         });
       }
 
-      if (requestedStatus !== undefined && requestedStatus !== null && String(requestedStatus).trim() !== '' && String(requestedStatus).trim() !== 'order_placed') {
-        return res.status(400).json({
-          error: 'Invalid initial order status: new orders must begin in order_placed state.',
-        });
-      }
+      const normalizedRequestedStatus =
+        requestedStatus !== undefined && requestedStatus !== null
+          ? String(requestedStatus).trim().toLowerCase()
+          : '';
       if (
-        requestedPaymentStatus !== undefined &&
-        requestedPaymentStatus !== null &&
-        String(requestedPaymentStatus).trim() !== '' &&
-        String(requestedPaymentStatus).trim() !== 'pending_admin_verification'
+        normalizedRequestedStatus !== '' &&
+        normalizedRequestedStatus !== 'order_placed' &&
+        normalizedRequestedStatus !== 'pending_confirmation' &&
+        normalizedRequestedStatus !== 'pending'
       ) {
         return res.status(400).json({
-          error: 'Invalid initial payment status: new orders always require pending_admin_verification.',
+          success: false,
+          code: 'INVALID_INITIAL_STATUS',
+          error: 'Invalid initial order status: new orders must begin in pending confirmation (order_placed) state.',
+        });
+      }
+
+      const normalizedRequestedPaymentStatus =
+        requestedPaymentStatus !== undefined && requestedPaymentStatus !== null
+          ? String(requestedPaymentStatus).trim().toLowerCase()
+          : '';
+      if (
+        normalizedRequestedPaymentStatus !== '' &&
+        normalizedRequestedPaymentStatus !== 'not_required_yet' &&
+        normalizedRequestedPaymentStatus !== 'awaiting_payment' &&
+        normalizedRequestedPaymentStatus !== 'pending_admin_verification' &&
+        normalizedRequestedPaymentStatus !== 'pending_confirmation' &&
+        normalizedRequestedPaymentStatus !== 'pending'
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_PAYMENT_STATUS',
+          error: 'Invalid initial payment status: new orders cannot be marked as paid or verified on creation.',
         });
       }
 
       const cleanOrderNumber = typeof orderNumber === 'string' ? orderNumber.trim() : '';
       if (!cleanOrderNumber || cleanOrderNumber.length < 3) {
-        return res.status(400).json({ error: 'A valid Order Number (minimum 3 characters) is required.' });
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_ORDER_NUMBER',
+          error: 'A valid Order Number (minimum 3 characters) is required.',
+        });
       }
 
       if (inFlightOrderNumbers.has(cleanOrderNumber) || serverOrdersStore.has(cleanOrderNumber)) {
         return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_ORDER_NUMBER',
           error: `Duplicate Order Number: Order "${cleanOrderNumber}" has already been submitted or is currently being processed.`,
         });
       }
 
       const cleanCustomerName = typeof customerName === 'string' ? customerName.trim() : '';
       if (!cleanCustomerName) {
-        return res.status(400).json({ error: 'Customer Full Name is required.' });
+        return res.status(400).json({
+          success: false,
+          code: 'MISSING_CUSTOMER_NAME',
+          error: 'Customer Full Name is required.',
+        });
       }
 
       const cleanCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!cleanCustomerEmail || !emailRegex.test(cleanCustomerEmail)) {
-        return res.status(400).json({ error: 'A valid customer email address is required.' });
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_CUSTOMER_EMAIL',
+          error: 'A valid customer email address is required.',
+        });
       }
 
-      const cleanPhone = String(customerPhone || '').replace(/[\s\-\+\(\)]/g, '').replace(/^91(?=\d{10}$)/, '');
-      if (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+      const cleanCountry = typeof country === 'string' && country.trim() ? country.trim() : 'India';
+      const isIndia = cleanCountry.toLowerCase() === 'india';
+
+      const rawPhoneDigits = String(customerPhone || '').replace(/[\s\-\+\(\)]/g, '');
+      const cleanPhone = isIndia ? rawPhoneDigits.replace(/^91(?=\d{10}$)/, '') : rawPhoneDigits;
+      if (isIndia) {
+        if (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_CUSTOMER_PHONE',
+            error: 'Please enter a valid 10-digit Indian mobile number (e.g., 9876543210).',
+          });
+        }
+      } else if (!cleanPhone || !/^\d{7,15}$/.test(cleanPhone)) {
         return res.status(400).json({
-          error: 'Please enter a valid 10-digit Indian mobile number (e.g., 9876543210).',
+          success: false,
+          code: 'INVALID_CUSTOMER_PHONE',
+          error: 'Please enter a valid mobile number (7 to 15 digits).',
         });
       }
 
@@ -792,22 +1168,62 @@ export function createApiApp(): express.Express {
       const cleanHouse = cleanHouseRaw || [cleanFlatHouse, cleanBuilding].filter(Boolean).join(', ');
       const cleanStreet = typeof streetArea === 'string' ? streetArea.trim() : '';
       const cleanCity = typeof city === 'string' ? city.trim() : '';
+      const cleanDistrict = typeof district === 'string' ? district.trim() : '';
       const cleanState = typeof state === 'string' ? state.trim() : '';
-      const cleanPin = String(pinCode || '').replace(/\s+/g, '').trim();
+      const cleanPin = String(pinCode || '').trim();
 
-      if (!cleanHouse) return res.status(400).json({ error: 'Flat / House number and Building / Apartment details are required.' });
-      if (!cleanStreet) return res.status(400).json({ error: 'Street or Area name is required.' });
-      if (!cleanCity) return res.status(400).json({ error: 'City is required.' });
-      if (!cleanState) return res.status(400).json({ error: 'State is required.' });
-      if (!cleanPin || !/^\d{6}$/.test(cleanPin)) {
+      if (!cleanHouse) {
         return res.status(400).json({
-          error: 'Please enter a valid 6-digit Indian postal PIN code (e.g., 560001).',
+          success: false,
+          code: 'MISSING_HOUSE_BUILDING',
+          error: 'Flat / House / Building / Apartment details are required.',
+        });
+      }
+      if (!cleanStreet) {
+        return res.status(400).json({
+          success: false,
+          code: 'MISSING_STREET_AREA',
+          error: 'Street / Road details are required.',
+        });
+      }
+      if (!cleanCity) {
+        return res.status(400).json({
+          success: false,
+          code: 'MISSING_CITY',
+          error: 'Town / City is required.',
+        });
+      }
+      if (!cleanState) {
+        return res.status(400).json({
+          success: false,
+          code: 'MISSING_STATE',
+          error: 'State / Province is required.',
+        });
+      }
+      if (isIndia) {
+        const compactPin = cleanPin.replace(/\s+/g, '');
+        if (!compactPin || !/^\d{6}$/.test(compactPin)) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_PIN_CODE',
+            error: 'Please enter a valid 6-digit Indian postal PIN code (e.g., 560001).',
+          });
+        }
+      } else if (!cleanPin || !/^[a-zA-Z0-9\-\s]{3,12}$/.test(cleanPin)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_PIN_CODE',
+          error: 'Please enter a valid postal / ZIP code (3–12 alphanumeric characters).',
         });
       }
 
       const shippingSpeedRaw = String(rawShippingSpeed || pricing?.shippingSpeed || 'standard').trim().toLowerCase();
       if (shippingSpeedRaw !== 'standard' && shippingSpeedRaw !== 'express') {
-        return res.status(400).json({ error: 'Invalid shipping speed. Expected "standard" or "express".' });
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_SHIPPING_SPEED',
+          error: 'Invalid shipping speed. Expected "standard" or "express".',
+        });
       }
       const shippingSpeed: 'standard' | 'express' = shippingSpeedRaw;
 
@@ -820,25 +1236,63 @@ export function createApiApp(): express.Express {
       let verifiedAuthUser: any = null;
       if (req.headers.authorization) {
         const authCheck = await verifySupabaseBearerToken(req);
-        if (authCheck.errorStatus || !authCheck.user) {
+        if (authCheck.errorStatus === 403 && authCheck.user && supabaseAdmin) {
+          // Ensure authenticated customer has a baseline customer profile row so FK / RPC ownership checks succeed
+          const safeEmail = String(authCheck.user.email || cleanCustomerEmail || '').trim();
+          const { error: upsertProfErr } = await supabaseAdmin
+            .from('profiles')
+            .upsert(
+              {
+                id: authCheck.user.id,
+                email: safeEmail,
+                full_name:
+                  String(authCheck.user.user_metadata?.full_name || cleanCustomerName || '').trim() ||
+                  safeEmail.split('@')[0] ||
+                  'Customer',
+                role: 'customer',
+              },
+              { onConflict: 'id', ignoreDuplicates: true }
+            );
+          if (upsertProfErr) {
+            console.error('[orders/create] Failed to ensure customer profile row:', upsertProfErr);
+            return res.status(403).json({
+              success: false,
+              code: 'PROFILE_VERIFICATION_FAILED',
+              error: authCheck.errorMessage || 'Forbidden: Unable to verify customer profile.',
+            });
+          }
+          verifiedAuthUser = authCheck.user;
+        } else if (authCheck.errorStatus || !authCheck.user) {
           return res.status(authCheck.errorStatus || 401).json({
+            success: false,
+            code: 'UNAUTHORIZED',
             error: authCheck.errorMessage || 'Unauthorized: Invalid authentication token.',
           });
+        } else {
+          verifiedAuthUser = authCheck.user;
         }
-        if (cleanSuppliedUserId && cleanSuppliedUserId !== authCheck.user.id) {
+
+        if (cleanSuppliedUserId && cleanSuppliedUserId !== verifiedAuthUser.id) {
           return res.status(403).json({
+            success: false,
+            code: 'OWNERSHIP_MISMATCH',
             error: 'Forbidden: Ownership mismatch — supplied userId does not match the authenticated Supabase user.',
           });
         }
-        verifiedAuthUser = authCheck.user;
       } else if (cleanSuppliedUserId) {
         return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED_FOR_USER_ID',
           error: 'Unauthorized: Authenticated Supabase session is required to associate an order with a user account.',
         });
       }
 
       if (!Array.isArray(cartItems) || cartItems.length === 0) {
-        return res.status(400).json({ error: 'Cart cannot be empty when creating an order.' });
+        return res.status(400).json({
+          success: false,
+          code: 'EMPTY_CART',
+          error: 'Cart cannot be empty when creating an order.',
+        });
       }
 
       const normalizedCartInputs: Array<{
@@ -857,12 +1311,20 @@ export function createApiApp(): express.Express {
           ? String(item.productId ?? item.product.id).trim()
           : '';
         if (!pId) {
-          return res.status(400).json({ error: 'Every order item must reference a valid product ID.' });
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_PRODUCT_ID',
+            error: 'Every order item must reference a valid product ID.',
+          });
         }
 
         const qty = Number(item?.quantity);
         if (!Number.isInteger(qty) || qty <= 0) {
-          return res.status(400).json({ error: 'Every order item must have a positive integer quantity.' });
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_ITEM_QUANTITY',
+            error: 'Every order item must have a positive integer quantity.',
+          });
         }
 
         normalizedCartInputs.push({
@@ -878,30 +1340,45 @@ export function createApiApp(): express.Express {
         qtyByProduct.set(pId, (qtyByProduct.get(pId) || 0) + qty);
       }
 
-      const normalizedPaymentMethod = String(paymentMethod || 'upi').trim().toLowerCase();
-      if (!SUPPORTED_UPI_METHODS.has(normalizedPaymentMethod)) {
+      const normalizedPaymentMethod = String(paymentMethod || 'whatsapp').trim().toLowerCase();
+      const isWhatsappCheckout = SUPPORTED_WHATSAPP_METHODS.has(normalizedPaymentMethod);
+      const isLegacyUpiCheckout = SUPPORTED_UPI_METHODS.has(normalizedPaymentMethod);
+
+      if (!isWhatsappCheckout && !isLegacyUpiCheckout) {
         return res.status(400).json({
-          error: `Unsupported payment method "${normalizedPaymentMethod}". Shopcart accepts UPI payments only.`,
+          success: false,
+          code: 'UNSUPPORTED_PAYMENT_METHOD',
+          error: `Unsupported payment method "${normalizedPaymentMethod}". Shopcart uses WhatsApp Checkout.`,
         });
       }
 
-      const cleanUtr = normalizeUtrValue(transactionReference);
-      if (!cleanUtr || cleanUtr.length !== 12 || !/^[0-9A-Z]{12}$/.test(cleanUtr)) {
-        return res.status(400).json({
-          error: 'A valid 12-character alphanumeric UPI Transaction Reference (UTR) is required to verify your payment.',
-        });
-      }
+      // District is helpful for Indian courier routing but optional when not supplied
 
-      if (recordedUtrMemory.has(cleanUtr) || inFlightUtrs.has(cleanUtr)) {
-        return res.status(409).json({
-          error: `Duplicate UTR Reference: The 12-character transaction ID "${cleanUtr}" has already been submitted for another order.`,
-        });
+      const cleanUtr = isWhatsappCheckout ? '' : normalizeUtrValue(transactionReference);
+      if (!isWhatsappCheckout) {
+        if (!cleanUtr || cleanUtr.length !== 12 || !/^[0-9A-Z]{12}$/.test(cleanUtr)) {
+          return res.status(400).json({
+            success: false,
+            code: 'INVALID_UTR',
+            error: 'A valid 12-character alphanumeric UPI Transaction Reference (UTR) is required to verify your payment.',
+          });
+        }
+
+        if (recordedUtrMemory.has(cleanUtr) || inFlightUtrs.has(cleanUtr)) {
+          return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_UTR',
+            error: `Duplicate UTR Reference: The 12-character transaction ID "${cleanUtr}" has already been submitted for another order.`,
+          });
+        }
       }
 
       inFlightOrderNumbers.add(cleanOrderNumber);
       acquiredOrderLock = cleanOrderNumber;
-      inFlightUtrs.add(cleanUtr);
-      acquiredUtrLock = cleanUtr;
+      if (cleanUtr) {
+        inFlightUtrs.add(cleanUtr);
+        acquiredUtrLock = cleanUtr;
+      }
 
       const { data: existingOrderNumRow, error: orderNumCheckErr } = await supabaseAdmin
         .from('orders')
@@ -910,28 +1387,42 @@ export function createApiApp(): express.Express {
         .maybeSingle();
 
       if (orderNumCheckErr) {
-        return res.status(500).json({ error: 'Database error verifying order uniqueness.' });
+        return res.status(500).json({
+          success: false,
+          code: 'ORDER_UNIQUENESS_CHECK_FAILED',
+          error: 'Database error verifying order uniqueness.',
+        });
       }
       if (existingOrderNumRow) {
         return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_ORDER_NUMBER',
           error: `Duplicate Order Number: Order "${cleanOrderNumber}" has already been placed.`,
         });
       }
 
-      const { data: existingPayRows, error: payCheckErr } = await supabaseAdmin
-        .from('payment_records')
-        .select('id, transaction_reference')
-        .ilike('transaction_reference', cleanUtr)
-        .limit(1);
+      if (cleanUtr) {
+        const { data: existingPayRows, error: payCheckErr } = await supabaseAdmin
+          .from('payment_records')
+          .select('id, transaction_reference')
+          .ilike('transaction_reference', cleanUtr)
+          .limit(1);
 
-      if (payCheckErr) {
-        return res.status(500).json({ error: 'Database error verifying UPI transaction reference.' });
-      }
-      if (existingPayRows && existingPayRows.length > 0) {
-        recordedUtrMemory.add(cleanUtr);
-        return res.status(409).json({
-          error: `Duplicate UTR Reference: The 12-character transaction ID "${cleanUtr}" has already been recorded in the database.`,
-        });
+        if (payCheckErr) {
+          return res.status(500).json({
+            success: false,
+            code: 'UTR_CHECK_FAILED',
+            error: 'Database error verifying UPI transaction reference.',
+          });
+        }
+        if (existingPayRows && existingPayRows.length > 0) {
+          recordedUtrMemory.add(cleanUtr);
+          return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_UTR',
+            error: `Duplicate UTR Reference: The 12-character transaction ID "${cleanUtr}" has already been recorded in the database.`,
+          });
+        }
       }
 
       const uniqueProductIds = Array.from(qtyByProduct.keys());
@@ -945,6 +1436,8 @@ export function createApiApp(): express.Express {
 
       if (prodErr && /gst_rate/i.test(prodErr.message || '')) {
         return res.status(500).json({
+          success: false,
+          code: 'MISSING_GST_SCHEMA',
           error: 'Database GST configuration missing: public.products.gst_rate column is required before commercial checkout.',
         });
       }
@@ -958,7 +1451,11 @@ export function createApiApp(): express.Express {
       const invErr = invRes.error;
 
       if (prodErr || invErr) {
-        return res.status(500).json({ error: 'Failed to load authoritative product pricing and stock from database.' });
+        return res.status(500).json({
+          success: false,
+          code: 'CATALOG_LOOKUP_FAILED',
+          error: 'Failed to load authoritative product pricing and stock from database.',
+        });
       }
 
       const productMap = new Map<string, any>((dbProducts || []).map((p: any) => [p.id, p]));
@@ -968,25 +1465,31 @@ export function createApiApp(): express.Express {
         const dbProd = productMap.get(pId);
         if (!dbProd || dbProd.is_active !== true) {
           return res.status(400).json({
+            success: false,
+            code: 'PRODUCT_UNAVAILABLE',
             error: `Product "${pId}" is unavailable or no longer active and cannot be ordered.`,
           });
         }
 
         if (
-          dbProd.gst_rate === null ||
-          dbProd.gst_rate === undefined ||
-          !Number.isFinite(Number(dbProd.gst_rate)) ||
-          Number(dbProd.gst_rate) < 0 ||
-          Number(dbProd.gst_rate) > 100
+          dbProd.gst_rate !== null &&
+          dbProd.gst_rate !== undefined &&
+          (!Number.isFinite(Number(dbProd.gst_rate)) ||
+            Number(dbProd.gst_rate) < 0 ||
+            Number(dbProd.gst_rate) > 100)
         ) {
           return res.status(400).json({
-            error: `GST configuration error: product "${dbProd.name}" requires an explicit GST rate configuration before commercial checkout.`,
+            success: false,
+            code: 'INVALID_PRODUCT_GST_RATE',
+            error: `Invalid GST configuration on product "${dbProd.name}": GST rate must be between 0% and 100%.`,
           });
         }
 
         const availableStock = stockMap.get(pId);
         if (availableStock === undefined || availableStock < requestedTotalQty) {
           return res.status(400).json({
+            success: false,
+            code: 'INSUFFICIENT_STOCK',
             error: `Insufficient stock for "${dbProd.name}" (requested ${requestedTotalQty}, available ${availableStock ?? 0}).`,
           });
         }
@@ -997,7 +1500,11 @@ export function createApiApp(): express.Express {
         const dbProd = productMap.get(item.productId)!;
         const unitPrice = roundCurrency(Number(dbProd.price));
         const totalPrice = roundCurrency(unitPrice * item.quantity);
-        const gstRate = Number(dbProd.gst_rate);
+        const hasGst =
+          dbProd.gst_rate !== null &&
+          dbProd.gst_rate !== undefined &&
+          Number.isFinite(Number(dbProd.gst_rate));
+        const gstRate = hasGst ? Number(dbProd.gst_rate) : null;
         const dbImg = dbProd.image_url || (Array.isArray(dbProd.images) ? dbProd.images[0] : null) || item.clientProductImage || null;
 
         return {
@@ -1018,11 +1525,15 @@ export function createApiApp(): express.Express {
       for (const item of authoritativeItems) {
         if (item.clientUnitPrice !== undefined && (!Number.isFinite(item.clientUnitPrice) || Math.abs(item.clientUnitPrice - item.unitPrice) > 0.01)) {
           return res.status(400).json({
+            success: false,
+            code: 'UNIT_PRICE_MISMATCH',
             error: `Price verification failed for "${item.productName}": submitted unit price does not match current catalog price.`,
           });
         }
         if (item.clientTotalPrice !== undefined && (!Number.isFinite(item.clientTotalPrice) || Math.abs(item.clientTotalPrice - item.totalPrice) > 0.01)) {
           return res.status(400).json({
+            success: false,
+            code: 'LINE_TOTAL_MISMATCH',
             error: `Line total verification failed for "${item.productName}": submitted total does not match catalog calculation.`,
           });
         }
@@ -1041,38 +1552,65 @@ export function createApiApp(): express.Express {
       } else if (normalizedCoupon === 'WELCOME') {
         authoritativeDiscount = roundCurrency((authoritativeSubtotal * 15) / 100);
       } else if (normalizedCoupon !== null) {
-        return res.status(400).json({ error: `Invalid or unsupported coupon code "${normalizedCoupon}".` });
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_COUPON_CODE',
+          error: `Invalid or unsupported coupon code "${normalizedCoupon}".`,
+        });
       }
 
       const baseShipping = authoritativeSubtotal === 0 ? 0 : authoritativeSubtotal >= 499 ? 0 : 49;
       const authoritativeShippingFee = roundCurrency(shippingSpeed === 'express' ? baseShipping + 99 : baseShipping);
       const taxableSubtotal = Math.max(0, roundCurrency(authoritativeSubtotal - authoritativeDiscount));
 
+      const hasConfiguredGst = authoritativeItems.some((item) => item.gstRate !== null && item.gstRate !== undefined);
       let authoritativeTaxAmount = 0;
       if (authoritativeSubtotal > 0 && taxableSubtotal > 0) {
         for (const item of authoritativeItems) {
-          const taxableShare = roundCurrency((item.totalPrice * taxableSubtotal) / authoritativeSubtotal);
-          const lineTax = roundCurrency((taxableShare * item.gstRate) / 100);
-          authoritativeTaxAmount = roundCurrency(authoritativeTaxAmount + lineTax);
+          if (item.gstRate !== null && item.gstRate !== undefined) {
+            const taxableShare = roundCurrency((item.totalPrice * taxableSubtotal) / authoritativeSubtotal);
+            const lineTax = roundCurrency((taxableShare * item.gstRate) / 100);
+            authoritativeTaxAmount = roundCurrency(authoritativeTaxAmount + lineTax);
+          }
         }
       }
 
       const authoritativeTotalAmount = roundCurrency(taxableSubtotal + authoritativeShippingFee + authoritativeTaxAmount);
 
       if (pricing?.subtotal !== undefined && (!Number.isFinite(Number(pricing.subtotal)) || Math.abs(Number(pricing.subtotal) - authoritativeSubtotal) > 0.01)) {
-        return res.status(400).json({ error: 'Order subtotal mismatch against authoritative product prices. Please refresh your cart and try again.' });
+        return res.status(400).json({
+          success: false,
+          code: 'SUBTOTAL_MISMATCH',
+          error: 'Order subtotal mismatch against authoritative product prices. Please refresh your cart and try again.',
+        });
       }
       if (pricing?.discountAmount !== undefined && (!Number.isFinite(Number(pricing.discountAmount)) || Math.abs(Number(pricing.discountAmount) - authoritativeDiscount) > 0.01)) {
-        return res.status(400).json({ error: 'Order discount mismatch against authoritative coupon rules. Please refresh your cart and try again.' });
+        return res.status(400).json({
+          success: false,
+          code: 'DISCOUNT_MISMATCH',
+          error: 'Order discount mismatch against authoritative coupon rules. Please refresh your cart and try again.',
+        });
       }
       if (pricing?.shippingFee !== undefined && (!Number.isFinite(Number(pricing.shippingFee)) || Math.abs(Number(pricing.shippingFee) - authoritativeShippingFee) > 0.01)) {
-        return res.status(400).json({ error: 'Shipping fee mismatch against authoritative shipping calculation. Please refresh checkout and try again.' });
+        return res.status(400).json({
+          success: false,
+          code: 'SHIPPING_FEE_MISMATCH',
+          error: 'Shipping fee mismatch against authoritative shipping calculation. Please refresh checkout and try again.',
+        });
       }
       if (pricing?.taxAmount !== undefined && (!Number.isFinite(Number(pricing.taxAmount)) || Math.abs(Number(pricing.taxAmount) - authoritativeTaxAmount) > 0.01)) {
-        return res.status(400).json({ error: 'Tax amount mismatch against authoritative product GST calculation. Please refresh checkout and try again.' });
+        return res.status(400).json({
+          success: false,
+          code: 'TAX_AMOUNT_MISMATCH',
+          error: 'Tax amount mismatch against authoritative product GST calculation. Please refresh checkout and try again.',
+        });
       }
       if (pricing?.totalAmount !== undefined && (!Number.isFinite(Number(pricing.totalAmount)) || Math.abs(Number(pricing.totalAmount) - authoritativeTotalAmount) > 0.01)) {
-        return res.status(400).json({ error: 'Order total mismatch against authoritative pricing. Please refresh checkout and try again.' });
+        return res.status(400).json({
+          success: false,
+          code: 'TOTAL_AMOUNT_MISMATCH',
+          error: 'Order total mismatch against authoritative pricing. Please refresh checkout and try again.',
+        });
       }
 
       let finalScreenshotUrl = '';
@@ -1147,27 +1685,9 @@ export function createApiApp(): express.Express {
         }
       }
 
-      let trustedAiAnalysis: any = {
-        screenshot_status: 'unclear',
-        extracted_utr: '',
-        extracted_amount: 0,
-        extracted_merchant: '',
-        extracted_app: 'Unknown',
-        extracted_timestamp: '',
-        amount_matches: false,
-        merchant_matches: false,
-        suspicious_indicators: [
-          'No receipt screenshot bytes available for server-side screening; manual administrator bank ledger verification required.',
-        ],
-        confidence_score: 0,
-        recommended_action: 'REVIEW_REQUIRED',
-        ai_summary: 'No receipt screenshot uploaded for automated screening. Payment remains pending manual administrative verification.',
-        source: 'server_default_advisory',
-        expected_amount: authoritativeTotalAmount,
-        analyzed_at: new Date().toISOString(),
-      };
+      let trustedAiAnalysis: any = null;
 
-      if (screenshotBytesBase64) {
+      if (!isWhatsappCheckout && screenshotBytesBase64) {
         try {
           const aiResult = await analyzePaymentScreenshotServer({
             screenshotBase64: screenshotBytesBase64,
@@ -1187,8 +1707,9 @@ export function createApiApp(): express.Express {
       const estDate = new Date();
       estDate.setDate(estDate.getDate() + (shippingSpeed === 'express' ? 2 : 4));
       const estimatedDeliveryISO = estDate.toISOString();
-      const initialMilestones = createInitialShipmentMilestones(new Date(), false);
+      const initialMilestones = createInitialShipmentMilestones(new Date(), false, normalizedPaymentMethod);
 
+      const cleanLandmark = typeof landmark === 'string' ? landmark.trim() : '';
       const shippingAddressObj = {
         fullName: cleanCustomerName,
         phone: cleanPhone,
@@ -1200,42 +1721,86 @@ export function createApiApp(): express.Express {
         street: `${cleanHouse}, ${cleanStreet}`,
         apartment: cleanBuilding || cleanHouse,
         city: cleanCity,
+        district: cleanDistrict || undefined,
         state: cleanState,
         postalCode: cleanPin,
         pinCode: cleanPin,
-        landmark: (landmark || '').trim(),
+        landmark: cleanLandmark,
         deliveryInstructions: (deliveryInstructions || '').trim(),
         country: country || 'India',
         shippingSpeed,
+        paymentMethod: normalizedPaymentMethod,
       };
 
       const verifiedUserId: string | null = verifiedAuthUser?.id || null;
       const resolvedGuestEmail: string | null = verifiedUserId ? null : cleanCustomerEmail;
 
-      const { data: rpcResult, error: rpcErr } = await supabaseAdmin.rpc('create_complete_order', {
-        p_order: {
-          order_number: cleanOrderNumber,
-          user_id: verifiedUserId,
-          guest_email: resolvedGuestEmail,
-          customer_name: cleanCustomerName,
-          customer_email: cleanCustomerEmail,
-          customer_phone: cleanPhone,
-          status: 'order_placed',
-          payment_status: 'pending_admin_verification',
-          subtotal: authoritativeSubtotal,
-          discount_amount: authoritativeDiscount,
-          shipping_fee: authoritativeShippingFee,
-          tax_amount: authoritativeTaxAmount,
-          total_amount: authoritativeTotalAmount,
-          coupon_code: normalizedCoupon,
-          shipping_speed: shippingSpeed,
-          shipping_address: shippingAddressObj,
-          customer_notes: customerNotes || null,
-          tracking_number: trackingNumber,
-          carrier,
-          estimated_delivery_date: estimatedDeliveryISO,
-          shipment_updates: initialMilestones,
-        },
+      const desiredOrderStatus = isWhatsappCheckout ? 'pending_confirmation' : 'order_placed';
+      const desiredPaymentStatus = isWhatsappCheckout ? 'not_required_yet' : 'pending_admin_verification';
+
+      // Direct table schema columns on public.orders (shipping_speed lives inside shipping_address JSONB, not as a column)
+      const directOrderInsertPayload: Record<string, any> = {
+        order_number: cleanOrderNumber,
+        user_id: verifiedUserId,
+        guest_email: resolvedGuestEmail,
+        customer_name: cleanCustomerName,
+        customer_email: cleanCustomerEmail,
+        customer_phone: cleanPhone,
+        status: desiredOrderStatus,
+        payment_method: normalizedPaymentMethod,
+        payment_status: desiredPaymentStatus,
+        subtotal: authoritativeSubtotal,
+        discount_amount: authoritativeDiscount,
+        shipping_fee: authoritativeShippingFee,
+        tax_amount: authoritativeTaxAmount,
+        total_amount: authoritativeTotalAmount,
+        coupon_code: normalizedCoupon,
+        shipping_address: shippingAddressObj,
+        customer_notes: customerNotes || null,
+        tracking_number: trackingNumber,
+        carrier,
+        estimated_delivery_date: estimatedDeliveryISO,
+        shipment_updates: initialMilestones,
+        status_history: [
+          {
+            status: desiredOrderStatus,
+            changedAt: new Date().toISOString(),
+            changedBy: cleanCustomerName,
+            note: isWhatsappCheckout
+              ? 'Order saved as Pending Confirmation via WhatsApp Checkout'
+              : 'Order placed successfully',
+          },
+        ],
+        is_archived_by_admin: false,
+        is_hidden_by_customer: false,
+      };
+
+      // RPC payload passes shipping_speed for authoritative server-side fee verification inside create_complete_order
+      const rpcOrderPayload = {
+        ...directOrderInsertPayload,
+        shipping_speed: shippingSpeed,
+      };
+
+      const paymentRawDetails = {
+        customerName: cleanCustomerName,
+        customerEmail: cleanCustomerEmail,
+        customerPhone: cleanPhone,
+        upiTransactionRef: cleanUtr || null,
+        paymentMethod: normalizedPaymentMethod,
+        submittedAt: new Date().toISOString(),
+        screenshotUrl: finalScreenshotUrl || null,
+        aiAnalysis: trustedAiAnalysis,
+        shippingAddress: shippingAddressObj,
+        status: isWhatsappCheckout
+          ? 'Pending Confirmation via WhatsApp Order (payment not required yet)'
+          : 'Awaiting Bank Ledger Verification by Administrator',
+      };
+
+      let savedOrderStatus = desiredOrderStatus;
+      let savedPaymentStatus = desiredPaymentStatus;
+
+      let { data: rpcResult, error: rpcErr } = await supabaseAdmin.rpc('create_complete_order', {
+        p_order: rpcOrderPayload,
         p_items: authoritativeItems.map((item) => ({
           product_id: item.productId,
           product_name: item.productName,
@@ -1248,43 +1813,243 @@ export function createApiApp(): express.Express {
         p_payment: {
           payment_method: normalizedPaymentMethod,
           amount: authoritativeTotalAmount,
-          payment_status: 'pending_admin_verification',
-          transaction_reference: cleanUtr,
+          payment_status: desiredPaymentStatus,
+          transaction_reference: cleanUtr || null,
           screenshot_url: finalScreenshotUrl || null,
           ai_analysis: trustedAiAnalysis,
           ai_confidence_score: trustedAiAnalysis?.confidence_score ?? null,
           ai_recommendation: trustedAiAnalysis?.recommended_action || null,
           suspicious_indicators: trustedAiAnalysis?.suspicious_indicators || [],
-          raw_details: {
-            customerName: cleanCustomerName,
-            customerEmail: cleanCustomerEmail,
-            customerPhone: cleanPhone,
-            upiTransactionRef: cleanUtr,
-            paymentMethod: normalizedPaymentMethod,
-            submittedAt: new Date().toISOString(),
-            screenshotUrl: finalScreenshotUrl || null,
-            aiAnalysis: trustedAiAnalysis,
-            shippingAddress: shippingAddressObj,
-            status: 'Awaiting Bank Ledger Verification by Administrator',
-          },
+          raw_details: paymentRawDetails,
         },
       });
 
       if (rpcErr || !rpcResult?.order_id) {
+        console.error('[orders/create] create_complete_order RPC error/empty result:', {
+          orderNumber: cleanOrderNumber,
+          code: (rpcErr as any)?.code,
+          message: rpcErr?.message,
+          details: (rpcErr as any)?.details,
+          hint: (rpcErr as any)?.hint,
+          rpcResult,
+        });
+      }
+
+      const rpcErrMsg = rpcErr?.message || '';
+      const rpcErrCode = String((rpcErr as any)?.code || '');
+      const isLegacyRpcIncompatible =
+        isWhatsappCheckout &&
+        (rpcErr || !rpcResult?.order_id) &&
+        rpcErrCode !== '23505' &&
+        rpcErrCode !== '42501' &&
+        (rpcErrCode === '23514' ||
+          /unsupported payment method|12-character|invalid upi utr|transaction reference|gst configuration error|gst_rate is not configured|requires an explicit gst rate|deduct_product_inventory|does not exist|could not find the function|check constraint|orders_status_check|payment_status/i.test(
+            rpcErrMsg
+          ));
+
+      // Safe backward-compatible fallback when live Supabase RPC or CHECK constraints have not yet executed whatsapp_commerce_upgrade.sql
+      if (isLegacyRpcIncompatible) {
+        console.warn('[orders/create] Using direct Supabase fallback for WhatsApp order:', cleanOrderNumber);
+
+        let insertPayload: Record<string, any> = { ...directOrderInsertPayload };
+        let insertedOrder: any = null;
+        let orderInsertErr: any = null;
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const insertRes = await supabaseAdmin
+            .from('orders')
+            .insert(insertPayload)
+            .select('id')
+            .single();
+          insertedOrder = insertRes.data;
+          orderInsertErr = insertRes.error;
+          if (!orderInsertErr && insertedOrder?.id) {
+            savedOrderStatus = insertPayload.status || desiredOrderStatus;
+            savedPaymentStatus = insertPayload.payment_status || desiredPaymentStatus;
+            break;
+          }
+
+          const errMessage = String(orderInsertErr?.message || '');
+          const errCode = String(orderInsertErr?.code || '');
+
+          // Gracefully adapt to legacy CHECK constraint before whatsapp_commerce_upgrade.sql is applied
+          if (errCode === '23514' || /check constraint/i.test(errMessage)) {
+            let adapted = false;
+            if (insertPayload.status === 'pending_confirmation') {
+              insertPayload = { ...insertPayload, status: 'order_placed' };
+              adapted = true;
+            }
+            if (insertPayload.payment_status === 'not_required_yet') {
+              insertPayload = { ...insertPayload, payment_status: 'pending_admin_verification' };
+              adapted = true;
+            }
+            if (adapted) continue;
+          }
+
+          const missingColMatch = errMessage.match(
+            /Could not find the '([^']+)' column|column "([^"]+)" of relation "orders" does not exist/i
+          );
+          const missingCol = missingColMatch?.[1] || missingColMatch?.[2];
+          if (missingCol && Object.prototype.hasOwnProperty.call(insertPayload, missingCol)) {
+            const nextPayload = { ...insertPayload };
+            delete nextPayload[missingCol];
+            insertPayload = nextPayload;
+            continue;
+          }
+          break;
+        }
+
+        if (orderInsertErr || !insertedOrder?.id) {
+          console.error('[orders/create] Direct order insert failed:', {
+            orderNumber: cleanOrderNumber,
+            code: orderInsertErr?.code,
+            message: orderInsertErr?.message,
+            details: orderInsertErr?.details,
+            hint: orderInsertErr?.hint,
+          });
+          const code = orderInsertErr?.code;
+          const msg = orderInsertErr?.message || 'Failed to save WhatsApp order.';
+          if (code === '23505' || /duplicate|unique/i.test(msg)) {
+            return res.status(409).json({
+              success: false,
+              error: `Duplicate Order Number: Order "${cleanOrderNumber}" already exists.`,
+              code: '23505',
+            });
+          }
+          return res.status(500).json({
+            success: false,
+            error: msg,
+            code: code || 'ORDER_INSERT_FAILED',
+          });
+        }
+
+        const fallbackOrderId = String(insertedOrder.id);
+
+        const { error: itemsInsertErr } = await supabaseAdmin
+          .from('order_items')
+          .insert(
+            authoritativeItems.map((item) => ({
+              order_id: fallbackOrderId,
+              product_id: item.productId,
+              product_name: item.productName,
+              unit_price: item.unitPrice,
+              quantity: item.quantity,
+              total_price: item.totalPrice,
+              selected_color: item.selectedColor,
+              selected_size: item.selectedSize,
+            }))
+          );
+
+        if (itemsInsertErr) {
+          console.error('[orders/create] Fallback order_items insert failed:', itemsInsertErr);
+          await supabaseAdmin.from('orders').delete().eq('id', fallbackOrderId);
+          return res.status(500).json({
+            success: false,
+            error: itemsInsertErr.message || 'Failed to persist order items.',
+            code: (itemsInsertErr as any)?.code || 'ORDER_ITEMS_INSERT_FAILED',
+          });
+        }
+
+        // Deduct inventory once per distinct product_id using canonical 4-arg RPC (with safe 2-arg fallback for older DBs)
+        for (const [pId, totalQty] of qtyByProduct.entries()) {
+          let { data: deducted, error: stockErr } = await supabaseAdmin.rpc('deduct_product_inventory', {
+            p_product_id: pId,
+            p_quantity: totalQty,
+            p_order_number: cleanOrderNumber,
+            p_order_id: fallbackOrderId,
+          });
+
+          if (
+            stockErr &&
+            /could not find the function|does not exist/i.test(stockErr.message || '')
+          ) {
+            const legacyStockRes = await supabaseAdmin.rpc('deduct_product_inventory', {
+              p_product_id: pId,
+              p_quantity: totalQty,
+            });
+            deducted = legacyStockRes.data;
+            stockErr = legacyStockRes.error;
+          }
+
+          if (stockErr || deducted === false) {
+            console.error('[orders/create] Fallback inventory deduction failed:', {
+              productId: pId,
+              totalQty,
+              deducted,
+              stockErr,
+            });
+            await supabaseAdmin.from('order_items').delete().eq('order_id', fallbackOrderId);
+            await supabaseAdmin.from('orders').delete().eq('id', fallbackOrderId);
+            const errText = stockErr?.message || `Insufficient stock or duplicate inventory deduction for product ${pId}.`;
+            const mappedStatus = /insufficient stock/i.test(errText) || deducted === false ? 400 : 500;
+            return res.status(mappedStatus).json({
+              success: false,
+              code: mappedStatus === 400 ? 'INSUFFICIENT_STOCK' : 'INVENTORY_DEDUCTION_FAILED',
+              error: errText,
+            });
+          }
+        }
+
+        // Persist WhatsApp payment_records row (with safe fallback to pending_admin_verification if legacy CHECK constraint active)
+        let { error: payInsErr } = await supabaseAdmin.from('payment_records').insert({
+          order_id: fallbackOrderId,
+          payment_method: normalizedPaymentMethod,
+          amount: authoritativeTotalAmount,
+          currency: 'INR',
+          payment_status: savedPaymentStatus,
+          transaction_reference: null,
+          raw_details: paymentRawDetails,
+        });
+        if (payInsErr && savedPaymentStatus === 'not_required_yet' && /check constraint|23514/i.test(`${payInsErr.code || ''} ${payInsErr.message || ''}`)) {
+          const retryPay = await supabaseAdmin.from('payment_records').insert({
+            order_id: fallbackOrderId,
+            payment_method: normalizedPaymentMethod,
+            amount: authoritativeTotalAmount,
+            currency: 'INR',
+            payment_status: 'pending_admin_verification',
+            transaction_reference: null,
+            raw_details: paymentRawDetails,
+          });
+          payInsErr = retryPay.error;
+        }
+        if (payInsErr) {
+          console.warn(
+            '[orders/create] Non-fatal payment_records insert warning (apply whatsapp_commerce_upgrade.sql to enable WhatsApp payment audit rows):',
+            payInsErr.message
+          );
+        }
+
+        rpcResult = {
+          success: true,
+          order_id: fallbackOrderId,
+          order_number: cleanOrderNumber,
+          subtotal: authoritativeSubtotal,
+          discount_amount: authoritativeDiscount,
+          shipping_fee: authoritativeShippingFee,
+          tax_amount: authoritativeTaxAmount,
+          total_amount: authoritativeTotalAmount,
+        };
+        rpcErr = null;
+      }
+
+      if (rpcErr || !rpcResult?.order_id) {
         const errMsg = rpcErr?.message || 'Atomic order creation failed.';
         const errCode = (rpcErr as any)?.code;
+        const errDetails = (rpcErr as any)?.details;
         const isDuplicate =
           errCode === '23505' ||
           /duplicate|already recorded|already exists|unique/i.test(errMsg);
 
         if (isDuplicate) {
-          if (/transaction reference|utr|idx_payment_records_unique_utr/i.test(errMsg)) {
+          if (cleanUtr && /transaction reference|utr|idx_payment_records_unique_utr/i.test(errMsg)) {
             recordedUtrMemory.add(cleanUtr);
           }
           return res.status(409).json({
-            error: /transaction reference|utr|idx_payment_records_unique_utr/i.test(errMsg)
+            success: false,
+            error: cleanUtr && /transaction reference|utr|idx_payment_records_unique_utr/i.test(errMsg)
               ? `Duplicate UTR Reference: The 12-character transaction ID "${cleanUtr}" has already been submitted for another order.`
               : `Duplicate Order Number: Order "${cleanOrderNumber}" already exists.`,
+            code: errCode || '23505',
           });
         }
 
@@ -1292,10 +2057,20 @@ export function createApiApp(): express.Express {
           errCode === '22023' ||
           /insufficient stock|mismatch|invalid|inactive|unsupported|required/i.test(errMsg)
         ) {
-          return res.status(400).json({ error: errMsg });
+          return res.status(400).json({
+            success: false,
+            error: errMsg,
+            code: errCode || 'ORDER_VALIDATION_ERROR',
+            details: errDetails,
+          });
         }
 
-        return res.status(500).json({ error: errMsg });
+        return res.status(500).json({
+          success: false,
+          error: errMsg,
+          code: errCode || 'ORDER_CREATION_FAILED',
+          details: errDetails,
+        });
       }
 
       const orderId = String(rpcResult.order_id);
@@ -1305,7 +2080,9 @@ export function createApiApp(): express.Express {
       const serverTaxAmount = roundCurrency(Number(rpcResult.tax_amount ?? authoritativeTaxAmount));
       const serverTotalAmount = roundCurrency(Number(rpcResult.total_amount ?? authoritativeTotalAmount));
 
-      recordedUtrMemory.add(cleanUtr);
+      if (cleanUtr) {
+        recordedUtrMemory.add(cleanUtr);
+      }
 
       const fullOrderRecord = {
         id: orderId,
@@ -1315,7 +2092,7 @@ export function createApiApp(): express.Express {
         customer_name: cleanCustomerName,
         customer_email: cleanCustomerEmail,
         customer_phone: cleanPhone,
-        status: 'order_placed',
+        status: savedOrderStatus,
         subtotal: serverSubtotal,
         discount_amount: serverDiscount,
         shipping_fee: serverShippingFee,
@@ -1329,8 +2106,8 @@ export function createApiApp(): express.Express {
         estimated_delivery_date: estimatedDeliveryISO,
         shipment_updates: initialMilestones,
         paymentMethod: normalizedPaymentMethod,
-        paymentStatus: 'pending_admin_verification',
-        transactionReference: cleanUtr,
+        paymentStatus: savedPaymentStatus,
+        transactionReference: cleanUtr || null,
         screenshot_url: finalScreenshotUrl || null,
         ai_analysis: trustedAiAnalysis,
         created_at: new Date().toISOString(),
@@ -1355,8 +2132,8 @@ export function createApiApp(): express.Express {
             payment_method: normalizedPaymentMethod,
             amount: serverTotalAmount,
             currency: 'INR',
-            payment_status: 'pending_admin_verification',
-            transaction_reference: cleanUtr,
+            payment_status: savedPaymentStatus,
+            transaction_reference: cleanUtr || null,
             screenshot_url: finalScreenshotUrl || null,
             ai_analysis: trustedAiAnalysis,
             ai_confidence_score: trustedAiAnalysis?.confidence_score ?? null,
@@ -1372,14 +2149,33 @@ export function createApiApp(): express.Express {
 
       return res.status(201).json({
         success: true,
+        order: {
+          id: orderId,
+          order_number: cleanOrderNumber,
+          status: 'pending_confirmation',
+          db_status: 'order_placed',
+          status_label: 'Pending Confirmation',
+          tracking_number: trackingNumber,
+          carrier,
+          estimated_delivery_date: estimatedDeliveryISO,
+          payment_method: normalizedPaymentMethod,
+          payment_status: 'pending_admin_verification',
+          subtotal: serverSubtotal,
+          discount_amount: serverDiscount,
+          shipping_fee: serverShippingFee,
+          tax_amount: serverTaxAmount,
+          total_amount: serverTotalAmount,
+        },
         orderId,
         orderNumber: cleanOrderNumber,
-        status: 'order_placed',
+        status: 'pending_confirmation',
+        dbStatus: 'order_placed',
+        statusLabel: 'Pending Confirmation',
         trackingNumber,
         carrier,
         estimatedDeliveryDate: estimatedDeliveryISO,
         paymentStatus: 'pending_admin_verification',
-        transactionReference: cleanUtr,
+        transactionReference: cleanUtr || null,
         screenshotUrl: finalScreenshotUrl || null,
         aiAnalysis: trustedAiAnalysis,
         pricing: {
@@ -1387,16 +2183,25 @@ export function createApiApp(): express.Express {
           discountAmount: serverDiscount,
           shippingFee: serverShippingFee,
           taxAmount: serverTaxAmount,
+          hasConfiguredGst,
           totalAmount: serverTotalAmount,
           couponCode: normalizedCoupon,
           shippingSpeed,
         },
         isStoredInSupabase: true,
-        message: 'Order created successfully. Details recorded for administrative bank ledger verification.',
+        message: isWhatsappCheckout
+          ? 'Order saved as Pending Confirmation. Continue on WhatsApp to confirm and receive payment instructions.'
+          : 'Order created successfully. Details recorded for administrative bank ledger verification.',
       });
     } catch (err: any) {
       console.error('Exception in /api/orders/create:', err);
-      return res.status(500).json({ error: err.message || 'Internal server error creating order' });
+      if (res.headersSent || res.writableEnded) {
+        return;
+      }
+      const { status, payload } = buildJsonErrorPayload(err, 'INTERNAL_SERVER_ERROR');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(status).send(safeJsonStringify(payload));
     } finally {
       if (acquiredOrderLock) inFlightOrderNumbers.delete(acquiredOrderLock);
       if (acquiredUtrLock) inFlightUtrs.delete(acquiredUtrLock);
@@ -1459,20 +2264,40 @@ export function createApiApp(): express.Express {
         return res.status(400).json({ error: 'Missing required product information' });
       }
 
+      const rawGst = productRow.gst_rate;
+      const numericGst = rawGst === undefined || rawGst === null || rawGst === '' ? null : Number(rawGst);
+      if (numericGst === null || !Number.isFinite(numericGst) || numericGst < 0 || numericGst > 100) {
+        return res.status(400).json({ error: 'An explicit gst_rate between 0 and 100 is required for every product.' });
+      }
+
       const numericStock = Math.max(0, Math.floor(Number(stock) || 0));
       const prodId = productRow.id || `eko-prod-${Date.now()}`;
-      const payload = {
+      const payload: Record<string, any> = {
         ...productRow,
+        gst_rate: numericGst,
         id: prodId,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
 
-      const { data: inserted, error: prodErr } = await adminDb
+      let { data: inserted, error: prodErr } = await adminDb
         .from('products')
         .insert(payload)
         .select('*, inventory(stock_count)')
         .maybeSingle();
+
+      // Gracefully retry without optional 'sku' if migration hasn't added the column yet
+      if (prodErr && /'sku'|column "sku"/i.test(prodErr.message || '') && 'sku' in payload) {
+        const retryPayload = { ...payload };
+        delete retryPayload.sku;
+        const retryRes = await adminDb
+          .from('products')
+          .insert(retryPayload)
+          .select('*, inventory(stock_count)')
+          .maybeSingle();
+        inserted = retryRes.data;
+        prodErr = retryRes.error;
+      }
 
       if (prodErr) {
         return res.status(400).json({ error: prodErr.message });
@@ -1494,6 +2319,106 @@ export function createApiApp(): express.Express {
     }
   });
 
+  // Authenticated Admin Product Image Upload strictly to Supabase Storage ('product-images' bucket)
+  app.post('/api/admin/products/upload-image', async (req: Request, res: Response) => {
+    try {
+      const storageClient = supabaseAdmin || (req as any).adminSupabase;
+      if (!storageClient) {
+        return res.status(503).json({
+          success: false,
+          error: 'Supabase Storage is not configured on the server.',
+        });
+      }
+
+      const { fileName, contentType, base64Data, productId = 'catalog', slotIndex = 0 } = req.body || {};
+      const normalizedMime = String(contentType || '').toLowerCase().trim();
+      const allowedMimes: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/jpg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+      };
+      if (!allowedMimes[normalizedMime]) {
+        return res.status(400).json({
+          success: false,
+          error: `Unsupported image format "${normalizedMime || 'unknown'}". Only JPG, PNG, and WEBP are allowed.`,
+        });
+      }
+
+      if (typeof base64Data !== 'string' || !base64Data.trim()) {
+        return res.status(400).json({ success: false, error: 'Image file payload is required.' });
+      }
+
+      const rawBase64 = base64Data.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/i, '').trim();
+      const fileBuffer = Buffer.from(rawBase64, 'base64');
+      const maxBytes = 5 * 1024 * 1024;
+      if (!fileBuffer.length || fileBuffer.length > maxBytes) {
+        return res.status(400).json({
+          success: false,
+          error: 'Image size must be between 1 byte and 5 MB.',
+        });
+      }
+
+      // Ensure public product-images bucket exists (idempotent, never deletes existing objects)
+      if (supabaseAdmin) {
+        const { data: buckets } = await supabaseAdmin.storage.listBuckets();
+        const exists = Array.isArray(buckets) && buckets.some((b: any) => b.id === 'product-images');
+        if (!exists) {
+          await supabaseAdmin.storage.createBucket('product-images', {
+            public: true,
+            fileSizeLimit: maxBytes,
+            allowedMimeTypes: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'],
+          });
+        }
+      }
+
+      const safeProdSlug = String(productId || 'catalog').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      const safeSlot = Number.isFinite(Number(slotIndex)) ? Math.max(0, Math.floor(Number(slotIndex))) : 0;
+      const extFromName = String(fileName || '').split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const ext = extFromName && ['jpg', 'jpeg', 'png', 'webp'].includes(extFromName)
+        ? extFromName
+        : allowedMimes[normalizedMime];
+      const objectPath = `products/${safeProdSlug}/slot-${safeSlot}-${Date.now()}.${ext}`;
+
+      const { data: uploaded, error: uploadErr } = await storageClient.storage
+        .from('product-images')
+        .upload(objectPath, fileBuffer, {
+          cacheControl: '3600',
+          upsert: true,
+          contentType: normalizedMime,
+        });
+
+      if (uploadErr || !uploaded?.path) {
+        return res.status(500).json({
+          success: false,
+          error: uploadErr?.message || 'Failed to upload product image to Supabase Storage.',
+        });
+      }
+
+      const { data: pubData } = storageClient.storage
+        .from('product-images')
+        .getPublicUrl(uploaded.path);
+
+      if (!pubData?.publicUrl) {
+        return res.status(500).json({
+          success: false,
+          error: 'Image uploaded but public URL could not be resolved from Supabase Storage.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        url: pubData.publicUrl,
+        path: uploaded.path,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Unexpected error uploading product image.',
+      });
+    }
+  });
+
   app.patch('/api/admin/products/:id', async (req: Request, res: Response) => {
     try {
       const adminDb = (req as any).adminSupabase;
@@ -1510,7 +2435,17 @@ export function createApiApp(): express.Express {
       let updatedProduct = null;
       if (productRow) {
         const { id: _ignoreId, created_at: _ignoreCreatedAt, ...safeFields } = productRow;
-        const { data, error } = await adminDb
+        if ('gst_rate' in safeFields) {
+          const parsedGst =
+            safeFields.gst_rate === null || safeFields.gst_rate === ''
+              ? null
+              : Number(safeFields.gst_rate);
+          if (parsedGst === null || !Number.isFinite(parsedGst) || parsedGst < 0 || parsedGst > 100) {
+            return res.status(400).json({ error: 'gst_rate must be a valid percentage between 0 and 100.' });
+          }
+          safeFields.gst_rate = parsedGst;
+        }
+        let { data, error } = await adminDb
           .from('products')
           .update({
             ...safeFields,
@@ -1520,8 +2455,27 @@ export function createApiApp(): express.Express {
           .select('*, inventory(stock_count)')
           .maybeSingle();
 
+        if (error && /'sku'|column "sku"/i.test(error.message || '') && 'sku' in safeFields) {
+          const retryFields = { ...safeFields };
+          delete retryFields.sku;
+          const retryRes = await adminDb
+            .from('products')
+            .update({
+              ...retryFields,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', productId)
+            .select('*, inventory(stock_count)')
+            .maybeSingle();
+          data = retryRes.data;
+          error = retryRes.error;
+        }
+
         if (error) {
           return res.status(400).json({ error: error.message });
+        }
+        if (!data) {
+          return res.status(404).json({ error: `Product "${productId}" was not found or could not be updated.` });
         }
         updatedProduct = data;
       }
@@ -2561,50 +3515,116 @@ export function createApiApp(): express.Express {
 
   app.get('/api/orders/:orderNumber', async (req: Request, res: Response) => {
     try {
-      const { orderNumber } = req.params;
+      const rawParam = decodeURIComponent(String(req.params.orderNumber || '')).trim();
+      const cleanId = rawParam.replace(/^#/, '').trim();
+      const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
+      const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+      if (!cleanId || !ORDER_ID_PATTERN.test(cleanId)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a valid order ID (3–64 letters, numbers, hyphens, or underscores).',
+        });
+      }
+
       const authVerification = req.headers.authorization ? await verifySupabaseBearerToken(req) : null;
       if (authVerification && authVerification.errorStatus) {
-        return res.status(authVerification.errorStatus).json({ error: authVerification.errorMessage });
+        return res.status(authVerification.errorStatus).json({
+          success: false,
+          error: authVerification.errorMessage,
+        });
       }
 
       const callerId = authVerification?.user?.id || null;
       const isAdmin = String(authVerification?.profile?.role || '').trim().toLowerCase() === 'admin';
+      const upperCleanId = cleanId.toUpperCase();
+      const lowerCleanId = cleanId.toLowerCase();
 
-      let foundOrder: any = serverOrdersStore.get(orderNumber) || null;
+      // 1. Check in-memory server order store first (exact match on order_number, id, or tracking_number)
+      let foundOrder: any =
+        serverOrdersStore.get(cleanId) || serverOrdersStore.get(upperCleanId) || null;
+      if (!foundOrder) {
+        for (const candidate of serverOrdersStore.values()) {
+          if (
+            String(candidate?.order_number || '').toLowerCase() === lowerCleanId ||
+            String(candidate?.id || '').toLowerCase() === lowerCleanId ||
+            String(candidate?.tracking_number || '').toLowerCase() === lowerCleanId
+          ) {
+            foundOrder = candidate;
+            break;
+          }
+        }
+      }
+
+      // 2. Query Supabase using exact parameterized equality queries (no wildcard enumeration)
       if (!foundOrder) {
         const dbClient = supabaseAdmin || authVerification?.userClient || null;
         if (dbClient) {
-          const { data, error } = await dbClient
-            .from('orders')
-            .select('*, order_items(*), payment_records(*)')
-            .eq('order_number', orderNumber)
-            .maybeSingle();
-          if (!error && data) foundOrder = data;
+          const queryByField = async (column: 'id' | 'order_number' | 'tracking_number', value: string) => {
+            const { data, error } = await dbClient
+              .from('orders')
+              .select('*, order_items(*), payment_records(*)')
+              .eq(column, value)
+              .maybeSingle();
+            return !error && data ? data : null;
+          };
+
+          if (UUID_PATTERN.test(cleanId)) {
+            foundOrder = await queryByField('id', lowerCleanId);
+          }
+
+          if (!foundOrder) {
+            foundOrder = await queryByField('order_number', cleanId);
+          }
+          if (!foundOrder && upperCleanId !== cleanId) {
+            foundOrder = await queryByField('order_number', upperCleanId);
+          }
+          if (!foundOrder) {
+            foundOrder = await queryByField('tracking_number', cleanId);
+          }
+          if (!foundOrder && upperCleanId !== cleanId) {
+            foundOrder = await queryByField('tracking_number', upperCleanId);
+          }
         }
       }
 
       if (!foundOrder) {
-        return res.status(404).json({ error: 'Order not found' });
+        return res.status(404).json({
+          success: false,
+          error: 'Order not found. Please check your order ID and try again.',
+        });
       }
 
       if (isAdmin || (callerId && foundOrder.user_id === callerId)) {
-        return res.json({ success: true, order: foundOrder });
+        return res.json({
+          success: true,
+          isFullDetails: true,
+          order: foundOrder,
+        });
       }
 
+      // Public/guest lookup: strictly return non-PII fulfillment tracking fields only
       return res.json({
         success: true,
+        isFullDetails: false,
         order: {
           order_number: foundOrder.order_number,
           status: foundOrder.status,
-          tracking_number: foundOrder.tracking_number,
-          carrier: foundOrder.carrier,
-          estimated_delivery_date: foundOrder.estimated_delivery_date,
-          shipment_updates: foundOrder.shipment_updates || [],
+          tracking_number: foundOrder.tracking_number || null,
+          carrier: foundOrder.carrier || 'Shop Cart Express',
+          estimated_delivery_date: foundOrder.estimated_delivery_date || null,
+          shipment_updates: Array.isArray(foundOrder.shipment_updates)
+            ? foundOrder.shipment_updates
+            : [],
           created_at: foundOrder.created_at,
+          updated_at: foundOrder.updated_at || foundOrder.created_at,
         },
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Failed to track order' });
+      return res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to track order',
+      });
     }
   });
 
@@ -2763,7 +3783,7 @@ export function createApiApp(): express.Express {
       const { row: resolvedOrder, error: orderLookupErr } = await resolveTargetOrderRow(adminDb, {
         orderId,
         orderNumber,
-        selectColumns: 'id, order_number, status, payment_status, shipment_updates, status_history',
+        selectColumns: 'id, order_number, status, payment_status, shipping_address, shipment_updates, status_history',
       });
 
       if (orderLookupErr) {
@@ -2773,7 +3793,7 @@ export function createApiApp(): express.Express {
 
       let payLookup = adminDb
         .from('payment_records')
-        .select('id, order_id, payment_status, transaction_reference, raw_details, verified_at, verified_by');
+        .select('id, order_id, payment_method, payment_status, transaction_reference, raw_details, verified_at, verified_by');
 
       if (paymentRecordId && UUID_REGEX.test(String(paymentRecordId).trim())) {
         payLookup = payLookup.eq('id', String(paymentRecordId).trim());
@@ -2789,22 +3809,34 @@ export function createApiApp(): express.Express {
         return res.status(mapped.status).json({ error: mapped.message });
       }
 
-      if (!existingPayRow) {
-        return res.status(404).json({ error: 'No matching payment record found to verify.' });
+      if (!existingPayRow && !resolvedOrder?.id) {
+        return res.status(404).json({ error: 'No matching order or payment record found to verify.' });
       }
 
-      if (resolvedOrder?.id && existingPayRow.order_id && existingPayRow.order_id !== resolvedOrder.id) {
+      if (resolvedOrder?.id && existingPayRow?.order_id && existingPayRow.order_id !== resolvedOrder.id) {
         return res.status(400).json({ error: 'Payment record does not belong to the specified order.' });
       }
 
-      const normalizedUtr = normalizeUtrValue(existingPayRow.transaction_reference);
-      if (!normalizedUtr || !/^[0-9A-Z]{12}$/.test(normalizedUtr)) {
+      const detectedMethod = String(
+        existingPayRow?.payment_method ||
+        resolvedOrder?.shipping_address?.paymentMethod ||
+        ''
+      ).trim().toLowerCase();
+      const isWhatsappOrder =
+        SUPPORTED_WHATSAPP_METHODS.has(detectedMethod) ||
+        (!existingPayRow && Boolean(resolvedOrder?.id));
+
+      const normalizedUtr = existingPayRow?.transaction_reference
+        ? normalizeUtrValue(existingPayRow.transaction_reference)
+        : '';
+
+      if (!isWhatsappOrder && (!normalizedUtr || !/^[0-9A-Z]{12}$/.test(normalizedUtr))) {
         return res.status(400).json({
           error: 'Manual UPI verification requires a valid 12-character alphanumeric UTR reference on the payment record.',
         });
       }
 
-      const currentPayStatus = String(existingPayRow.payment_status || '').trim().toLowerCase();
+      const currentPayStatus = String(existingPayRow?.payment_status || resolvedOrder?.payment_status || '').trim().toLowerCase();
       if (currentPayStatus === 'rejected' || currentPayStatus === 'refunded') {
         return res.status(409).json({
           error: `Cannot mark a ${currentPayStatus} payment record as verified.`,
@@ -2815,9 +3847,11 @@ export function createApiApp(): express.Express {
       const verifiedBy = adminProfile?.email || adminUser?.email || 'Store Administrator';
       const auditNotes = typeof notes === 'string' && notes.trim()
         ? notes.trim()
-        : 'Verified against merchant bank statement / ledger.';
+        : isWhatsappOrder
+          ? 'WhatsApp order confirmed & payment verified manually by administrator.'
+          : 'Verified against merchant bank statement / ledger.';
 
-      const existingRaw = (existingPayRow.raw_details && typeof existingPayRow.raw_details === 'object')
+      const existingRaw = (existingPayRow?.raw_details && typeof existingPayRow.raw_details === 'object')
         ? existingPayRow.raw_details
         : {};
 
@@ -2827,35 +3861,33 @@ export function createApiApp(): express.Express {
         verifiedBy,
         verifiedByUserId: adminUser?.id || null,
         adminNotes: auditNotes,
-        verifiedUtr: normalizedUtr,
+        verifiedUtr: normalizedUtr || null,
         manualBankLedgerConfirmed: true,
       };
 
-      const { data: updatedPayRows, error: payErr } = await adminDb
-        .from('payment_records')
-        .update({
-          payment_status: 'verified',
-          verified_at: verifiedAt,
-          verified_by: verifiedBy,
-          raw_details: mergedRawDetails,
-        })
-        .eq('id', existingPayRow.id)
-        .select('id, order_id');
+      if (existingPayRow?.id) {
+        const { error: payErr } = await adminDb
+          .from('payment_records')
+          .update({
+            payment_status: 'verified',
+            verified_at: verifiedAt,
+            verified_by: verifiedBy,
+            raw_details: mergedRawDetails,
+          })
+          .eq('id', existingPayRow.id);
 
-      if (payErr) {
-        const mapped = mapAdminDbError(payErr, 'Failed to verify payment record');
-        return res.status(mapped.status).json({ error: mapped.message });
-      }
-      if (!updatedPayRows || updatedPayRows.length === 0) {
-        return res.status(404).json({ error: 'No matching payment record found to verify.' });
+        if (payErr) {
+          const mapped = mapAdminDbError(payErr, 'Failed to verify payment record');
+          return res.status(mapped.status).json({ error: mapped.message });
+        }
       }
 
-      const targetOrderId = resolvedOrder?.id || updatedPayRows[0]?.order_id || existingPayRow.order_id;
+      const targetOrderId = resolvedOrder?.id || existingPayRow?.order_id;
       let orderRow = resolvedOrder;
       if (!orderRow && targetOrderId) {
         const { data: fetchedOrd } = await adminDb
           .from('orders')
-          .select('id, order_number, status, payment_status, shipment_updates, status_history')
+          .select('id, order_number, status, payment_status, shipping_address, shipment_updates, status_history')
           .eq('id', targetOrderId)
           .maybeSingle();
         orderRow = fetchedOrd || null;
@@ -2871,7 +3903,9 @@ export function createApiApp(): express.Express {
           id: `milestone-verified-${Date.now()}`,
           status: nextOrderStatus,
           title: 'Payment Confirmed',
-          description: `Manual UPI UTR (${normalizedUtr}) verified by ${verifiedBy}. ${auditNotes}`,
+          description: isWhatsappOrder
+            ? `WhatsApp order confirmed & marked paid by ${verifiedBy}. ${auditNotes}`
+            : `Manual UPI UTR (${normalizedUtr}) verified by ${verifiedBy}. ${auditNotes}`,
           location: 'Shopcart Accounts & Audit',
           timestamp: verifiedAt,
         };
@@ -2879,7 +3913,9 @@ export function createApiApp(): express.Express {
           status: nextOrderStatus,
           changedAt: verifiedAt,
           changedBy: verifiedBy,
-          note: `UPI payment verified (UTR ${normalizedUtr}): ${auditNotes}`,
+          note: isWhatsappOrder
+            ? `WhatsApp order payment confirmed: ${auditNotes}`
+            : `UPI payment verified (UTR ${normalizedUtr}): ${auditNotes}`,
         };
 
         const fullOrderPayload: Record<string, any> = {
@@ -2971,8 +4007,10 @@ export function createApiApp(): express.Express {
         paymentStatus: 'verified',
         verifiedAt,
         verifiedBy,
-        utr: normalizedUtr,
-        message: 'Payment successfully verified against merchant bank ledger.',
+        utr: normalizedUtr || null,
+        message: isWhatsappOrder
+          ? 'WhatsApp order confirmed and marked as Paid.'
+          : 'Payment successfully verified against merchant bank ledger.',
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || 'Failed to verify payment' });
@@ -3027,15 +4065,15 @@ export function createApiApp(): express.Express {
         const mapped = mapAdminDbError(payLookupErr, 'Failed to query payment record');
         return res.status(mapped.status).json({ error: mapped.message });
       }
-      if (!existingPayRow) {
-        return res.status(404).json({ error: 'No matching payment record found to reject.' });
+      if (!existingPayRow && !resolvedOrder?.id) {
+        return res.status(404).json({ error: 'No matching order or payment record found to reject.' });
       }
 
-      const rejectionReason = (reason || 'Payment could not be verified in merchant bank ledger').trim();
+      const rejectionReason = (reason || 'Order payment could not be confirmed by store administrator').trim();
       const rejectedAt = new Date().toISOString();
       const rejectedBy = adminProfile?.email || adminUser?.email || 'Store Administrator';
 
-      const existingRaw = (existingPayRow.raw_details && typeof existingPayRow.raw_details === 'object')
+      const existingRaw = (existingPayRow?.raw_details && typeof existingPayRow.raw_details === 'object')
         ? existingPayRow.raw_details
         : {};
 
@@ -3047,25 +4085,23 @@ export function createApiApp(): express.Express {
         rejectionReason,
       };
 
-      const { data: updatedPayRows, error: payErr } = await adminDb
-        .from('payment_records')
-        .update({
-          payment_status: 'rejected',
-          rejection_reason: rejectionReason,
-          raw_details: mergedRawDetails,
-        })
-        .eq('id', existingPayRow.id)
-        .select('id, order_id');
+      if (existingPayRow?.id) {
+        const { error: payErr } = await adminDb
+          .from('payment_records')
+          .update({
+            payment_status: 'rejected',
+            rejection_reason: rejectionReason,
+            raw_details: mergedRawDetails,
+          })
+          .eq('id', existingPayRow.id);
 
-      if (payErr) {
-        const mapped = mapAdminDbError(payErr, 'Failed to reject payment record');
-        return res.status(mapped.status).json({ error: mapped.message });
-      }
-      if (!updatedPayRows || updatedPayRows.length === 0) {
-        return res.status(404).json({ error: 'No matching payment record found to reject.' });
+        if (payErr) {
+          const mapped = mapAdminDbError(payErr, 'Failed to reject payment record');
+          return res.status(mapped.status).json({ error: mapped.message });
+        }
       }
 
-      const targetOrderId = resolvedOrder?.id || updatedPayRows[0]?.order_id || existingPayRow.order_id;
+      const targetOrderId = resolvedOrder?.id || existingPayRow?.order_id;
       if (targetOrderId) {
         const milestone = {
           id: `milestone-rejected-${Date.now()}`,
@@ -4385,18 +5421,31 @@ export function createApiApp(): express.Express {
   });
 
   // Catch-all JSON 404 for unknown /api/* routes (never return HTML on /api/*)
-  app.use('/api', (_req: Request, res: Response) => {
-    return res.status(404).json({
-      error: 'API endpoint not found.',
-    });
+  app.use('/api', function handleApiNotFound(req: Request, res: Response) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).send(
+      safeJsonStringify({
+        success: false,
+        code: 'API_NOT_FOUND',
+        error: 'API endpoint not found.',
+        method: req.method,
+        path: req.originalUrl || req.url,
+      })
+    );
   });
 
-  // Ensure any Express body-parser or unexpected runtime error on /api/* returns JSON (never HTML)
-  app.use('/api', (err: any, _req: Request, res: Response, _next: express.NextFunction) => {
-    const status = typeof err?.status === 'number' ? err.status : (typeof err?.statusCode === 'number' ? err.statusCode : 500);
-    return res.status(status).json({
-      error: err?.message || 'Internal API error.',
-    });
+  // Catch-all block: stringify any Express body-parser, middleware, or unexpected error as JSON
+  // so no route or error path can ever emit a non-JSON / HTML error page.
+  app.use(function handleApiCatchAllError(err: any, _req: Request, res: Response, next: express.NextFunction) {
+    console.error('[API_CATCH_ALL_ERROR]', err);
+    if (res.headersSent || res.writableEnded) {
+      return next(err);
+    }
+    const { status, payload } = buildJsonErrorPayload(err, 'INTERNAL_API_ERROR');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(status).send(safeJsonStringify(payload));
   });
 
   return app;

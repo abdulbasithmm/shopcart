@@ -12,6 +12,7 @@ export interface TranslationDictionary {
     exploreCatalog: string;
     addToCart: string;
     buyNow: string;
+    buyNowOnWhatsApp: string;
     viewDetails: string;
     share: string;
     save: string;
@@ -126,6 +127,8 @@ export interface TranslationDictionary {
     clearFilters: string;
     showingResults: string;
     noProductsFound: string;
+    emptyCatalogTitle: string;
+    emptyCatalogSubtitle: string;
     quickView: string;
   };
   product: {
@@ -168,6 +171,7 @@ export interface TranslationDictionary {
     estimatedTax: string;
     orderTotal: string;
     proceedToBuy: string;
+    proceedToWhatsAppOrder: string;
     goToCart: string;
     freeShippingQualify: string;
     addMoreForFreeShipping: string;
@@ -195,6 +199,8 @@ export interface TranslationDictionary {
     landmarkPlaceholder: string;
     townCity: string;
     cityPlaceholder: string;
+    districtLabel: string;
+    districtPlaceholder: string;
     stateLabel: string;
     statePlaceholder: string;
     pinCode: string;
@@ -202,6 +208,14 @@ export interface TranslationDictionary {
     countryLabel: string;
     deliveryInstructions: string;
     saveAddressToProfile: string;
+    whatsappCheckoutTitle: string;
+    whatsappCheckoutSubtitle: string;
+    whatsappBusinessNumberLabel: string;
+    whatsappStep1: string;
+    whatsappStep2: string;
+    whatsappStep3: string;
+    whatsappOrderBtn: string;
+    pendingConfirmationBadge: string;
     upiPaymentTitle: string;
     upiPaymentSubtitle: string;
     upiSingleGatewayHeading: string;
@@ -224,6 +238,7 @@ export interface TranslationDictionary {
     utrInputPlaceholder: string;
     utrHelper: string;
     placeOrder: string;
+    placeOrderOnWhatsApp: string;
     processingOrder: string;
     orderPlacedTitle: string;
     orderPlacedSubtitle: string;
@@ -231,7 +246,9 @@ export interface TranslationDictionary {
     errFlatHouseRequired: string;
     errBuildingRequired: string;
     errStreetRequired: string;
+    errLandmarkRequired: string;
     errCityRequired: string;
+    errDistrictRequired: string;
     errStateRequired: string;
     errPinRequired: string;
     errPinInvalid: string;

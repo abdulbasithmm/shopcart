@@ -12,7 +12,7 @@ import {
   Share2,
   ThumbsUp,
   MessageSquare,
-  Zap,
+  MessageCircle,
   ZoomIn,
   X,
   Maximize2,
@@ -27,8 +27,7 @@ import {
   Loader2,
   Edit3,
 } from 'lucide-react';
-import { Product, PageView, Review, ReviewEligibility } from '../types';
-import { PRODUCTS } from '../data/mockData';
+import { Product, PageView, Review, ReviewEligibility, CartItem } from '../types';
 import { ProductImage } from '../components/common/ProductImage';
 import { ShareModal } from '../components/common/ShareModal';
 import { formatPrice } from '../utils/format';
@@ -47,7 +46,10 @@ import {
 
 interface ProductDetailPageProps {
   productId: string;
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string }) => void;
+  onNavigate: (
+    page: PageView,
+    params?: { productId?: string; category?: string; query?: string; buyNowItem?: CartItem | null }
+  ) => void;
   onQuickView: (product: Product) => void;
 }
 
@@ -60,24 +62,21 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const { showToast } = useToast();
   const { t } = useLanguage();
 
-  // Find initial fallback product
-  const initialProduct = useMemo(() => {
-    return PRODUCTS.find((p) => p.id === productId) || PRODUCTS[0];
-  }, [productId]);
-
-  const [product, setProduct] = useState<Product>(initialProduct);
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>(PRODUCTS);
-  const [isFromSupabase, setIsFromSupabase] = useState(false);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [isLoadingProduct, setIsLoadingProduct] = useState(true);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [, setIsFromSupabase] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
+    setIsLoadingProduct(true);
     async function loadProduct() {
       const [res, listRes] = await Promise.all([
         fetchProductById(productId),
         fetchProducts().catch(() => null),
       ]);
       if (!isMounted) return;
-      if (listRes?.products && listRes.products.length > 0) {
+      if (listRes?.products) {
         setCatalogProducts(listRes.products);
       }
       if (res.product) {
@@ -85,13 +84,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         setIsFromSupabase(res.isFromSupabase);
         if (res.product.colors && res.product.colors.length > 0) {
           setSelectedColor(res.product.colors[0].name);
+        } else {
+          setSelectedColor('');
         }
         if (res.product.sizes && res.product.sizes.length > 0) {
           setSelectedSize(res.product.sizes[0]);
+        } else {
+          setSelectedSize('');
         }
+      } else {
+        setProduct(null);
       }
+      setIsLoadingProduct(false);
     }
-    loadProduct();
+    void loadProduct();
     return () => {
       isMounted = false;
     };
@@ -106,7 +112,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       { id: 'right', name: 'Right Side', label: 'Right Side View' },
     ];
 
-    if (product.images && product.images.length > 0) {
+    if (product?.images && product.images.length > 0) {
       return product.images.map((url, idx) => ({
         id: slotNames[idx]?.id || `view-${idx}`,
         name: slotNames[idx]?.name || `Angle ${idx + 1}`,
@@ -116,7 +122,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       }));
     }
 
-    if (product.image) {
+    if (product?.image) {
       return [
         { id: 'front', name: 'Front View', label: 'Front View (Main Image)', imageUrl: product.image, transform: 'scale(1)' },
         { id: 'profile', name: 'Profile Angle', label: 'Side Profile', transform: 'rotate(-4deg) scale(0.98)' },
@@ -131,11 +137,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       { id: 'macro', name: 'Material Macro', label: 'Detail Focus', transform: 'scale(1.25)' },
       { id: 'lifestyle', name: 'Studio Context', label: 'Ambient View', transform: 'rotate(3deg) scale(1.02)' },
     ];
-  }, [product.images, product.image]);
+  }, [product?.images, product?.image]);
 
   // Component States
-  const [selectedColor, setSelectedColor] = useState(initialProduct.colors[0]?.name || '');
-  const [selectedSize, setSelectedSize] = useState(initialProduct.sizes ? initialProduct.sizes[0] : '');
+  const [selectedColor, setSelectedColor] = useState('');
+  const [selectedSize, setSelectedSize] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'details' | 'specs' | 'reviews' | 'shipping'>('details');
   const [activeGalleryIndex, setActiveGalleryIndex] = useState(0);
@@ -167,23 +173,24 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   // Dynamic reset whenever productId shifts
   useEffect(() => {
-    setSelectedColor(product.colors[0]?.name || '');
-    setSelectedSize(product.sizes ? product.sizes[0] : '');
+    setSelectedColor(product?.colors?.[0]?.name || '');
+    setSelectedSize(product?.sizes?.[0] || '');
     setQuantity(1);
     setActiveGalleryIndex(0);
     setIsZooming(false);
     setIsWriteReviewOpen(false);
     setRatingFilter(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [productId, product.id]);
+  }, [productId, product?.id]);
 
   // Load real reviews & verified-purchase eligibility whenever product or user changes
   useEffect(() => {
+    if (!product?.id) return;
     let isMounted = true;
     async function loadReviews() {
       setIsReviewsLoading(true);
       try {
-        const res = await fetchReviewsByProductId(product.id);
+        const res = await fetchReviewsByProductId(product!.id);
         if (isMounted) {
           setReviews(res.reviews);
           setEligibility(res.eligibility);
@@ -200,9 +207,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [product.id, user?.id]);
+  }, [product?.id, user?.id]);
 
-  const activeColorObj = product.colors.find((c) => c.name === selectedColor) || product.colors[0];
+  const activeColorObj = product?.colors?.find((c) => c.name === selectedColor) || product?.colors?.[0];
 
   // Mouse Move handler for fluid cursor zoom lens
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -213,17 +220,34 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   };
 
   const handleAddToCart = () => {
+    if (!product) return;
+    if (!product.inStock || product.stockCount <= 0) {
+      showToast('This product is currently out of stock.', 'error');
+      return;
+    }
     addToCart(product, quantity, selectedColor, selectedSize);
     showToast(`Added ${quantity}x ${product.name} (${selectedColor || 'Standard'}) to cart!`, 'success');
   };
 
   const handleBuyNow = () => {
-    addToCart(product, quantity, selectedColor, selectedSize);
-    showToast(`Proceeding to checkout with ${product.name}`, 'info');
-    onNavigate('checkout');
+    if (!product) return;
+    if (!product.inStock || product.stockCount <= 0) {
+      showToast('This product is currently out of stock.', 'error');
+      return;
+    }
+    showToast(`Opening WhatsApp checkout for ${product.name}`, 'info');
+    onNavigate('checkout', {
+      buyNowItem: {
+        product,
+        quantity,
+        selectedColor: selectedColor || undefined,
+        selectedSize: selectedSize || undefined,
+      },
+    });
   };
 
   const handleShare = async () => {
+    if (!product) return;
     const payload: SharePayload = {
       title: product.name,
       text: `${product.name} (${formatPrice(product.price)}) — ${product.shortDescription || ''}`.trim(),
@@ -278,6 +302,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       return;
     }
 
+    if (!product) return;
     setIsSubmittingReview(true);
     try {
       const existing = eligibility.existingReview;
@@ -306,11 +331,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           existingReview: res.review!,
         }));
         if (res.summary) {
-          setProduct((prev) => ({
-            ...prev,
-            rating: res.summary!.rating,
-            reviewsCount: res.summary!.reviewsCount,
-          }));
+          setProduct((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  rating: res.summary!.rating,
+                  reviewsCount: res.summary!.reviewsCount,
+                }
+              : prev
+          );
         }
         setIsWriteReviewOpen(false);
         showToast(res.message || 'Review published.', 'success');
@@ -335,35 +364,83 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const totalReviewsCount = reviews.length;
   const computedAverageRating = useMemo(() => {
-    if (totalReviewsCount === 0) return product.rating;
+    if (totalReviewsCount === 0) return product?.rating ?? 5.0;
     const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
     return Number((sum / totalReviewsCount).toFixed(1));
-  }, [reviews, totalReviewsCount, product.rating]);
+  }, [reviews, totalReviewsCount, product?.rating]);
 
   const filteredReviews = useMemo(() => {
     if (ratingFilter === null) return reviews;
     return reviews.filter((r) => Math.round(r.rating) === ratingFilter);
   }, [reviews, ratingFilter]);
 
-  // Related products (guaranteed 4 distinct products)
+  // Related real products from Supabase only
   const relatedProducts = useMemo(() => {
-    const sourcePool = catalogProducts.length > 0 ? catalogProducts : PRODUCTS;
-    const sameCategory = sourcePool.filter(
+    if (!product || catalogProducts.length === 0) return [];
+    const sameCategory = catalogProducts.filter(
       (p) => p.category === product.category && p.id !== product.id
     );
     if (sameCategory.length >= 4) {
       return sameCategory.slice(0, 4);
     }
-    const others = sourcePool.filter(
+    const others = catalogProducts.filter(
       (p) => p.category !== product.category && p.id !== product.id
     );
     return [...sameCategory, ...others].slice(0, 4);
-  }, [catalogProducts, product.category, product.id]);
+  }, [catalogProducts, product]);
+
+  if (isLoadingProduct) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-pulse">
+          <div className="lg:col-span-7 h-96 bg-slate-100 rounded-3xl" />
+          <div className="lg:col-span-5 space-y-4">
+            <div className="h-6 bg-slate-100 rounded w-1/3" />
+            <div className="h-10 bg-slate-100 rounded w-3/4" />
+            <div className="h-24 bg-slate-100 rounded-2xl" />
+            <div className="h-14 bg-slate-100 rounded-xl" />
+            <div className="h-14 bg-slate-100 rounded-xl" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-5">
+        <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+          <ShoppingBag className="w-8 h-8" />
+        </div>
+        <h1 className="text-2xl font-black text-slate-900">Product Not Found</h1>
+        <p className="text-sm text-slate-500">
+          This product may have been archived or is no longer available in our catalog.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('shop')}
+            className="px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl cursor-pointer transition-colors"
+          >
+            {t.common.exploreCatalog}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="px-6 py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl cursor-pointer transition-colors"
+          >
+            {t.nav.home}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const isInWish = isInWishlist(product.id);
 
   return (
-    <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-12 bg-white w-full">
+    <div className="w-full max-w-full overflow-x-hidden bg-white">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-12 w-full">
       {/* 1. Breadcrumb Navigation */}
       <nav className="flex items-center gap-2 text-xs text-slate-500 overflow-x-auto no-scrollbar">
         <button
@@ -712,22 +789,26 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           </div>
 
-          {/* Primary Action Buttons: Add to Cart + Buy Now + Add to Wishlist */}
+          {/* Primary Action Buttons: Buy Now on WhatsApp + Add to Cart + Wishlist/Share */}
           <div className="space-y-3 pt-2">
             <button
-              onClick={handleAddToCart}
-              className="w-full py-4 px-6 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-md flex items-center justify-center gap-2 group cursor-pointer"
+              type="button"
+              onClick={handleBuyNow}
+              disabled={!product.inStock || product.stockCount <= 0}
+              className="w-full py-4 px-6 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-lg shadow-emerald-900/10 flex items-center justify-center gap-2 cursor-pointer"
             >
-              <ShoppingBag className="w-4 h-4 group-hover:scale-110 transition-transform" />
-              <span>Add to Shopping Cart</span>
+              <MessageCircle className="w-4 h-4" />
+              <span>{t.common.buyNowOnWhatsApp}</span>
             </button>
 
             <button
-              onClick={handleBuyNow}
-              className="w-full py-4 px-6 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-lg shadow-emerald-900/10 flex items-center justify-center gap-2 cursor-pointer"
+              type="button"
+              onClick={handleAddToCart}
+              disabled={!product.inStock || product.stockCount <= 0}
+              className="w-full py-3.5 px-6 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-black rounded-xl transition-all shadow-md flex items-center justify-center gap-2 group cursor-pointer"
             >
-              <Zap className="w-4 h-4 fill-current" />
-              <span>Buy Now — Instant Checkout</span>
+              <ShoppingBag className="w-4 h-4 group-hover:scale-110 transition-transform" />
+              <span>{t.common.addToCart}</span>
             </button>
 
             {/* Add to Wishlist & Share Buttons */}
@@ -1266,7 +1347,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       {/* 4. Related Products Section */}
       {relatedProducts.length > 0 && (
-        <section className="space-y-6 pt-4">
+        <section className="w-full max-w-full overflow-x-hidden space-y-6 pt-4">
           <div className="flex items-end justify-between">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#0b5c37] block mb-1">
@@ -1446,6 +1527,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       )}
 
       <ShareModal payload={sharePayload} onClose={() => setSharePayload(null)} />
+      </div>
     </div>
   );
 };

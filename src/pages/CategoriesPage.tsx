@@ -12,10 +12,11 @@ import {
   TrendingUp,
   Tag,
   ArrowRight,
-  Sparkle
+  Sparkle,
+  ShoppingBag,
 } from 'lucide-react';
 import { PageView, Product } from '../types';
-import { CATEGORIES, PRODUCTS } from '../data/mockData';
+import { CATEGORIES } from '../data/mockData';
 import { fetchCategories, fetchProducts } from '../services/productService';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
@@ -49,18 +50,25 @@ const categoryGradients: Record<string, string> = {
 export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) => {
   const { t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<string>('Electronics');
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState(CATEGORIES);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
+    setIsLoading(true);
     Promise.all([fetchCategories(), fetchProducts()])
       .then(([catsRes, prodsRes]) => {
         if (!mounted) return;
         if (catsRes && catsRes.length > 0) setCategories(catsRes);
-        if (prodsRes.products && prodsRes.products.length > 0) setProducts(prodsRes.products);
+        setProducts(prodsRes.products || []);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) setProducts([]);
+      })
+      .finally(() => {
+        if (mounted) setIsLoading(false);
+      });
     return () => {
       mounted = false;
     };
@@ -72,7 +80,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
   );
 
   return (
-    <div className="bg-slate-50 pb-4 sm:pb-8 w-full">
+    <div className="bg-slate-50 pb-4 sm:pb-8 w-full max-w-full overflow-x-hidden">
       {/* Top Header Banner */}
       <div className="bg-white border-b border-slate-200 px-2.5 sm:px-6 lg:px-8 py-3 sm:py-4 md:sticky md:top-16 z-10 shadow-2xs">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
@@ -126,7 +134,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                     {cat.name}
                   </span>
                   <span className={`text-[10px] ${isSelected ? 'text-emerald-100' : 'text-slate-400'}`}>
-                    {liveCount || cat.count} items
+                    {liveCount} items
                   </span>
                 </div>
               </button>
@@ -159,6 +167,29 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
         </div>
 
         {/* Products in Category */}
+        {isLoading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-2xl border border-slate-200 p-4 h-64 animate-pulse flex flex-col justify-between"
+              >
+                <div className="aspect-4/3 bg-slate-100 rounded-xl" />
+                <div className="h-3 bg-slate-100 rounded w-2/3" />
+              </div>
+            ))}
+          </div>
+        ) : activeCategoryProducts.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+            <ShoppingBag className="w-8 h-8 text-slate-400 mx-auto" />
+            <h3 className="text-sm font-bold text-slate-800">{t.shop.emptyCatalogTitle}</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {products.length === 0
+                ? t.shop.emptyCatalogSubtitle
+                : `No active products currently listed in ${selectedCategory}.`}
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
           {activeCategoryProducts.map((prod) => (
             <div
@@ -213,6 +244,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
             </div>
           ))}
         </div>
+        )}
       </div>
     </div>
   );

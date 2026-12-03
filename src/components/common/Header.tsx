@@ -20,7 +20,7 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { PageView, Product } from '../../types';
-import { PRODUCTS, CATEGORIES } from '../../data/mockData';
+import { CATEGORIES } from '../../data/mockData';
 import { fetchProducts } from '../../services/productService';
 import { AmazonLogo } from './AmazonLogo';
 import { formatPrice } from '../../utils/format';
@@ -29,7 +29,7 @@ import { LanguageSwitcher } from '../navigation/LanguageSwitcher';
 
 interface HeaderProps {
   currentPage: PageView;
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string; tab?: string }) => void;
+  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string }) => void;
   onSearch: (query: string, category: string) => void;
 }
 
@@ -48,7 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isScrolledPastTop, setIsScrolledPastTop] = useState(false);
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>(PRODUCTS);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -68,11 +68,13 @@ export const Header: React.FC<HeaderProps> = ({
     let mounted = true;
     fetchProducts()
       .then((res) => {
-        if (mounted && res.products && res.products.length > 0) {
-          setCatalogProducts(res.products);
+        if (mounted) {
+          setCatalogProducts(res.products || []);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) setCatalogProducts([]);
+      });
     return () => {
       mounted = false;
     };
@@ -333,11 +335,20 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                       onClick={() => {
                         setIsUserMenuOpen(false);
-                        onNavigate('account');
+                        onNavigate('account', { tab: 'orders' });
                       }}
                       className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
                     >
                       Your Orders &amp; Tracking
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        onNavigate('track-order');
+                      }}
+                      className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
+                    >
+                      Track Order by ID
                     </button>
                     <button
                       onClick={() => {
@@ -557,10 +568,19 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 onClick={() => {
+                  onNavigate('track-order');
+                  setIsMobileMenuOpen(false);
+                }}
+                className="w-full text-left py-2 px-2 text-sm font-medium text-slate-800 hover:bg-slate-50 rounded-md border-t border-slate-100 pt-3"
+              >
+                Track Order by ID
+              </button>
+              <button
+                onClick={() => {
                   onNavigate('contact');
                   setIsMobileMenuOpen(false);
                 }}
-                className="w-full text-left py-2 px-2 text-sm text-slate-600 hover:text-slate-900 border-t border-slate-100 pt-3"
+                className="w-full text-left py-2 px-2 text-sm text-slate-600 hover:text-slate-900"
               >
                 Customer Service
               </button>

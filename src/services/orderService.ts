@@ -27,6 +27,7 @@ export interface CreateOrderParams {
     houseBuilding?: string;
     streetArea?: string;
     city: string;
+    district?: string;
     state: string;
     postalCode: string;
     pinCode?: string;
@@ -37,9 +38,9 @@ export interface CreateOrderParams {
     deliveryInstructions?: string;
   };
   customerNotes?: string;
-  paymentMethod: string;
-  paymentStatus: PaymentStatus;
-  transactionReference?: string;
+  paymentMethod?: string;
+  paymentStatus?: PaymentStatus;
+  transactionReference?: string | null;
   screenshotUrl?: string | null;
   aiAnalysis?: AIScreenshotAnalysis | null;
 }
@@ -59,6 +60,7 @@ export interface OrderResult {
     discountAmount: number;
     shippingFee: number;
     taxAmount: number;
+    hasConfiguredGst?: boolean;
     totalAmount: number;
     couponCode?: string | null;
     shippingSpeed?: 'standard' | 'express';
@@ -71,8 +73,13 @@ export interface OrderResult {
  * UTR uniqueness, and executes the atomic create_complete_order RPC on Supabase.
  */
 export async function createOrder(params: CreateOrderParams): Promise<OrderResult> {
-  const initialStatus: OrderStatus = 'order_placed';
-  const enforcedPaymentStatus: PaymentStatus = 'pending_admin_verification';
+  const resolvedMethod = (params.paymentMethod || 'whatsapp').trim().toLowerCase();
+  const isWhatsappOrder = resolvedMethod === 'whatsapp' || resolvedMethod === 'whatsapp_order';
+
+  const initialStatus: OrderStatus = isWhatsappOrder ? 'pending_confirmation' : 'order_placed';
+  const enforcedPaymentStatus: PaymentStatus = isWhatsappOrder
+    ? 'not_required_yet'
+    : 'pending_admin_verification';
 
   const estDeliveryDate = new Date();
   estDeliveryDate.setDate(estDeliveryDate.getDate() + (params.shippingSpeed === 'express' ? 2 : 4));
@@ -80,96 +87,185 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
   const fallbackTrackingNumber = `SC-TRK-${Math.floor(1000000000 + Math.random() * 9000000000)}`;
   const carrier = 'Shop Cart Express';
 
-  const normalizedUtr = (params.transactionReference || '').replace(/[\s-]+/g, '').trim().toUpperCase();
+  const normalizedUtr = isWhatsappOrder
+    ? null
+    : (params.transactionReference || '').replace(/[\s-]+/g, '').trim().toUpperCase() || null;
   const initialShipmentUpdates = createInitialShipmentUpdates(new Date(), false);
+  const requestedApiStatus = initialStatus;
 
   try {
-    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-    const res = await fetch('/api/orders/create', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        orderNumber: params.orderNumber,
-        status: initialStatus,
-        paymentStatus: enforcedPaymentStatus,
-        customerName: params.shippingAddress.fullName,
-        customerEmail: params.guestEmail || params.shippingAddress.email || params.user?.email || '',
-        customerPhone: params.shippingAddress.phone || params.user?.phone || '',
-        flatHouseNumber: params.shippingAddress.flatHouseNumber || '',
-        buildingApartment: params.shippingAddress.buildingApartment || '',
-        houseBuilding: params.shippingAddress.houseBuilding || [params.shippingAddress.flatHouseNumber, params.shippingAddress.buildingApartment].filter(Boolean).join(', ') || params.shippingAddress.apartment || params.shippingAddress.street,
-        streetArea: params.shippingAddress.streetArea || params.shippingAddress.street,
-        city: params.shippingAddress.city,
-        state: params.shippingAddress.state,
-        pinCode: params.shippingAddress.pinCode || params.shippingAddress.postalCode,
-        landmark: params.shippingAddress.landmark || '',
-        deliveryInstructions: params.shippingAddress.deliveryInstructions || params.customerNotes || '',
-        country: params.shippingAddress.country || 'India',
+    const headers = await getAuthHeaders({
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    });
+    const payloadString = JSON.stringify({
+      orderNumber: params.orderNumber,
+      status: requestedApiStatus,
+      paymentStatus: enforcedPaymentStatus,
+      customerName: params.shippingAddress.fullName,
+      customerEmail: params.guestEmail || params.shippingAddress.email || params.user?.email || '',
+      customerPhone: params.shippingAddress.phone || params.user?.phone || '',
+      flatHouseNumber: params.shippingAddress.flatHouseNumber || '',
+      buildingApartment: params.shippingAddress.buildingApartment || '',
+      houseBuilding: params.shippingAddress.houseBuilding || [params.shippingAddress.flatHouseNumber, params.shippingAddress.buildingApartment].filter(Boolean).join(', ') || params.shippingAddress.apartment || params.shippingAddress.street,
+      streetArea: params.shippingAddress.streetArea || params.shippingAddress.street,
+      city: params.shippingAddress.city,
+      district: params.shippingAddress.district || '',
+      state: params.shippingAddress.state,
+      pinCode: params.shippingAddress.pinCode || params.shippingAddress.postalCode,
+      landmark: params.shippingAddress.landmark || '',
+      deliveryInstructions: params.shippingAddress.deliveryInstructions || params.customerNotes || '',
+      country: params.shippingAddress.country || 'India',
+      shippingSpeed: params.shippingSpeed || 'standard',
+      cartItems: params.cart.map((item) => ({
+        productId: item.product.id,
+        productName: item.product.name,
+        productImage: item.product.image || item.product.images?.[0] || null,
+        quantity: item.quantity,
+        unitPrice: item.product.price,
+        totalPrice: Number((item.product.price * item.quantity).toFixed(2)),
+        selectedColor: item.selectedColor || null,
+        selectedSize: item.selectedSize || null,
+      })),
+      pricing: {
+        subtotal: params.subtotal,
+        discountAmount: params.discountAmount,
+        shippingFee: params.shippingFee,
+        taxAmount: params.taxAmount,
+        totalAmount: params.totalAmount,
+        couponCode: params.couponCode || null,
         shippingSpeed: params.shippingSpeed || 'standard',
-        cartItems: params.cart.map((item) => ({
-          productId: item.product.id,
-          productName: item.product.name,
-          productImage: item.product.image || item.product.images?.[0] || null,
-          quantity: item.quantity,
-          unitPrice: item.product.price,
-          totalPrice: Number((item.product.price * item.quantity).toFixed(2)),
-          selectedColor: item.selectedColor || null,
-          selectedSize: item.selectedSize || null,
-        })),
-        pricing: {
-          subtotal: params.subtotal,
-          discountAmount: params.discountAmount,
-          shippingFee: params.shippingFee,
-          taxAmount: params.taxAmount,
-          totalAmount: params.totalAmount,
-          couponCode: params.couponCode || null,
-          shippingSpeed: params.shippingSpeed || 'standard',
-        },
-        paymentMethod: params.paymentMethod,
-        transactionReference: normalizedUtr,
-        screenshotBase64: params.screenshotUrl?.startsWith('data:') ? params.screenshotUrl : undefined,
-        screenshotUrl: !params.screenshotUrl?.startsWith('data:') ? params.screenshotUrl : undefined,
-        customerNotes: params.customerNotes,
-      }),
+      },
+      paymentMethod: resolvedMethod,
+      transactionReference: normalizedUtr,
+      screenshotBase64: !isWhatsappOrder && params.screenshotUrl?.startsWith('data:') ? params.screenshotUrl : undefined,
+      screenshotUrl: !isWhatsappOrder && !params.screenshotUrl?.startsWith('data:') ? params.screenshotUrl : undefined,
+      customerNotes: params.customerNotes,
     });
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.success) {
+    const MAX_STARTUP_RETRIES = 3;
+    let res!: Response;
+    let contentType = '';
+    let rawBody = '';
+    let isServerStartingPage = false;
+
+    for (let attempt = 0; attempt <= MAX_STARTUP_RETRIES; attempt++) {
+      res = await fetch('/api/orders/create', {
+        method: 'POST',
+        headers,
+        body: payloadString,
+      });
+
+      contentType = res.headers.get('content-type') || '';
+      rawBody = await res.text();
+      const looksLikeStartupHtml =
+        (contentType.toLowerCase().includes('text/html') || /^\s*</.test(rawBody)) &&
+        /<title>\s*Starting Server\b/i.test(rawBody);
+
+      isServerStartingPage = looksLikeStartupHtml;
+      if (!looksLikeStartupHtml || attempt === MAX_STARTUP_RETRIES) {
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1500 + attempt * 500));
+    }
+
+    let data: Record<string, any> | null = null;
+    let jsonParseError: string | null = null;
+
+    if (rawBody.trim()) {
+      try {
+        const parsed = JSON.parse(rawBody);
+        if (parsed && typeof parsed === 'object') {
+          data = parsed as Record<string, any>;
+        }
+      } catch (parseErr: any) {
+        jsonParseError = parseErr?.message || 'Invalid JSON response';
+      }
+    }
+
+    const apiOrderId = data?.order?.id ?? data?.orderId;
+    const apiOrderNumber = data?.order?.order_number ?? data?.orderNumber ?? params.orderNumber;
+    const looksLikeHtml =
+      contentType.toLowerCase().includes('text/html') || /^\s*</.test(rawBody);
+
+    if (!res.ok || data?.success !== true || !apiOrderId) {
+      const logPayload = {
+        status: res.status,
+        statusText: res.statusText,
+        url: res.url,
+        contentType,
+        jsonParseError,
+        code: data?.code,
+        details: data?.details,
+        error: data?.error,
+        bodyPreview: rawBody.slice(0, 500),
+      };
+
+      if (isServerStartingPage) {
+        console.warn('[OrderService] /api/orders/create temporarily unavailable while server is starting up.');
+      } else if (!looksLikeHtml && !jsonParseError && (data?.code === 'SERVER_CONFIG_ERROR' || (res.status >= 400 && res.status < 500))) {
+        console.warn('[OrderService] /api/orders/create rejected:', logPayload);
+      } else {
+        console.error('[OrderService] /api/orders/create rejected or failed:', logPayload);
+      }
+
+      let friendlyError: string;
+      if (isServerStartingPage) {
+        friendlyError =
+          'The API server is still starting up. Please wait 2–3 seconds and click Place Order again.';
+      } else if (looksLikeHtml || jsonParseError) {
+        friendlyError =
+          `Order API endpoint (/api/orders/create) returned an unexpected non-JSON response (HTTP ${res.status}). ` +
+          `Please verify the API server or Vercel /api rewrite configuration and try again.`;
+      } else if (typeof data?.error === 'string' && data.error.trim()) {
+        friendlyError = data.error.trim();
+      } else if (typeof data?.message === 'string' && data.message.trim()) {
+        friendlyError = data.message.trim();
+      } else {
+        friendlyError = `Unable to save your order (HTTP ${res.status}). Please verify your details and try again.`;
+      }
+
       return {
         success: false,
         orderNumber: params.orderNumber,
-        errorMessage: data?.error || `Order submission rejected (HTTP ${res.status}). Please verify your order details and retry.`,
+        errorMessage: friendlyError,
         isStoredInSupabase: false,
       };
     }
 
     const authoritativePricing = {
-      subtotal: Number(data.pricing?.subtotal ?? params.subtotal),
-      discountAmount: Number(data.pricing?.discountAmount ?? params.discountAmount),
-      shippingFee: Number(data.pricing?.shippingFee ?? params.shippingFee),
-      taxAmount: Number(data.pricing?.taxAmount ?? params.taxAmount),
-      totalAmount: Number(data.pricing?.totalAmount ?? params.totalAmount),
+      subtotal: Number(data.pricing?.subtotal ?? data.order?.subtotal ?? params.subtotal),
+      discountAmount: Number(data.pricing?.discountAmount ?? data.order?.discount_amount ?? params.discountAmount),
+      shippingFee: Number(data.pricing?.shippingFee ?? data.order?.shipping_fee ?? params.shippingFee),
+      taxAmount: Number(data.pricing?.taxAmount ?? data.order?.tax_amount ?? params.taxAmount),
+      hasConfiguredGst:
+        typeof data.pricing?.hasConfiguredGst === 'boolean'
+          ? data.pricing.hasConfiguredGst
+          : undefined,
+      totalAmount: Number(data.pricing?.totalAmount ?? data.order?.total_amount ?? params.totalAmount),
       couponCode: data.pricing?.couponCode ?? params.couponCode ?? null,
       shippingSpeed: (data.pricing?.shippingSpeed ?? params.shippingSpeed ?? 'standard') as 'standard' | 'express',
     };
 
-    const resolvedOrderId = data.orderId || `ord-${Date.now()}`;
-    const resolvedTracking = data.trackingNumber || fallbackTrackingNumber;
-    const resolvedDeliveryISO = data.estimatedDeliveryDate || fallbackEstimatedISO;
+    const resolvedOrderId = String(apiOrderId);
+    const resolvedTracking = data.trackingNumber || data.order?.tracking_number || fallbackTrackingNumber;
+    const resolvedDeliveryISO = data.estimatedDeliveryDate || data.order?.estimated_delivery_date || fallbackEstimatedISO;
     const serverAiAnalysis: AIScreenshotAnalysis | null = data.aiAnalysis || null;
     const resolvedScreenshotUrl: string | null = data.screenshotUrl || params.screenshotUrl || null;
+    const resolvedOrderStatus = normalizeOrderStatus(data.order?.status || data.status || initialStatus);
 
     try {
       const localOrders: Order[] = JSON.parse(localStorage.getItem('shopcart_orders') || '[]');
       const newOrder: Order = {
         id: resolvedOrderId,
-        order_number: params.orderNumber,
+        order_number: apiOrderNumber,
         user_id: params.user?.id || null,
         guest_email: params.user?.id ? null : (params.guestEmail || params.shippingAddress.email || null),
         customer_name: params.shippingAddress.fullName,
         customer_email: params.guestEmail || params.shippingAddress.email || null,
         customer_phone: params.shippingAddress.phone,
-        status: initialStatus,
+        status: resolvedOrderStatus,
         subtotal: authoritativePricing.subtotal,
         discount_amount: authoritativePricing.discountAmount,
         shipping_fee: authoritativePricing.shippingFee,
@@ -182,7 +278,7 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
         carrier: data.carrier || carrier,
         estimated_delivery_date: resolvedDeliveryISO,
         shipment_updates: initialShipmentUpdates,
-        paymentMethod: params.paymentMethod,
+        paymentMethod: resolvedMethod,
         paymentStatus: enforcedPaymentStatus,
         transactionReference: data.transactionReference || normalizedUtr || null,
         screenshotUrl: resolvedScreenshotUrl,
@@ -204,7 +300,7 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
         payment_records: [
           {
             id: `pay-${Date.now()}`,
-            payment_method: params.paymentMethod,
+            payment_method: resolvedMethod,
             amount: authoritativePricing.totalAmount,
             currency: 'INR',
             payment_status: enforcedPaymentStatus,
@@ -218,7 +314,7 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
           },
         ],
       };
-      const filtered = localOrders.filter((o) => o.order_number !== params.orderNumber);
+      const filtered = localOrders.filter((o) => o.order_number !== apiOrderNumber);
       filtered.unshift(newOrder);
       localStorage.setItem('shopcart_orders', JSON.stringify(filtered));
     } catch {
@@ -228,7 +324,7 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('shopcart-orders-updated', {
-          detail: { orderNumber: params.orderNumber, orderId: resolvedOrderId },
+          detail: { orderNumber: apiOrderNumber, orderId: resolvedOrderId },
         })
       );
     }
@@ -236,7 +332,7 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
     return {
       success: true,
       orderId: resolvedOrderId,
-      orderNumber: params.orderNumber,
+      orderNumber: apiOrderNumber,
       isStoredInSupabase: data.isStoredInSupabase ?? true,
       trackingNumber: resolvedTracking,
       estimatedDeliveryDate: resolvedDeliveryISO,
@@ -255,89 +351,269 @@ export async function createOrder(params: CreateOrderParams): Promise<OrderResul
   }
 }
 
+export const ORDERS_STORAGE_KEY = 'shopcart_orders';
+
+export interface SyncUserOrderHistoryOptions {
+  includeHidden?: boolean;
+  setOrders?: (orders: Order[]) => void;
+  dispatchEvent?: boolean;
+}
+
+export interface SyncUserOrderHistoryResult {
+  orders: Order[];
+  syncedFromSupabase: boolean;
+  syncedAt: string;
+  error?: string;
+}
+
+function belongsToUser(order: Order, userId: string | null | undefined): boolean {
+  if (!userId) {
+    return !order.user_id;
+  }
+  if (userId === 'usr-demo-customer' || userId.startsWith('usr-demo')) {
+    return !order.user_id || order.user_id === userId;
+  }
+  return order.user_id === userId;
+}
+
+function sortOrdersNewestFirst(list: Order[]): Order[] {
+  return [...list].sort(
+    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  );
+}
+
 /**
- * Fetch orders strictly for a specific customer
- * Enforces customer privacy and isolation
+ * Reads cached orders from localStorage scoped strictly to the given user (or guest session).
+ */
+export function readLocalOrdersCache(
+  userId?: string | null,
+  options?: { includeHidden?: boolean }
+): Order[] {
+  const includeHidden = Boolean(options?.includeHidden);
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ORDERS_STORAGE_KEY) : null;
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return sortOrdersNewestFirst(
+      parsed
+        .map((o: any) => normalizeOrderRecord(o))
+        .filter((o: Order) => belongsToUser(o, userId))
+        .filter((o: Order) => includeHidden || !o.is_hidden_by_customer)
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists a user's synchronized Supabase order list into localStorage without
+ * clobbering unrelated local guest orders or leaving stale copies behind.
+ */
+export function persistOrdersToLocalCache(
+  userId: string | null | undefined,
+  syncedUserOrders: Order[]
+): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
+    const existing: Order[] = raw ? JSON.parse(raw) : [];
+    const safeExisting = Array.isArray(existing) ? existing : [];
+
+    // Preserve orders belonging to other sessions/users while replacing this user's records
+    const preservedOtherOrders = safeExisting.filter((ord) => !belongsToUser(ord, userId));
+    const mergedMap = new Map<string, Order>();
+
+    preservedOtherOrders.forEach((ord) => {
+      const key = ord.order_number || ord.id;
+      if (key) mergedMap.set(key, ord);
+    });
+    syncedUserOrders.forEach((ord) => {
+      const key = ord.order_number || ord.id;
+      if (key) mergedMap.set(key, ord);
+    });
+
+    const nextStored = sortOrdersNewestFirst(Array.from(mergedMap.values()));
+    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(nextStored));
+  } catch {
+    // Non-fatal in private browsing or restricted storage environments
+  }
+}
+
+/**
+ * Synchronizes the user's authoritative order history from Supabase (via backend API
+ * with direct Supabase RLS fallback), persists it to localStorage, and updates local
+ * component 'orders' state when a setter is supplied.
+ */
+export async function syncUserOrderHistory(
+  userId: string | null | undefined,
+  options?: SyncUserOrderHistoryOptions
+): Promise<SyncUserOrderHistoryResult> {
+  const includeHidden = Boolean(options?.includeHidden);
+  const syncedAt = new Date().toISOString();
+
+  // Guest session: synchronize from local cache scoped to guest orders only
+  if (!userId) {
+    const guestOrders = readLocalOrdersCache(null, { includeHidden });
+    options?.setOrders?.(guestOrders);
+    return {
+      orders: guestOrders,
+      syncedFromSupabase: false,
+      syncedAt,
+    };
+  }
+
+  const localUserOrders = readLocalOrdersCache(userId, { includeHidden });
+  let remoteOrders: Order[] | null = null;
+  let lastError: string | undefined;
+
+  // 1. Primary path: Authoritative backend API (/api/orders/customer/:userId)
+  try {
+    const headers = await getAuthHeaders({ Accept: 'application/json' });
+    const res = await fetch(
+      `/api/orders/customer/${encodeURIComponent(userId)}?includeHidden=${includeHidden}`,
+      { headers }
+    );
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.toLowerCase().includes('application/json')) {
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.orders)) {
+        remoteOrders = json.orders
+          .map((o: any) => normalizeOrderRecord(o))
+          .filter((o: Order) => includeHidden || !o.is_hidden_by_customer);
+      }
+    } else if (!res.ok) {
+      lastError = `Order sync endpoint returned HTTP ${res.status}`;
+    }
+  } catch (apiErr: any) {
+    lastError = apiErr?.message || 'Unable to reach customer order API';
+  }
+
+  // 2. Direct Supabase query fallback (enforced by Supabase RLS: auth.uid() = user_id)
+  if (
+    isSupabaseConfigured() &&
+    !userId.startsWith('usr-demo') &&
+    (remoteOrders === null || remoteOrders.length === 0)
+  ) {
+    try {
+      let query = supabase
+        .from('orders')
+        .select('*, order_items(*), payment_records(*)')
+        .eq('user_id', userId);
+
+      if (!includeHidden) {
+        query = query.eq('is_hidden_by_customer', false);
+      }
+
+      const { data, error } = await query.order('created_at', { ascending: false });
+
+      if (error) {
+        console.warn('[OrderSync] Direct Supabase fetch failed:', error.message);
+        lastError = error.message;
+      } else if (Array.isArray(data)) {
+        const directNormalized = data
+          .map((row: any) => normalizeOrderRecord(row))
+          .filter((o: Order) => includeHidden || !o.is_hidden_by_customer);
+
+        if (remoteOrders === null || directNormalized.length > remoteOrders.length) {
+          remoteOrders = directNormalized;
+        }
+      }
+    } catch (supaErr: any) {
+      console.warn('[OrderSync] Exception querying Supabase orders:', supaErr);
+      lastError = supaErr?.message || lastError;
+    }
+  }
+
+  if (remoteOrders !== null) {
+    // Merge authoritative Supabase rows with any local-only unmigrated orders (id starts with 'local-')
+    const mergedMap = new Map<string, Order>();
+    localUserOrders
+      .filter((o) => typeof o.id === 'string' && o.id.startsWith('local-'))
+      .forEach((o) => mergedMap.set(o.order_number || o.id, o));
+    remoteOrders.forEach((o) => mergedMap.set(o.order_number || o.id, o));
+
+    const synchronizedOrders = sortOrdersNewestFirst(Array.from(mergedMap.values()));
+
+    persistOrdersToLocalCache(userId, synchronizedOrders);
+    options?.setOrders?.(synchronizedOrders);
+
+    if (options?.dispatchEvent && typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('shopcart-orders-updated', {
+          detail: { userId, count: synchronizedOrders.length, syncedAt },
+        })
+      );
+    }
+
+    return {
+      orders: synchronizedOrders,
+      syncedFromSupabase: true,
+      syncedAt,
+    };
+  }
+
+  // Fallback to locally persisted cache when offline or Supabase unreachable
+  options?.setOrders?.(localUserOrders);
+  return {
+    orders: localUserOrders,
+    syncedFromSupabase: false,
+    syncedAt,
+    error: lastError,
+  };
+}
+
+/**
+ * Subscribes to Supabase Realtime changes on public.orders for a specific customer
+ * so Account and Checkout pages automatically re-sync when orders are created or updated.
+ */
+export function subscribeToUserOrderUpdates(
+  userId: string | null | undefined,
+  onRemoteChange: () => void
+): () => void {
+  if (!userId || userId.startsWith('usr-demo') || !isSupabaseConfigured()) {
+    return () => {};
+  }
+
+  const channelName = `user-orders-sync-${userId}-${Math.random().toString(36).slice(2, 8)}`;
+  const channel = supabase
+    .channel(channelName)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'orders',
+        filter: `user_id=eq.${userId}`,
+      },
+      () => {
+        onRemoteChange();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    try {
+      void supabase.removeChannel(channel);
+    } catch {
+      // Non-fatal cleanup error
+    }
+  };
+}
+
+/**
+ * Fetch orders strictly for a specific customer.
+ * Delegates to syncUserOrderHistory so fetched Supabase records are persisted locally.
  */
 export async function fetchUserOrders(
   userId: string,
   options?: { includeHidden?: boolean }
 ): Promise<Order[]> {
   if (!userId) return [];
-
-  const includeHidden = Boolean(options?.includeHidden);
-
-  // 1. Try Backend API
-  try {
-    const headers = await getAuthHeaders();
-    const res = await fetch(`/api/orders/customer/${userId}?includeHidden=${includeHidden}`, {
-      headers,
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.orders)) {
-        const orderMap = new Map<string, Order>();
-        json.orders.forEach((o: any) => {
-          const norm = normalizeOrderRecord(o);
-          if (includeHidden || !norm.is_hidden_by_customer) {
-            orderMap.set(norm.order_number || norm.id, norm);
-          }
-        });
-        return Array.from(orderMap.values()).sort(
-          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
-      }
-    }
-  } catch {
-    // Non-fatal, try direct Supabase
-  }
-
-  // 2. Local storage mirror
-  let local: Order[] = [];
-  try {
-    local = JSON.parse(localStorage.getItem('shopcart_orders') || '[]')
-      .filter((o: Order) => !o.user_id || o.user_id === userId || userId === 'usr-demo-customer')
-      .filter((o: Order) => includeHidden || !o.is_hidden_by_customer);
-  } catch {
-    local = [];
-  }
-
-  if (!isSupabaseConfigured()) {
-    return local;
-  }
-
-  // 3. Supabase direct
-  try {
-    let query = supabase
-      .from('orders')
-      .select('*, order_items(*), payment_records(*)')
-      .eq('user_id', userId);
-
-    if (!includeHidden) {
-      query = query.eq('is_hidden_by_customer', false);
-    }
-
-    const { data, error } = await query.order('created_at', { ascending: false });
-
-    if (error) {
-      console.warn('Failed to fetch user orders from Supabase:', error.message);
-      return local;
-    }
-
-    const remote = (data || [])
-      .map(normalizeOrderRecord)
-      .filter((o) => includeHidden || !o.is_hidden_by_customer);
-
-    const map = new Map<string, Order>();
-    local.forEach((o) => map.set(o.order_number, o));
-    remote.forEach((o) => map.set(o.order_number, o));
-    return Array.from(map.values()).sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
-  } catch (err) {
-    console.warn('Exception in fetchUserOrders:', err);
-    return local;
-  }
+  const result = await syncUserOrderHistory(userId, {
+    includeHidden: options?.includeHidden,
+  });
+  return result.orders;
 }
 
 /**
@@ -502,6 +778,7 @@ function normalizeOrderRecord(row: any): Order {
     street: shipAddr.street || shipAddr.streetArea || '',
     apartment: shipAddr.buildingApartment || shipAddr.apartment || shipAddr.houseBuilding || '',
     city: shipAddr.city || '',
+    district: shipAddr.district || '',
     state: shipAddr.state || '',
     postalCode: shipAddr.pinCode || shipAddr.postalCode || '',
     pinCode: shipAddr.pinCode || shipAddr.postalCode || '',
@@ -1001,3 +1278,164 @@ export async function addShipmentUpdate(
     return { success: false, message: err.message || 'Failed to post update' };
   }
 }
+
+export interface TrackOrderResult {
+  found: boolean;
+  order?: Order;
+  isFullDetails?: boolean;
+  source?: 'api' | 'supabase' | 'local';
+  errorMessage?: string;
+}
+
+const ORDER_LOOKUP_ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
+const ORDER_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function sanitizeOrderLookupId(rawOrderId: string): string {
+  return String(rawOrderId || '')
+    .trim()
+    .replace(/^#/, '')
+    .trim();
+}
+
+export function isValidOrderLookupId(cleanOrderId: string): boolean {
+  return ORDER_LOOKUP_ID_PATTERN.test(cleanOrderId);
+}
+
+/**
+ * Looks up a single order by order number (e.g. SC-2026-1001), order UUID,
+ * or tracking number via the backend API and Supabase (with RLS fallback for
+ * signed-in owners and local cache fallback when offline).
+ */
+export async function trackOrderById(
+  rawOrderId: string,
+  userId?: string | null
+): Promise<TrackOrderResult> {
+  const cleanId = sanitizeOrderLookupId(rawOrderId);
+
+  if (!cleanId) {
+    return {
+      found: false,
+      errorMessage: 'Please enter an order ID or tracking number.',
+    };
+  }
+
+  if (!isValidOrderLookupId(cleanId)) {
+    return {
+      found: false,
+      errorMessage:
+        'Order IDs must be 3–64 characters and contain only letters, numbers, hyphens, or underscores.',
+    };
+  }
+
+  const upperCleanId = cleanId.toUpperCase();
+  const lowerCleanId = cleanId.toLowerCase();
+
+  // 1. Primary path: Server-authoritative API (/api/orders/:orderNumber)
+  try {
+    const headers = await getAuthHeaders({ Accept: 'application/json' });
+    const res = await fetch(`/api/orders/${encodeURIComponent(cleanId)}`, {
+      headers,
+    });
+    const contentType = res.headers.get('content-type') || '';
+
+    if (contentType.toLowerCase().includes('application/json')) {
+      const json = await res.json();
+      if (res.ok && json?.success && json.order) {
+        const normalized = normalizeOrderRecord(json.order);
+        const inferredFullDetails =
+          typeof json.isFullDetails === 'boolean'
+            ? json.isFullDetails
+            : Boolean(
+                json.order.total_amount !== undefined ||
+                  (Array.isArray(json.order.order_items) && json.order.order_items.length > 0)
+              );
+        return {
+          found: true,
+          order: normalized,
+          isFullDetails: inferredFullDetails,
+          source: 'api',
+        };
+      }
+
+      if (res.status === 400) {
+        return {
+          found: false,
+          errorMessage: json?.error || 'Please enter a valid order ID.',
+        };
+      }
+    }
+  } catch (apiErr) {
+    console.warn('[OrderTracking] /api/orders lookup failed, trying Supabase fallback:', apiErr);
+  }
+
+  // 2. Direct Supabase lookup (succeeds under RLS for authenticated order owner/admin)
+  if (isSupabaseConfigured()) {
+    try {
+      const queryByField = async (
+        column: 'id' | 'order_number' | 'tracking_number',
+        value: string
+      ) => {
+        const { data, error } = await supabase
+          .from('orders')
+          .select('*, order_items(*), payment_records(*)')
+          .eq(column, value)
+          .maybeSingle();
+        return !error && data ? data : null;
+      };
+
+      let foundRow: any = null;
+      if (ORDER_UUID_PATTERN.test(cleanId)) {
+        foundRow = await queryByField('id', lowerCleanId);
+      }
+      if (!foundRow) {
+        foundRow = await queryByField('order_number', cleanId);
+      }
+      if (!foundRow && upperCleanId !== cleanId) {
+        foundRow = await queryByField('order_number', upperCleanId);
+      }
+      if (!foundRow) {
+        foundRow = await queryByField('tracking_number', cleanId);
+      }
+      if (!foundRow && upperCleanId !== cleanId) {
+        foundRow = await queryByField('tracking_number', upperCleanId);
+      }
+
+      if (foundRow) {
+        return {
+          found: true,
+          order: normalizeOrderRecord(foundRow),
+          isFullDetails: true,
+          source: 'supabase',
+        };
+      }
+    } catch (supaErr) {
+      console.warn('[OrderTracking] Direct Supabase lookup failed:', supaErr);
+    }
+  }
+
+  // 3. Offline / local cache fallback scoped to current user (or guest session)
+  const cachedOrders = readLocalOrdersCache(userId, { includeHidden: true });
+  const localMatch = cachedOrders.find(
+    (ord) =>
+      String(ord.order_number || '').toLowerCase() === lowerCleanId ||
+      String(ord.id || '').toLowerCase() === lowerCleanId ||
+      String(ord.tracking_number || '').toLowerCase() === lowerCleanId
+  );
+
+  if (localMatch) {
+    return {
+      found: true,
+      order: localMatch,
+      isFullDetails: true,
+      source: 'local',
+    };
+  }
+
+  return {
+    found: false,
+    errorMessage:
+      'We could not find an order with that ID. Double-check your order number (for example, SC-2026-1001) or tracking number and try again.',
+  };
+}
+

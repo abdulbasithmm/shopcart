@@ -17,9 +17,10 @@ import {
   Check,
   ArrowUpDown,
   Sparkles,
+  MessageCircle,
 } from 'lucide-react';
-import { Product, PageView } from '../types';
-import { PRODUCTS as FALLBACK_PRODUCTS, CATEGORIES as FALLBACK_CATEGORIES } from '../data/mockData';
+import { Product, PageView, CartItem } from '../types';
+import { CATEGORIES as FALLBACK_CATEGORIES } from '../data/mockData';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
 import { useCart } from '../context/CartContext';
@@ -31,7 +32,10 @@ import { isSupabaseConfigured } from '../lib/supabase';
 interface ShopPageProps {
   initialCategory?: string;
   initialQuery?: string;
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string }) => void;
+  onNavigate: (
+    page: PageView,
+    params?: { productId?: string; category?: string; buyNowItem?: CartItem | null }
+  ) => void;
   onQuickView: (product: Product) => void;
 }
 
@@ -81,27 +85,34 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     }
   }, [initialQuery]);
 
-  // Supabase real-time data state
-  const [products, setProducts] = useState<Product[]>(FALLBACK_PRODUCTS);
+  // Supabase real-time data state (strictly real products — no hardcoded demo fallback)
+  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
   const [isLiveFromSupabase, setIsLiveFromSupabase] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
     async function loadShopData() {
       setIsLoading(true);
-      const res = await fetchProducts();
-      const cats = await fetchCategories();
-      if (isMounted) {
-        if (res.products && res.products.length > 0) {
-          setProducts(res.products);
+      try {
+        const [res, cats] = await Promise.all([fetchProducts(), fetchCategories()]);
+        if (isMounted) {
+          setProducts(res.products || []);
           setIsLiveFromSupabase(res.isFromSupabase);
+          if (cats && cats.length > 0) {
+            setCategories(cats);
+          }
         }
-        if (cats && cats.length > 0) {
-          setCategories(cats);
+      } catch (err) {
+        console.warn('Could not load shop catalog:', err);
+        if (isMounted) {
+          setProducts([]);
         }
-        setIsLoading(false);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     }
     loadShopData();
@@ -248,9 +259,18 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   };
 
   const handleBuyNow = (product: Product) => {
-    addToCart(product, 1);
-    showToast(`Proceeding to checkout with ${product.name}`, 'info');
-    onNavigate('checkout');
+    if (!product.inStock) {
+      showToast('This product is currently out of stock.', 'error');
+      return;
+    }
+    onNavigate('checkout', {
+      buyNowItem: {
+        product,
+        quantity: 1,
+        selectedColor: product.colors?.[0]?.name,
+        selectedSize: product.sizes?.[0],
+      },
+    });
   };
 
   const hasActiveFilters =
@@ -263,7 +283,8 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     inStockOnly;
 
   return (
-    <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6 w-full">
+    <div className="w-full max-w-full overflow-x-hidden">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6 w-full">
       {/* Breadcrumb Navigation */}
       <nav className="flex items-center gap-2 text-xs text-slate-500">
         <button
@@ -662,8 +683,35 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             </div>
           )}
 
-          {/* Empty State */}
-          {filteredProducts.length === 0 ? (
+          {/* Loading / Empty State */}
+          {isLoading ? (
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-6">
+              {[0, 1, 2, 3, 4, 5].map((skeleton) => (
+                <div
+                  key={skeleton}
+                  className="bg-white rounded-xl sm:rounded-3xl border border-slate-200 p-4 h-72 animate-pulse flex flex-col justify-between"
+                >
+                  <div className="aspect-square bg-slate-100 rounded-xl" />
+                  <div className="space-y-2 pt-3">
+                    <div className="h-3 bg-slate-100 rounded w-1/3" />
+                    <div className="h-3.5 bg-slate-100 rounded w-3/4" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : products.length === 0 ? (
+            <div className="bg-white rounded-2xl sm:rounded-3xl p-8 sm:p-12 text-center border border-slate-200/90 shadow-2xs space-y-4">
+              <div className="w-16 h-16 rounded-full bg-emerald-50 text-[#0b5c37] flex items-center justify-center mx-auto shadow-inner">
+                <ShoppingBag className="w-8 h-8" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">{t.shop.emptyCatalogTitle}</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
+                  {t.shop.emptyCatalogSubtitle}
+                </p>
+              </div>
+            </div>
+          ) : filteredProducts.length === 0 ? (
             <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-12 text-center border border-slate-200/90 shadow-2xs space-y-4">
               <div className="w-16 h-16 rounded-full bg-emerald-50 text-[#0b5c37] flex items-center justify-center mx-auto shadow-inner">
                 <ShoppingBag className="w-8 h-8" />
@@ -800,10 +848,12 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
                           <button
                             onClick={() => handleBuyNow(product)}
-                            className="py-1.5 sm:py-2.5 px-2 sm:px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-[11px] sm:text-xs font-bold rounded-lg sm:rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer shadow-md shadow-emerald-900/10 min-h-[34px] sm:min-h-[40px]"
+                            disabled={!product.inStock}
+                            title={t.common.buyNowOnWhatsApp}
+                            className="py-1.5 sm:py-2.5 px-2 sm:px-3 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold rounded-lg sm:rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer shadow-md shadow-emerald-900/10 min-h-[34px] sm:min-h-[40px]"
                           >
-                            <Zap className="w-3.5 h-3.5 fill-current" />
-                            <span>Buy</span>
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
                           </button>
                         </div>
                       </div>
@@ -904,10 +954,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
                           <button
                             onClick={() => handleBuyNow(product)}
-                            className="px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-900/10"
+                            disabled={!product.inStock}
+                            className="px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-900/10"
                           >
-                            <Zap className="w-3.5 h-3.5 fill-current" />
-                            <span>Buy Now</span>
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>{t.common.buyNowOnWhatsApp}</span>
                           </button>
                         </div>
                       </div>
@@ -1113,6 +1164,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

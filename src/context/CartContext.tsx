@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Product, CartItem } from '../types';
 import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { fetchUserCartFromSupabase, syncCartWithSupabase } from '../services/cartService';
+import { fetchProductsByIds } from '../services/productService';
 import {
   fetchUserWishlistFromSupabase,
   addToWishlistSupabase,
@@ -16,6 +17,13 @@ export interface Coupon {
   percentOff?: number;
   fixedOff?: number;
   description: string;
+}
+
+export interface GstBreakdownEntry {
+  gstRate: number;
+  taxableAmount: number;
+  taxAmount: number;
+  productNames: string[];
 }
 
 export interface CartContextType {
@@ -38,8 +46,11 @@ export interface CartContextType {
   removeCoupon: () => void;
   subtotal: number;
   discountAmount: number;
+  taxableSubtotal: number;
   shippingFee: number;
   taxAmount: number;
+  gstBreakdown: GstBreakdownEntry[];
+  hasConfiguredGst: boolean;
   hasUnconfiguredGst: boolean;
   unconfiguredGstProducts: string[];
   total: number;
@@ -47,6 +58,8 @@ export interface CartContextType {
   isCartDrawerOpen: boolean;
   setIsCartDrawerOpen: (open: boolean) => void;
   syncWithSupabase: () => Promise<void>;
+  refreshCartProducts: () => Promise<void>;
+  isRefreshingCartProducts: boolean;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -98,6 +111,76 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
+  const [isRefreshingCartProducts, setIsRefreshingCartProducts] = useState(false);
+
+  const cartIdsKey = cart.map((i) => i.product.id).sort().join(',');
+  const savedIdsKey = savedForLater.map((i) => i.product.id).sort().join(',');
+  const latestIdsRef = useRef<string[]>([]);
+  latestIdsRef.current = Array.from(
+    new Set([...cart.map((i) => i.product.id), ...savedForLater.map((i) => i.product.id)])
+  );
+
+  const refreshCartProducts = useCallback(async () => {
+    const ids = latestIdsRef.current;
+    if (!isSupabaseConfigured() || ids.length === 0) return;
+
+    setIsRefreshingCartProducts(true);
+    try {
+      const { productsById, isFromSupabase } = await fetchProductsByIds(ids);
+      if (!isFromSupabase || Object.keys(productsById).length === 0) return;
+
+      const applyUpdates = (items: CartItem[]): CartItem[] => {
+        let changed = false;
+        const next = items.map((item) => {
+          const fresh = productsById[item.product.id];
+          if (!fresh) return item;
+          if (
+            item.product.gstRate !== fresh.gstRate ||
+            item.product.price !== fresh.price ||
+            item.product.originalPrice !== fresh.originalPrice ||
+            item.product.stockCount !== fresh.stockCount ||
+            item.product.inStock !== fresh.inStock ||
+            item.product.name !== fresh.name
+          ) {
+            changed = true;
+            return {
+              ...item,
+              product: {
+                ...item.product,
+                ...fresh,
+              },
+            };
+          }
+          return item;
+        });
+        return changed ? next : items;
+      };
+
+      setCart((prev) => applyUpdates(prev));
+      setSavedForLater((prev) => applyUpdates(prev));
+    } catch (err) {
+      console.warn('Cart product GST refresh warning:', err);
+    } finally {
+      setIsRefreshingCartProducts(false);
+    }
+  }, []);
+
+  // Refresh cart products from Supabase on mount, when distinct cart IDs change, and when admin updates products
+  useEffect(() => {
+    if (cartIdsKey || savedIdsKey) {
+      void refreshCartProducts();
+    }
+  }, [cartIdsKey, savedIdsKey, refreshCartProducts]);
+
+  useEffect(() => {
+    const handleProductsUpdated = () => {
+      void refreshCartProducts();
+    };
+    window.addEventListener('shopcart-products-updated', handleProductsUpdated);
+    return () => {
+      window.removeEventListener('shopcart-products-updated', handleProductsUpdated);
+    };
+  }, [refreshCartProducts]);
 
   // Sync with Supabase on user sign-in
   useEffect(() => {
@@ -106,15 +189,40 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (user && isSupabaseConfigured() && !user.id.startsWith('usr-demo')) {
         const remote = await fetchUserCartFromSupabase(user.id);
         if (!isCancelled && remote) {
-          if (remote.cart.length > 0) {
-            setCart(remote.cart);
-          } else if (cart.length > 0) {
-            // Push local cart to Supabase for the signed-in user
-            syncCartWithSupabase(user.id, cart, savedForLater);
-          }
+          const allRemoteIds = Array.from(
+            new Set([
+              ...remote.cart.map((i) => i.product.id),
+              ...remote.savedForLater.map((i) => i.product.id),
+            ])
+          );
+          const { productsById } =
+            allRemoteIds.length > 0
+              ? await fetchProductsByIds(allRemoteIds)
+              : { productsById: {} as Record<string, Product> };
 
-          if (remote.savedForLater.length > 0) {
-            setSavedForLater(remote.savedForLater);
+          if (!isCancelled) {
+            if (remote.cart.length > 0) {
+              setCart(
+                remote.cart.map((item) =>
+                  productsById[item.product.id]
+                    ? { ...item, product: { ...item.product, ...productsById[item.product.id] } }
+                    : item
+                )
+              );
+            } else if (cart.length > 0) {
+              // Push local cart to Supabase for the signed-in user
+              syncCartWithSupabase(user.id, cart, savedForLater);
+            }
+
+            if (remote.savedForLater.length > 0) {
+              setSavedForLater(
+                remote.savedForLater.map((item) =>
+                  productsById[item.product.id]
+                    ? { ...item, product: { ...item.product, ...productsById[item.product.id] } }
+                    : item
+                )
+              );
+            }
           }
         }
 
@@ -410,6 +518,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hasValidGstRate = (rate: number | null | undefined): rate is number =>
     typeof rate === 'number' && Number.isFinite(rate) && rate >= 0 && rate <= 100;
 
+  const hasConfiguredGst = cart.some((item) => hasValidGstRate(item.product.gstRate));
   const unconfiguredGstProducts = Array.from(
     new Set(
       cart
@@ -419,18 +528,44 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const hasUnconfiguredGst = unconfiguredGstProducts.length > 0;
 
-  const taxAmount =
-    subtotal > 0 && taxableSubtotal > 0 && !hasUnconfiguredGst
-      ? roundCurrency(
-          cart.reduce((acc, item) => {
-            const lineTotal = roundCurrency(item.product.price * item.quantity);
-            const taxableShare = roundCurrency((lineTotal * taxableSubtotal) / subtotal);
-            const gstRate = item.product.gstRate as number;
-            const lineTax = roundCurrency((taxableShare * gstRate) / 100);
-            return acc + lineTax;
-          }, 0)
-        )
-      : 0;
+  const gstBreakdownMap = new Map<
+    number,
+    { gstRate: number; taxableAmount: number; taxAmount: number; productNames: Set<string> }
+  >();
+
+  let taxAmount = 0;
+  if (subtotal > 0 && taxableSubtotal > 0) {
+    for (const item of cart) {
+      if (hasValidGstRate(item.product.gstRate)) {
+        const lineTotal = roundCurrency(item.product.price * item.quantity);
+        const taxableShare = roundCurrency((lineTotal * taxableSubtotal) / subtotal);
+        const gstRate = item.product.gstRate;
+        const lineTax = roundCurrency((taxableShare * gstRate) / 100);
+        taxAmount = roundCurrency(taxAmount + lineTax);
+
+        const existing = gstBreakdownMap.get(gstRate) || {
+          gstRate,
+          taxableAmount: 0,
+          taxAmount: 0,
+          productNames: new Set<string>(),
+        };
+        existing.taxableAmount = roundCurrency(existing.taxableAmount + taxableShare);
+        existing.taxAmount = roundCurrency(existing.taxAmount + lineTax);
+        existing.productNames.add(item.product.name);
+        gstBreakdownMap.set(gstRate, existing);
+      }
+    }
+  }
+
+  const gstBreakdown: GstBreakdownEntry[] = Array.from(gstBreakdownMap.values())
+    .sort((a, b) => a.gstRate - b.gstRate)
+    .map((entry) => ({
+      gstRate: entry.gstRate,
+      taxableAmount: entry.taxableAmount,
+      taxAmount: entry.taxAmount,
+      productNames: Array.from(entry.productNames),
+    }));
+
   const total = roundCurrency(taxableSubtotal + shippingFee + taxAmount);
   const cartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
 
@@ -456,8 +591,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         removeCoupon,
         subtotal,
         discountAmount,
+        taxableSubtotal,
         shippingFee,
         taxAmount,
+        gstBreakdown,
+        hasConfiguredGst,
         hasUnconfiguredGst,
         unconfiguredGstProducts,
         total,
@@ -465,6 +603,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isCartDrawerOpen,
         setIsCartDrawerOpen,
         syncWithSupabase,
+        refreshCartProducts,
+        isRefreshingCartProducts,
       }}
     >
       {children}

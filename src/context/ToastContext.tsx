@@ -18,7 +18,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' | 'warning' = 'success') => {
     const id = Date.now().toString() + Math.random().toString(36).substring(2, 5);
-    setToasts((prev) => [...prev, { id, type, message }]);
+    setToasts((prev) => {
+      if (type === 'error' && prev.some((t) => t.type === 'error' && t.message === message)) {
+        return prev;
+      }
+      return [...prev, { id, type, message }];
+    });
 
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));

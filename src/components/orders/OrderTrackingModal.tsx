@@ -18,9 +18,9 @@ import {
   Phone,
   Mail,
   ShoppingBag,
+  MessageCircle,
 } from 'lucide-react';
 import { Order, OrderItem } from '../../types';
-import { PRODUCTS } from '../../data/mockData';
 import { formatPrice } from '../../utils/format';
 import {
   getStatusMeta,
@@ -28,6 +28,7 @@ import {
   AMAZON_TRACKING_MILESTONES,
   formatEstimatedDelivery,
 } from '../../utils/orderTracking';
+import { buildWhatsAppOrderUrl } from '../../utils/whatsapp';
 import { ProductImage } from '../common/ProductImage';
 import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
@@ -89,14 +90,11 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   const handleQuickReorder = (item: OrderItem) => {
     if (onBuyAgain) {
       onBuyAgain(item);
+    } else if (item.product) {
+      addToCart(item.product, item.quantity, item.selected_color || undefined, item.selected_size || undefined);
+      showToast(`Added ${item.product_name} to cart!`, 'success');
     } else {
-      const prod = item.product || PRODUCTS.find((p) => p.id === item.product_id || p.name === item.product_name);
-      if (prod) {
-        addToCart(prod, item.quantity, item.selected_color || undefined, item.selected_size || undefined);
-        showToast(`Added ${item.product_name} to cart!`, 'success');
-      } else {
-        showToast(`Added ${item.product_name} to cart!`, 'success');
-      }
+      showToast('Open the shop catalog to reorder this item.', 'info');
     }
   };
 
@@ -346,9 +344,13 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   {order.shipping_address?.fullName || order.guest_email || 'Customer'}
                 </p>
                 <p>{order.shipping_address?.street || order.shipping_address?.apartment}</p>
+                {order.shipping_address?.landmark && (
+                  <p className="text-[11px] text-slate-500">Landmark: {order.shipping_address.landmark}</p>
+                )}
                 <p>
-                  {order.shipping_address?.city}, {order.shipping_address?.state}{' '}
-                  {order.shipping_address?.postalCode}
+                  {order.shipping_address?.city}
+                  {order.shipping_address?.district ? `, ${order.shipping_address.district}` : ''},{' '}
+                  {order.shipping_address?.state} {order.shipping_address?.postalCode}
                 </p>
                 <p>{order.shipping_address?.country}</p>
                 {order.shipping_address?.phone && (
@@ -366,40 +368,111 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 <CreditCard className="w-4 h-4 text-[#0b5c37]" />
                 <span>Payment &amp; Invoice</span>
               </div>
-              <div className="space-y-1.5 pt-1">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Method:</span>
-                  <span className="font-semibold text-slate-800 text-[11px]">
-                    {order.paymentMethod?.includes('phonepe') ? 'PhonePe (UPI)' : 'Google Pay (UPI)'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Payment Status:</span>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                      order.paymentStatus === 'verified'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {order.paymentStatus === 'verified' ? 'Paid & Verified' : 'Pending Verification'}
-                  </span>
-                </div>
-                {order.transactionReference && (
-                  <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-500">Ref / UTR:</span>
-                    <span className="font-mono text-slate-700 truncate max-w-[140px]">
-                      {order.transactionReference}
-                    </span>
+              {(() => {
+                const pm = (order.paymentMethod || '').toLowerCase();
+                const isWhatsapp = pm.includes('whatsapp') || (!pm && !order.transactionReference);
+                const methodLabel = isWhatsapp
+                  ? 'WhatsApp Checkout'
+                  : pm.includes('phonepe')
+                  ? 'PhonePe (UPI)'
+                  : pm.includes('paytm')
+                  ? 'Paytm (UPI)'
+                  : pm.includes('bhim')
+                  ? 'BHIM (UPI)'
+                  : 'Google Pay (UPI)';
+                const ship = order.shipping_address;
+                const houseBuilding =
+                  [ship?.flatHouseNumber, ship?.buildingApartment].filter(Boolean).join(', ') ||
+                  ship?.houseBuilding ||
+                  ship?.apartment ||
+                  ship?.street ||
+                  'N/A';
+                const waUrl = isWhatsapp
+                  ? buildWhatsAppOrderUrl({
+                      orderNumber: order.order_number,
+                      items: (order.order_items || []).map((it) => ({
+                        productId: it.product_id,
+                        name: it.product_name,
+                        quantity: Number(it.quantity || 1),
+                        unitPrice: Number(it.unit_price || 0),
+                        selectedColor: it.selected_color,
+                        selectedSize: it.selected_size,
+                      })),
+                      subtotal: Number(order.subtotal || order.total_amount || 0),
+                      shippingFee: Number(order.shipping_fee || 0),
+                      taxAmount: Number(order.tax_amount || 0),
+                      discountAmount: Number(order.discount_amount || 0),
+                      grandTotal: Number(order.total_amount || 0),
+                      customerName: ship?.fullName || order.customer_name || 'Customer',
+                      customerEmail: ship?.email || order.guest_email || '',
+                      customerPhone: ship?.phone || order.customer_phone || '',
+                      country: ship?.country || 'India',
+                      houseBuilding,
+                      streetRoad: ship?.streetArea || ship?.street || 'N/A',
+                      landmark: ship?.landmark || '',
+                      city: ship?.city || 'N/A',
+                      district: ship?.district || '',
+                      state: ship?.state || 'N/A',
+                      pinCode: ship?.pinCode || ship?.postalCode || 'N/A',
+                      deliveryInstructions: ship?.deliveryInstructions || '',
+                    })
+                  : null;
+
+                return (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Method:</span>
+                      <span className="font-semibold text-slate-800 text-[11px]">{methodLabel}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Payment Status:</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                          order.paymentStatus === 'verified'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : order.paymentStatus === 'rejected'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {order.paymentStatus === 'verified'
+                          ? 'Paid & Verified'
+                          : order.paymentStatus === 'rejected'
+                          ? 'Rejected'
+                          : order.paymentStatus === 'not_required_yet' || isWhatsapp
+                          ? 'Not Required Yet'
+                          : 'Pending Verification'}
+                      </span>
+                    </div>
+                    {!isWhatsapp && order.transactionReference && (
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-slate-500">Ref / UTR:</span>
+                        <span className="font-mono text-slate-700 truncate max-w-[140px]">
+                          {order.transactionReference}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between pt-1 border-t border-slate-200 font-bold">
+                      <span className="text-slate-900">Total Amount:</span>
+                      <span className="text-[#0b5c37] font-extrabold tabular-nums">
+                        {formatPrice(Number(order.total_amount))}
+                      </span>
+                    </div>
+                    {waUrl && order.paymentStatus !== 'verified' && !isCancelled && !isRefunded && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 w-full py-2 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp Order</span>
+                        <ExternalLink className="w-3 h-3 opacity-80" />
+                      </a>
+                    )}
                   </div>
-                )}
-                <div className="flex justify-between pt-1 border-t border-slate-200 font-bold">
-                  <span className="text-slate-900">Total Charged:</span>
-                  <span className="text-[#0b5c37] font-extrabold tabular-nums">
-                    {formatPrice(Number(order.total_amount))}
-                  </span>
-                </div>
-              </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -411,7 +484,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
             <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden bg-white">
               {(order.order_items || []).map((it, idx) => {
-                const prod = it.product || PRODUCTS.find((p) => p.id === it.product_id || p.name === it.product_name);
+                const prod = it.product;
 
                 return (
                   <div key={idx} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

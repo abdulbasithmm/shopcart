@@ -212,7 +212,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onNavigate }) =>
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-slate-100 selection:bg-[#0b5c37] selection:text-white relative overflow-hidden">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-slate-100 selection:bg-[#0b5c37] selection:text-white relative">
       {/* Background glow effects */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-gradient-to-tr from-[#0b5c37]/10 via-purple-600/10 to-emerald-600/10 blur-3xl pointer-events-none rounded-full" />
 

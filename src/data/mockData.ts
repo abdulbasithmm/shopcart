@@ -566,8 +566,8 @@ export const FAQ_ITEMS: FAQItem[] = [
     answer: 'Navigate to "Returns & Orders" from the top navigation or use your tracking link to follow real-time shipment updates from transit hubs to your doorstep.',
   },
   {
-    question: 'Which payment methods are accepted?',
-    answer: 'We accept ShopCart UPI payments via Google Pay, PhonePe, Paytm, BHIM, Cred, and any UPI application. Every payment is reconciled against your payment screenshot and 12-digit UTR transaction reference.',
+    question: 'How do I place an order and pay on Shopcart?',
+    answer: 'Shopcart uses direct WhatsApp Checkout (+91 8547515968). Fill in your delivery address at checkout and click Place Order — your order is saved in your account as Pending Confirmation and WhatsApp opens with your full order summary so our team can confirm and share payment instructions directly.',
   },
 ];
 

@@ -21,9 +21,9 @@ import {
   User as UserIcon,
   ShoppingCart,
   Film,
+  MessageCircle,
 } from 'lucide-react';
-import { Product, PageView, VideoItem } from '../types';
-import { PRODUCTS } from '../data/mockData';
+import { Product, PageView, VideoItem, CartItem } from '../types';
 import { fetchProducts } from '../services/productService';
 import { fetchDemoVideos, toggleVideoLike, getEmbeddableVideoInfo } from '../services/videoService';
 import { ProductImage } from '../components/common/ProductImage';
@@ -40,7 +40,10 @@ import { ShareModal } from '../components/common/ShareModal';
 import { SharePayload, buildVideoShareUrl, triggerNativeShare } from '../utils/share';
 
 interface HomePageProps {
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string }) => void;
+  onNavigate: (
+    page: PageView,
+    params?: { productId?: string; category?: string; query?: string; buyNowItem?: CartItem | null }
+  ) => void;
   onQuickView: (product: Product) => void;
 }
 
@@ -59,8 +62,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   // Today's Deals pagination state
   const [dealsPage, setDealsPage] = useState(0);
 
-  // Live Supabase products & demo videos
-  const [allProducts, setAllProducts] = useState<Product[]>(PRODUCTS);
+  // Live Supabase products & demo videos (strictly real catalog — never demo fallbacks)
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [demoVideos, setDemoVideos] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
@@ -95,13 +99,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   useEffect(() => {
     let isMounted = true;
     async function loadLiveProducts() {
+      setIsLoadingProducts(true);
       try {
         const res = await fetchProducts();
-        if (isMounted && res.products && res.products.length > 0) {
-          setAllProducts(res.products);
+        if (isMounted) {
+          setAllProducts(res.products || []);
         }
       } catch (err) {
         console.warn('Could not fetch live products for homepage:', err);
+        if (isMounted) {
+          setAllProducts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingProducts(false);
+        }
       }
     }
     loadLiveProducts();
@@ -145,6 +157,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     e.stopPropagation();
     addToCart(prod, 1);
     showToast(`Added ${prod.name} to cart`, 'success');
+  };
+
+  const handleBuyNowOnWhatsApp = (e: React.MouseEvent, prod: Product) => {
+    e.stopPropagation();
+    if (!prod.inStock) return;
+    onNavigate('checkout', {
+      buyNowItem: {
+        product: prod,
+        quantity: 1,
+        selectedColor: prod.colors?.[0]?.name,
+        selectedSize: prod.sizes?.[0],
+      },
+    });
   };
 
   const handlePrevSlide = () => {
@@ -221,11 +246,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     allProducts[0];
 
   return (
-    <div className="bg-[#f8f9fa] text-slate-900 space-y-5 sm:space-y-7 pb-2 sm:pb-6 selection:bg-[#0b5c37] selection:text-white w-full overflow-x-clip">
+    <div className="bg-[#f8f9fa] text-slate-900 space-y-5 sm:space-y-7 pb-2 sm:pb-6 selection:bg-[#0b5c37] selection:text-white w-full max-w-full overflow-x-hidden">
       {/* --------------------------------------------------------------------- */}
       {/* 1. HERO BANNER + VALUE PROPOSITION FEATURE BAR (FULL-WIDTH GROUP)     */}
       {/* --------------------------------------------------------------------- */}
-      <div className="w-full space-y-3 sm:space-y-5">
+      <div className="w-full max-w-full overflow-x-hidden space-y-3 sm:space-y-5">
         <section
           aria-roledescription="carousel"
           aria-label="Featured collections"
@@ -235,7 +260,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           onBlurCapture={() => setIsHeroPaused(false)}
           onTouchStart={() => setIsHeroPaused(true)}
           onTouchEnd={() => setIsHeroPaused(false)}
-          className="relative overflow-hidden bg-gradient-to-b from-[#f3f6f4] via-[#f7f9f8] to-[#f8f9fa] border-b border-slate-200 w-full"
+          className="relative overflow-x-hidden bg-gradient-to-b from-[#f3f6f4] via-[#f7f9f8] to-[#f8f9fa] border-b border-slate-200 w-full max-w-full"
         >
           {/* Decorative background accents distributed across the full-width hero canvas */}
           <div className="absolute -left-24 top-1/2 -translate-y-1/2 w-72 sm:w-96 h-72 sm:h-96 bg-emerald-200/20 rounded-full blur-3xl pointer-events-none" />
@@ -484,45 +509,55 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   </div>
 
                   <div className="lg:col-span-6 xl:col-span-7 relative flex items-center justify-center lg:justify-end min-w-0">
-                    <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6 w-full max-w-2xl xl:max-w-[680px]">
-                      {slide1Left && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: slide1Left.id })}
-                          className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                        >
-                          <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                            <ProductImage product={slide1Left} size="sm" showBadge={false} className="!h-full" />
+                    {slide1Left || slide1Right ? (
+                      <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6 w-full max-w-2xl xl:max-w-[680px]">
+                        {slide1Left && (
+                          <div
+                            onClick={() => onNavigate('product', { productId: slide1Left.id })}
+                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
+                          >
+                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
+                              <ProductImage product={slide1Left} size="sm" showBadge={false} className="!h-full" />
+                            </div>
+                            <div className="space-y-1 w-full">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                                {slide1Left.name}
+                              </span>
+                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                                {formatPrice(slide1Left.price)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="space-y-1 w-full">
-                            <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
-                              {slide1Left.name}
-                            </span>
-                            <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
-                              {formatPrice(slide1Left.price)}
-                            </span>
-                          </div>
-                        </div>
-                      )}
+                        )}
 
-                      {slide1Right && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: slide1Right.id })}
-                          className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                        >
-                          <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                            <ProductImage product={slide1Right} size="sm" showBadge={false} className="!h-full" />
+                        {slide1Right && (
+                          <div
+                            onClick={() => onNavigate('product', { productId: slide1Right.id })}
+                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
+                          >
+                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
+                              <ProductImage product={slide1Right} size="sm" showBadge={false} className="!h-full" />
+                            </div>
+                            <div className="space-y-1 w-full">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                                {slide1Right.name}
+                              </span>
+                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                                {formatPrice(slide1Right.price)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="space-y-1 w-full">
-                            <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
-                              {slide1Right.name}
-                            </span>
-                            <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
-                              {formatPrice(slide1Right.price)}
-                            </span>
-                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="w-full max-w-xl bg-white/95 rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm text-center space-y-2">
+                        <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#0b5c37] flex items-center justify-center mx-auto">
+                          <MessageCircle className="w-6 h-6" />
                         </div>
-                      )}
-                    </div>
+                        <p className="text-sm font-extrabold text-slate-900">{t.shop.emptyCatalogTitle}</p>
+                        <p className="text-xs text-slate-500">{t.shop.emptyCatalogSubtitle}</p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -580,45 +615,55 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   </div>
 
                   <div className="lg:col-span-6 xl:col-span-7 relative flex items-center justify-center lg:justify-end min-w-0">
-                    <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6 w-full max-w-2xl xl:max-w-[680px]">
-                      {slide2Left && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: slide2Left.id })}
-                          className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                        >
-                          <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                            <ProductImage product={slide2Left} size="sm" showBadge={false} className="!h-full" />
+                    {slide2Left || slide2Right ? (
+                      <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6 w-full max-w-2xl xl:max-w-[680px]">
+                        {slide2Left && (
+                          <div
+                            onClick={() => onNavigate('product', { productId: slide2Left.id })}
+                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
+                          >
+                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
+                              <ProductImage product={slide2Left} size="sm" showBadge={false} className="!h-full" />
+                            </div>
+                            <div className="space-y-1 w-full">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                                {slide2Left.name}
+                              </span>
+                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                                {formatPrice(slide2Left.price)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="space-y-1 w-full">
-                            <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
-                              {slide2Left.name}
-                            </span>
-                            <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
-                              {formatPrice(slide2Left.price)}
-                            </span>
-                          </div>
-                        </div>
-                      )}
+                        )}
 
-                      {slide2Right && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: slide2Right.id })}
-                          className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                        >
-                          <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                            <ProductImage product={slide2Right} size="sm" showBadge={false} className="!h-full" />
+                        {slide2Right && (
+                          <div
+                            onClick={() => onNavigate('product', { productId: slide2Right.id })}
+                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-2xl border border-slate-200 shadow-md hover:shadow-lg transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
+                          >
+                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
+                              <ProductImage product={slide2Right} size="sm" showBadge={false} className="!h-full" />
+                            </div>
+                            <div className="space-y-1 w-full">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                                {slide2Right.name}
+                              </span>
+                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                                {formatPrice(slide2Right.price)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="space-y-1 w-full">
-                            <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
-                              {slide2Right.name}
-                            </span>
-                            <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
-                              {formatPrice(slide2Right.price)}
-                            </span>
-                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="w-full max-w-xl bg-white/95 rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm text-center space-y-2">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+                          <Sparkles className="w-6 h-6" />
                         </div>
-                      )}
-                    </div>
+                        <p className="text-sm font-extrabold text-slate-900">{t.shop.emptyCatalogTitle}</p>
+                        <p className="text-xs text-slate-500">{t.shop.emptyCatalogSubtitle}</p>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -712,7 +757,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       {/* --------------------------------------------------------------------- */}
       {/* 3. SHOP BY CATEGORY */}
       {/* --------------------------------------------------------------------- */}
-      <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
+      <section className="w-full max-w-full overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
         <ScrollReveal animation="fade-in" className="flex items-center justify-between">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.shopByCategory}</h2>
           <button
@@ -771,12 +817,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </ScrollReveal>
           ))}
         </div>
+        </div>
       </section>
 
       {/* --------------------------------------------------------------------- */}
       {/* 4. TODAY'S DEALS CAROUSEL */}
       {/* --------------------------------------------------------------------- */}
-      <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
+      <section className="w-full max-w-full overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
         <ScrollReveal animation="fade-in" className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.todaysDeals}</h2>
@@ -813,6 +861,28 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </div>
         </ScrollReveal>
 
+        {isLoadingProducts ? (
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-4">
+            {[0, 1, 2, 3, 4].map((skeleton) => (
+              <div
+                key={skeleton}
+                className="bg-white rounded-lg border border-slate-200 p-3 h-64 animate-pulse flex flex-col justify-between"
+              >
+                <div className="aspect-square bg-slate-100 rounded-md" />
+                <div className="space-y-2 pt-2">
+                  <div className="h-3 bg-slate-100 rounded w-1/2" />
+                  <div className="h-3 bg-slate-100 rounded w-3/4" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : currentDeals.length === 0 ? (
+          <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center space-y-2">
+            <ShoppingBag className="w-8 h-8 text-slate-400 mx-auto" />
+            <p className="text-sm font-bold text-slate-800">{t.shop.emptyCatalogTitle}</p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">{t.shop.emptyCatalogSubtitle}</p>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-4">
           {currentDeals.map((deal, idx) => (
             <ScrollReveal
@@ -827,17 +897,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </div>
 
                 <div className="pt-3 space-y-1.5">
-                  <div>
-                    <span className="inline-block bg-[#cc0c39] text-white text-[11px] font-black px-2 py-0.5 rounded-sm">
-                      {deal.discountPercentage}% {t.home.dealBadgeOff}
-                    </span>
-                  </div>
+                  {deal.discountPercentage && deal.discountPercentage > 0 ? (
+                    <div>
+                      <span className="inline-block bg-[#cc0c39] text-white text-[11px] font-black px-2 py-0.5 rounded-sm">
+                        {deal.discountPercentage}% {t.home.dealBadgeOff}
+                      </span>
+                    </div>
+                  ) : null}
 
                   <div className="flex items-baseline gap-2">
                     <span className="text-base sm:text-lg font-extrabold text-slate-900 tabular-nums">
                       {formatPrice(deal.price)}
                     </span>
-                    {deal.originalPrice && (
+                    {deal.originalPrice > deal.price && (
                       <span className="text-xs text-slate-400 line-through tabular-nums">
                         {formatPrice(deal.originalPrice)}
                       </span>
@@ -868,24 +940,37 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="pt-2.5">
+              <div className="pt-2.5 grid grid-cols-2 gap-1.5">
                 <button
                   onClick={(e) => handleAddToCart(e, deal)}
-                  className="w-full py-2 bg-slate-50 hover:bg-[#0b5c37] text-slate-700 hover:text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                  disabled={!deal.inStock}
+                  className="py-2 bg-slate-100 hover:bg-slate-900 text-slate-800 hover:text-white disabled:opacity-50 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  <ShoppingBag className="w-3 h-3" />
-                  <span>{t.common.addToCart}</span>
+                  <ShoppingBag className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{t.common.addToCart}</span>
+                </button>
+                <button
+                  onClick={(e) => handleBuyNowOnWhatsApp(e, deal)}
+                  disabled={!deal.inStock}
+                  title={t.common.buyNowOnWhatsApp}
+                  className="py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white disabled:opacity-50 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <MessageCircle className="w-3 h-3 shrink-0" />
+                  <span className="truncate">WhatsApp</span>
                 </button>
               </div>
             </ScrollReveal>
           ))}
+        </div>
+        )}
         </div>
       </section>
 
       {/* --------------------------------------------------------------------- */}
       {/* 5. REAL SUPABASE DEMO VIDEOS & LIKES SECTION */}
       {/* --------------------------------------------------------------------- */}
-      <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
+      <section className="w-full max-w-full overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
         <ScrollReveal animation="fade-in" className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -1018,12 +1103,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             })}
           </div>
         )}
+        </div>
       </section>
 
       {/* --------------------------------------------------------------------- */}
       {/* 6. SHOP CART MEMBERSHIP BANNER */}
       {/* --------------------------------------------------------------------- */}
-      <ScrollReveal animation="fade-up" className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+      <section className="w-full max-w-full overflow-x-hidden">
+        <ScrollReveal animation="fade-up" className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
         <div className="rounded-2xl overflow-hidden bg-[#a3c3a4] border border-slate-200/80 shadow-sm relative">
           <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
             <div className="lg:col-span-6 bg-white p-4 sm:p-10 lg:rounded-r-[100px] space-y-3 sm:space-y-4 z-10">
@@ -1118,12 +1205,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </div>
           </div>
         </div>
-      </ScrollReveal>
+        </ScrollReveal>
+      </section>
 
       {/* --------------------------------------------------------------------- */}
       {/* 7. BEST SELLERS / POPULAR PRODUCTS GRID */}
       {/* --------------------------------------------------------------------- */}
-      <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
+      <section className="w-full max-w-full overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
         <ScrollReveal animation="fade-in" className="flex items-center justify-between">
           <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.featuredBestSellers}</h2>
           <button
@@ -1135,6 +1224,28 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </button>
         </ScrollReveal>
 
+        {isLoadingProducts ? (
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-5">
+            {[0, 1, 2, 3].map((skeleton) => (
+              <div
+                key={skeleton}
+                className="bg-white rounded-lg border border-slate-200 p-4 h-72 animate-pulse flex flex-col justify-between"
+              >
+                <div className="aspect-square bg-slate-100 rounded-md" />
+                <div className="space-y-2 pt-2">
+                  <div className="h-3 bg-slate-100 rounded w-1/3" />
+                  <div className="h-3 bg-slate-100 rounded w-2/3" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : allProducts.length === 0 ? (
+          <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+            <ShoppingBag className="w-9 h-9 text-slate-400 mx-auto" />
+            <p className="text-sm font-bold text-slate-800">{t.shop.emptyCatalogTitle}</p>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">{t.shop.emptyCatalogSubtitle}</p>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-5">
           {allProducts.slice(0, 12).map((prod, idx) => (
             <ScrollReveal
@@ -1192,23 +1303,37 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="pt-2.5 sm:pt-3">
+              <div className="pt-2.5 sm:pt-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <button
                   onClick={(e) => handleAddToCart(e, prod)}
-                  className="w-full py-2 bg-[#f3f4f6] hover:bg-[#0b5c37] text-slate-800 hover:text-white text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  disabled={!prod.inStock}
+                  className="w-full py-2 bg-[#f3f4f6] hover:bg-slate-900 text-slate-800 hover:text-white disabled:opacity-50 text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>{t.common.addToCart}</span>
+                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t.common.addToCart}</span>
+                </button>
+                <button
+                  onClick={(e) => handleBuyNowOnWhatsApp(e, prod)}
+                  disabled={!prod.inStock}
+                  title={t.common.buyNowOnWhatsApp}
+                  className="w-full py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white disabled:opacity-50 text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">WhatsApp</span>
                 </button>
               </div>
             </ScrollReveal>
           ))}
         </div>
+        )}
+        </div>
       </section>
 
       {/* PWA Mobile App Download / Install Banner */}
-      <section className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 pb-2">
-        <PWAInstallButton variant="banner" />
+      <section className="w-full max-w-full overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 pb-2">
+          <PWAInstallButton variant="banner" />
+        </div>
       </section>
 
       {/* Social Share Fallback Modal */}

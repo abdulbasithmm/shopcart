@@ -206,7 +206,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="bg-slate-950 text-white pb-6 sm:pb-10 w-full">
+    <div className="bg-slate-950 text-white pb-6 sm:pb-10 w-full max-w-full overflow-x-hidden">
       <div className="max-w-6xl mx-auto px-2.5 sm:px-6 pt-3 sm:pt-6 space-y-4 sm:space-y-6">
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">

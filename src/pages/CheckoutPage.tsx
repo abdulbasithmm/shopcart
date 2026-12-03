@@ -1,7 +1,7 @@
-import React, { useState, useId } from 'react';
+import React, { useState, useId, useRef, useMemo, useEffect, useCallback } from 'react';
+import { useForm, SubmitHandler, SubmitErrorHandler } from 'react-hook-form';
 import {
   ShieldCheck,
-  CreditCard,
   Truck,
   Lock,
   ChevronRight,
@@ -12,105 +12,98 @@ import {
   Check,
   Tag,
   ArrowLeft,
-  QrCode,
-  Info,
   Clock,
   ExternalLink,
   RefreshCw,
-  Upload,
-  FileImage,
-  Download,
-  Smartphone,
-  Sparkles,
-  ShieldAlert,
-  Eye,
-  Trash2,
-  CheckCircle,
   MapPin,
   Plus,
   Bookmark,
+  MessageCircle,
+  Phone,
+  Mail,
+  Package,
 } from 'lucide-react';
-import { PageView, CartItem, AIScreenshotAnalysis, MerchantPaymentSettings, SavedAddress } from '../types';
+import { PageView, CartItem, SavedAddress, Order } from '../types';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
-import { createOrder } from '../services/orderService';
+import {
+  ORDERS_STORAGE_KEY,
+  createOrder,
+  readLocalOrdersCache,
+  syncUserOrderHistory,
+  subscribeToUserOrderUpdates,
+} from '../services/orderService';
 import { addCustomerSavedAddress } from '../services/profileService';
+import { getStatusMeta } from '../utils/orderTracking';
+import {
+  WHATSAPP_BUSINESS_DISPLAY,
+  buildWhatsAppOrderUrl,
+  formatWhatsAppOrderMessage,
+  openWhatsAppUrl,
+} from '../utils/whatsapp';
 
 interface CheckoutPageProps {
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string }) => void;
+  onNavigate: (
+    page: PageView,
+    params?: { productId?: string; category?: string; query?: string; tab?: string }
+  ) => void;
+  buyNowItem?: CartItem | null;
+  onClearBuyNow?: () => void;
 }
 
-export type PaymentMethodType =
-  | 'upi'
-  | 'all_upi'
-  | 'gpay_upi'
-  | 'phonepe_upi'
-  | 'paytm_upi'
-  | 'bhim_upi'
-  | 'other_upi';
+export type PaymentMethodType = 'whatsapp' | 'whatsapp_order';
 
 export interface CheckoutFormState {
   fullName: string;
-  phone: string; // 10-digit Indian Mobile Number
+  phone: string;
   email: string;
-  flatHouseNumber: string; // Flat / House Number
-  buildingApartment: string; // Building / Apartment Name
-  houseBuilding: string; // Composed House / Flat / Building Name for backward compatibility
-  streetArea: string; // Street / Road / Area / Locality
+  flatHouseNumber: string;
+  buildingApartment: string;
+  streetArea: string;
+  landmark: string;
   city: string;
+  district: string;
   state: string;
-  pinCode: string; // 6-digit Indian PIN Code
-  landmark: string; // Optional
-  deliveryInstructions: string; // Optional
+  pinCode: string;
   country: string;
+  deliveryInstructions: string;
   paymentMethod: PaymentMethodType;
-  upiTransactionRef: string;
-  // Backward compatibility fields
-  address?: string;
-  apartment?: string;
-  postalCode?: string;
-  deliveryNotes?: string;
-  billingSameAsDelivery?: boolean;
-}
-
-export interface CheckoutFormErrors {
-  fullName?: string;
-  phone?: string;
-  email?: string;
-  flatHouseNumber?: string;
-  buildingApartment?: string;
-  houseBuilding?: string;
-  streetArea?: string;
-  city?: string;
-  state?: string;
-  pinCode?: string;
-  landmark?: string;
-  deliveryInstructions?: string;
-  country?: string;
-  paymentMethod?: string;
-  upiTransactionRef?: string;
-  address?: string;
-  postalCode?: string;
 }
 
 export interface CompletedOrderState {
   orderNumber: string;
   orderId?: string;
+  trackingNumber?: string;
+  estimatedDeliveryDate?: string;
   customerName: string;
   customerEmail: string;
+  customerPhone: string;
+  country: string;
+  houseBuilding: string;
+  street: string;
+  landmark?: string;
+  city: string;
+  district?: string;
+  state: string;
+  pinCode: string;
+  deliveryInstructions?: string;
   paymentMethod: PaymentMethodType;
-  paymentStatus: 'pending_verification' | 'pending_admin_verification' | 'pending' | 'verified';
-  transactionReference: string;
+  paymentStatus: 'not_required_yet' | 'pending_admin_verification' | 'verified';
+  subtotal: number;
+  shippingFee: number;
+  taxAmount: number;
+  hasConfiguredGst: boolean;
+  discountAmount: number;
   totalAmount: number;
   items: CartItem[];
   isStoredInSupabase: boolean;
-  verifiedAt: string;
-  screenshotUrl?: string | null;
-  aiAnalysis?: AIScreenshotAnalysis | null;
+  placedAt: string;
+  whatsappUrl: string;
+  whatsappMessage: string;
 }
 
 const COUNTRIES = [
@@ -127,222 +120,256 @@ const COUNTRIES = [
   'Other International',
 ];
 
-export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
+export const CheckoutPage: React.FC<CheckoutPageProps> = ({
+  onNavigate,
+  buyNowItem = null,
+  onClearBuyNow,
+}) => {
   const {
     cart,
-    subtotal,
-    discountAmount,
-    shippingFee,
-    taxAmount,
-    hasUnconfiguredGst,
-    unconfiguredGstProducts,
-    total,
+    subtotal: cartSubtotal,
+    discountAmount: cartDiscountAmount,
+    taxableSubtotal: cartTaxableSubtotal,
+    shippingFee: cartShippingFee,
+    taxAmount: cartTaxAmount,
+    gstBreakdown: cartGstBreakdown,
+    hasConfiguredGst: cartHasConfiguredGst,
+    hasUnconfiguredGst: cartHasUnconfiguredGst,
+    unconfiguredGstProducts: cartUnconfiguredGstProducts,
     coupon,
     applyCoupon,
     removeCoupon,
     clearCart,
+    refreshCartProducts,
   } = useCart();
+
+  React.useEffect(() => {
+    void refreshCartProducts();
+  }, [refreshCartProducts]);
   const { user } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
-  // Generate unique order reference upfront
-  const [currentOrderNumber] = useState(
+  const isSingleBuyNow = Boolean(buyNowItem);
+  const activeItems = useMemo<CartItem[]>(
+    () => (buyNowItem ? [buyNowItem] : cart),
+    [buyNowItem, cart]
+  );
+
+  const [currentOrderNumber, setCurrentOrderNumber] = useState(
     () => `SC-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
   );
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [completedOrder, setCompletedOrder] = useState<CompletedOrderState | null>(null);
+  // Local orders state synchronized with Supabase for persistence across Checkout and Account views
+  const [orders, setOrders] = useState<Order[]>(() => readLocalOrdersCache(user?.id));
+  const syncRequestIdRef = useRef(0);
 
-  const couponInputId = useId();
-  const [copiedUpi, setCopiedUpi] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
-  const [showScreenshotModal, setShowScreenshotModal] = useState(false);
-
-  // Dynamic Merchant Payment Settings from Server / Database
-  const [merchantSettings, setMerchantSettings] = useState<MerchantPaymentSettings>({
-    merchant_upi_id: 'shopcart.merchant@okaxis',
-    merchant_name: 'Shop Cart Online Store',
-    merchant_upi_number: '+91 98765 43210',
-    qr_image_url: '/assets/aistudio/qr_eeef5752.jpeg',
-    enable_dynamic_qr: true,
-    instructions: 'Scan QR with any UPI app, complete payment, and upload screenshot with 12-digit UTR.',
-  });
-
-  // Fetch real merchant settings on component mount
-  React.useEffect(() => {
-    fetch('/api/payments/merchant-settings')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && data.merchant_upi_id) {
-          setMerchantSettings((prev) => ({ ...prev, ...data }));
-        }
-      })
-      .catch((err) => console.warn('Could not load merchant settings:', err));
-  }, []);
-
-  // Screenshot Upload & AI Fraud Screening States
-  const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
-  const [isAnalyzingScreenshot, setIsAnalyzingScreenshot] = useState<boolean>(false);
-  const [aiAnalysis, setAiAnalysis] = useState<AIScreenshotAnalysis | null>(null);
-  const [aiAnalysisError, setAiAnalysisError] = useState<string | null>(null);
-
-  // Guard so auth refreshes never overwrite actively edited address inputs
-  const hydratedUserIdRef = React.useRef<string | null>(null);
-
-  // Form Fields State
-  const [selectedAddressId, setSelectedAddressId] = useState<string>('default');
-  const [saveAddressToProfile, setSaveAddressToProfile] = useState<boolean>(true);
-  const [formData, setFormData] = useState<CheckoutFormState>(() => {
-    const initialFlat =
-      user?.shippingAddress?.flatHouseNumber ||
-      user?.shippingAddress?.houseBuilding ||
-      '';
-    const initialBuilding =
-      user?.shippingAddress?.buildingApartment ||
-      user?.shippingAddress?.apartment ||
-      '';
-    const initialComposed = [initialFlat, initialBuilding].filter(Boolean).join(', ');
-    return {
-      fullName: user?.name || '',
-      phone: user?.phone || '',
-      email: user?.email || '',
-      flatHouseNumber: initialFlat,
-      buildingApartment: initialBuilding,
-      houseBuilding: initialComposed,
-      streetArea: user?.shippingAddress?.streetArea || '',
-      city: user?.shippingAddress?.city || user?.address?.city || '',
-      state: user?.shippingAddress?.state || user?.address?.state || '',
-      pinCode: user?.shippingAddress?.pinCode || user?.address?.zipCode || '',
-      landmark: user?.shippingAddress?.landmark || '',
-      deliveryInstructions: user?.shippingAddress?.deliveryInstructions || '',
-      country: user?.shippingAddress?.country || 'India',
-      address: user?.address?.street || '',
-      apartment: initialBuilding,
-      postalCode: user?.shippingAddress?.pinCode || user?.address?.zipCode || '',
-      deliveryNotes: '',
-      billingSameAsDelivery: true,
-      paymentMethod: 'upi',
-      upiTransactionRef: '',
-    };
-  });
-
-  const handleCopyUpiId = () => {
-    const upiId = merchantSettings.merchant_upi_id || 'shopcart.merchant@okaxis';
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(upiId);
-      setCopiedUpi(true);
-      showToast(`Merchant UPI ID copied: ${upiId}`, 'success');
-      setTimeout(() => setCopiedUpi(false), 2500);
-    }
-  };
-
-  const handleCopyPhone = () => {
-    const phone = merchantSettings.merchant_upi_number || '+91 98765 43210';
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(phone);
-      setCopiedPhone(true);
-      showToast(`Merchant Phone Number copied: ${phone}`, 'success');
-      setTimeout(() => setCopiedPhone(false), 2500);
-    }
-  };
-
-  const [errors, setErrors] = useState<CheckoutFormErrors>({});
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [couponInput, setCouponInput] = useState('');
-  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
-  const [shippingSpeed, setShippingSpeed] = useState<'standard' | 'express'>('standard');
-
-  const computedShippingFee = shippingSpeed === 'express' ? shippingFee + 99 : shippingFee;
-  const finalPayableTotal = Math.max(0, subtotal - discountAmount + computedShippingFee + taxAmount);
-
-  // Dynamic Order UPI URI and Dynamic QR URL
-  const dynamicUpiUri = `upi://pay?pa=${encodeURIComponent(merchantSettings.merchant_upi_id || 'shopcart.merchant@okaxis')}&pn=${encodeURIComponent(merchantSettings.merchant_name || 'Shop Cart Online Store')}&am=${finalPayableTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Shopcart Order ' + (formData.fullName ? formData.fullName.split(' ')[0] : 'Customer'))}`;
-  const dynamicQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(dynamicUpiUri)}`;
-  const displayQrCodeUrl = merchantSettings.enable_dynamic_qr
-    ? dynamicQrUrl
-    : (merchantSettings.qr_image_url || '/assets/aistudio/qr_eeef5752.jpeg');
-
-  const handleDownloadQr = () => {
-    const link = document.createElement('a');
-    link.href = displayQrCodeUrl;
-    link.download = `Shopcart_Payment_QR.png`;
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast('Payment QR code download initiated', 'info');
-  };
-
-  // Screenshot Upload and Automated Gemini AI Fraud Screening
-  const handleScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.match(/^image\/(jpeg|png|webp)$/)) {
-      showToast('Please upload a valid receipt screenshot (JPG, PNG, or WEBP).', 'error');
-      return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-      showToast('Receipt file size exceeds 10MB limit. Please upload a smaller image.', 'error');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64Str = reader.result as string;
-      setScreenshotPreview(base64Str);
-
-      // Trigger server-side Gemini 3.8 Flash analysis
-      setIsAnalyzingScreenshot(true);
-      setAiAnalysisError(null);
-      try {
-        const res = await fetch('/api/payments/analyze-screenshot', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            screenshotBase64: base64Str,
-            mimeType: file.type,
-            expectedAmount: finalPayableTotal,
-            expectedOrderNumber: currentOrderNumber,
-            expectedMerchantUpi: merchantSettings.merchant_upi_id,
-          }),
-        });
-
-        const data = await res.json();
-        if (data.analysis) {
-          setAiAnalysis(data.analysis);
-          // If UTR extracted, auto-fill it
-          if (data.analysis.extracted_utr && data.analysis.extracted_utr.length === 12) {
-            setFormData((prev) => ({
-              ...prev,
-              upiTransactionRef: data.analysis.extracted_utr,
-            }));
-            showToast(`Auto-recognized 12-character UTR: ${data.analysis.extracted_utr}`, 'success');
-          } else {
-            showToast('Receipt uploaded. Please verify or enter your 12-character alphanumeric UTR.', 'info');
+  const synchronizeCheckoutOrders = useCallback(async () => {
+    const requestId = ++syncRequestIdRef.current;
+    try {
+      await syncUserOrderHistory(user?.id, {
+        setOrders: (nextOrders) => {
+          if (syncRequestIdRef.current === requestId) {
+            setOrders(nextOrders);
           }
-        } else if (data.error) {
-          setAiAnalysisError(data.error);
-        }
-      } catch (err: any) {
-        console.warn('AI analysis error:', err);
-        setAiAnalysisError('Preliminary AI screening was bypassed or timed out. Your receipt will be verified manually by an admin.');
-      } finally {
-        setIsAnalyzingScreenshot(false);
+        },
+      });
+    } catch (err) {
+      console.warn('Error synchronizing checkout order history:', err);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    setOrders(readLocalOrdersCache(user?.id));
+    void synchronizeCheckoutOrders();
+
+    const handleOrdersUpdated = () => {
+      void synchronizeCheckoutOrders();
+    };
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === ORDERS_STORAGE_KEY) {
+        void synchronizeCheckoutOrders();
       }
     };
-    reader.readAsDataURL(file);
-  };
 
-  const handleRemoveScreenshot = () => {
-    setScreenshotPreview(null);
-    setAiAnalysis(null);
-    setAiAnalysisError(null);
-  };
+    window.addEventListener('shopcart-orders-updated', handleOrdersUpdated);
+    window.addEventListener('storage', handleStorageChange);
+    const unsubscribeRealtime = subscribeToUserOrderUpdates(user?.id, () => {
+      void synchronizeCheckoutOrders();
+    });
 
-  // Synchronize user profile & saved addresses once per signed-in user session
+    return () => {
+      window.removeEventListener('shopcart-orders-updated', handleOrdersUpdated);
+      window.removeEventListener('storage', handleStorageChange);
+      unsubscribeRealtime();
+    };
+  }, [user?.id, synchronizeCheckoutOrders]);
+
+  const submittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<CompletedOrderState | null>(null);
+  const [copiedMessage, setCopiedMessage] = useState(false);
+  const [copiedOrderNum, setCopiedOrderNum] = useState(false);
+
+  const couponInputId = useId();
+  const hydratedUserIdRef = useRef<string | null>(null);
+
+  const [selectedAddressId, setSelectedAddressId] = useState<string>('default');
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState<boolean>(true);
+  const [couponInput, setCouponInput] = useState('');
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+  const [shippingSpeed] = useState<'standard' | 'express'>('standard');
+
+  // Compute authoritative checkout totals for either single-product Buy Now or full Cart
+  const pricingSummary = useMemo(() => {
+    if (!isSingleBuyNow || !buyNowItem) {
+      const resolvedShip = shippingSpeed === 'express' ? cartShippingFee + 99 : cartShippingFee;
+      const resolvedTotal = Number(
+        Math.max(0, cartSubtotal - cartDiscountAmount + resolvedShip + cartTaxAmount).toFixed(2)
+      );
+      return {
+        subtotal: cartSubtotal,
+        discountAmount: cartDiscountAmount,
+        taxableSubtotal: cartTaxableSubtotal,
+        shippingFee: resolvedShip,
+        taxAmount: cartTaxAmount,
+        gstBreakdown: cartGstBreakdown,
+        hasConfiguredGst: cartHasConfiguredGst,
+        hasUnconfiguredGst: cartHasUnconfiguredGst,
+        unconfiguredGstProducts: cartUnconfiguredGstProducts,
+        finalPayableTotal: resolvedTotal,
+      };
+    }
+
+    const round2 = (n: number) => Number(n.toFixed(2));
+    const singleSubtotal = round2(buyNowItem.product.price * buyNowItem.quantity);
+    let singleDiscount = 0;
+    if (coupon) {
+      if (coupon.percentOff) {
+        singleDiscount = round2((singleSubtotal * coupon.percentOff) / 100);
+      } else if (coupon.fixedOff) {
+        singleDiscount = round2(Math.min(coupon.fixedOff, singleSubtotal));
+      }
+    }
+    const singleTaxable = Math.max(0, round2(singleSubtotal - singleDiscount));
+    const baseShip = singleSubtotal === 0 ? 0 : singleSubtotal >= 499 ? 0 : 49;
+    const singleShip = round2(shippingSpeed === 'express' ? baseShip + 99 : baseShip);
+    const hasGst =
+      typeof buyNowItem.product.gstRate === 'number' &&
+      Number.isFinite(buyNowItem.product.gstRate) &&
+      buyNowItem.product.gstRate >= 0 &&
+      buyNowItem.product.gstRate <= 100;
+    const singleTax = hasGst ? round2((singleTaxable * Number(buyNowItem.product.gstRate)) / 100) : 0;
+    const singleBreakdown = hasGst
+      ? [
+          {
+            gstRate: Number(buyNowItem.product.gstRate),
+            taxableAmount: singleTaxable,
+            taxAmount: singleTax,
+            productNames: [buyNowItem.product.name],
+          },
+        ]
+      : [];
+    const singleTotal = round2(singleTaxable + singleShip + singleTax);
+
+    return {
+      subtotal: singleSubtotal,
+      discountAmount: singleDiscount,
+      taxableSubtotal: singleTaxable,
+      shippingFee: singleShip,
+      taxAmount: singleTax,
+      gstBreakdown: singleBreakdown,
+      hasConfiguredGst: hasGst,
+      hasUnconfiguredGst: !hasGst,
+      unconfiguredGstProducts: hasGst ? [] : [buyNowItem.product.name],
+      finalPayableTotal: singleTotal,
+    };
+  }, [
+    isSingleBuyNow,
+    buyNowItem,
+    shippingSpeed,
+    coupon,
+    cartSubtotal,
+    cartDiscountAmount,
+    cartTaxableSubtotal,
+    cartShippingFee,
+    cartTaxAmount,
+    cartGstBreakdown,
+    cartHasConfiguredGst,
+    cartHasUnconfiguredGst,
+    cartUnconfiguredGstProducts,
+  ]);
+
+  const {
+    subtotal,
+    discountAmount,
+    taxableSubtotal,
+    shippingFee: computedShippingFee,
+    taxAmount,
+    gstBreakdown,
+    hasConfiguredGst,
+    hasUnconfiguredGst,
+    unconfiguredGstProducts,
+    finalPayableTotal,
+  } = pricingSummary;
+
+  const initialDefaultValues = useMemo<CheckoutFormState>(() => {
+    const defaultSaved =
+      user?.savedAddresses?.find((a) => a.isDefault) ||
+      user?.savedAddresses?.[0] ||
+      user?.shippingAddress;
+    return {
+      fullName: defaultSaved?.fullName || user?.name || '',
+      phone: defaultSaved?.phone || user?.phone || '',
+      email: defaultSaved?.email || user?.email || '',
+      flatHouseNumber: defaultSaved?.flatHouseNumber || defaultSaved?.houseBuilding || '',
+      buildingApartment: defaultSaved?.buildingApartment || defaultSaved?.apartment || '',
+      streetArea: defaultSaved?.streetArea || defaultSaved?.street || user?.address?.street || '',
+      landmark: defaultSaved?.landmark || '',
+      city: defaultSaved?.city || user?.address?.city || '',
+      district: defaultSaved?.district || '',
+      state: defaultSaved?.state || user?.address?.state || '',
+      pinCode: defaultSaved?.pinCode || defaultSaved?.postalCode || user?.address?.zipCode || '',
+      country: defaultSaved?.country || 'India',
+      deliveryInstructions: defaultSaved?.deliveryInstructions || '',
+      paymentMethod: 'whatsapp',
+    };
+  }, [user]);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    trigger,
+    getValues,
+    formState: { errors, isValid, touchedFields, dirtyFields, isSubmitted },
+  } = useForm<CheckoutFormState>({
+    mode: 'onChange',
+    reValidateMode: 'onChange',
+    shouldFocusError: true,
+    defaultValues: initialDefaultValues,
+  });
+
+  const watchedCountry = watch('country') || 'India';
+  const isIndiaSelected = watchedCountry.trim().toLowerCase() === 'india';
+  const watchedPinCode = watch('pinCode') || '';
+  const isPostalCodeValid = isIndiaSelected
+    ? /^\d{6}$/.test(watchedPinCode.trim())
+    : /^[a-zA-Z0-9\-\s]{3,12}$/.test(watchedPinCode.trim());
+  const canPlaceOrder = isValid && isPostalCodeValid && !isSubmitting;
+
+  // Re-validate phone & postal code cleanly when switching countries
+  useEffect(() => {
+    if (touchedFields.pinCode || dirtyFields.pinCode || touchedFields.phone || dirtyFields.phone) {
+      void trigger(['pinCode', 'phone']);
+    }
+  }, [watchedCountry, trigger, touchedFields.pinCode, dirtyFields.pinCode, touchedFields.phone, dirtyFields.phone]);
+
+  const [savedAddressValidationVisible, setSavedAddressValidationVisible] = useState(false);
+
+  // Sync user profile & saved addresses once per signed-in user session
   React.useEffect(() => {
     if (!user) {
       hydratedUserIdRef.current = null;
@@ -358,180 +385,105 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
       user.savedAddresses?.[0] ||
       user.shippingAddress;
 
+    const current = getValues();
     if (defaultSaved) {
       setSelectedAddressId(defaultSaved.id || 'default');
       const savedFlat = defaultSaved.flatHouseNumber || defaultSaved.houseBuilding || '';
       const savedBuilding = defaultSaved.buildingApartment || defaultSaved.apartment || '';
-      const composedHouse = [savedFlat, savedBuilding].filter(Boolean).join(', ');
-      setFormData((prev) => ({
-        ...prev,
-        fullName: prev.fullName || defaultSaved.fullName || user.name || '',
-        email: prev.email || user.email || '',
-        phone: prev.phone || defaultSaved.phone || user.phone || '',
-        flatHouseNumber: prev.flatHouseNumber || savedFlat,
-        buildingApartment: prev.buildingApartment || savedBuilding,
-        houseBuilding: prev.houseBuilding || composedHouse,
-        streetArea: prev.streetArea || defaultSaved.streetArea || defaultSaved.street || '',
-        landmark: prev.landmark || defaultSaved.landmark || '',
-        city: prev.city || defaultSaved.city || user.address?.city || '',
-        state: prev.state || defaultSaved.state || user.address?.state || '',
-        pinCode: prev.pinCode || defaultSaved.pinCode || defaultSaved.postalCode || user.address?.zipCode || '',
-        postalCode: prev.postalCode || defaultSaved.pinCode || defaultSaved.postalCode || user.address?.zipCode || '',
-        deliveryInstructions: prev.deliveryInstructions || defaultSaved.deliveryInstructions || '',
+      const hydratedPin = (
+        current.pinCode ||
+        defaultSaved.pinCode ||
+        defaultSaved.postalCode ||
+        user.address?.zipCode ||
+        ''
+      )
+        .replace(/\D/g, '')
+        .slice(0, 6);
+      reset({
+        fullName: current.fullName || defaultSaved.fullName || user.name || '',
+        email: current.email || user.email || '',
+        phone: current.phone || defaultSaved.phone || user.phone || '',
+        flatHouseNumber: current.flatHouseNumber || savedFlat,
+        buildingApartment: current.buildingApartment || savedBuilding,
+        streetArea: current.streetArea || defaultSaved.streetArea || defaultSaved.street || '',
+        landmark: current.landmark || defaultSaved.landmark || '',
+        city: current.city || defaultSaved.city || user.address?.city || '',
+        district: current.district || defaultSaved.district || '',
+        state: current.state || defaultSaved.state || user.address?.state || '',
+        pinCode: hydratedPin,
+        deliveryInstructions: current.deliveryInstructions || defaultSaved.deliveryInstructions || '',
         country: defaultSaved.country || 'India',
-        address: prev.address || [composedHouse, defaultSaved.streetArea || ''].filter(Boolean).join(', '),
-      }));
+        paymentMethod: 'whatsapp',
+      });
     } else {
-      setFormData((prev) => ({
-        ...prev,
-        fullName: prev.fullName || user.name || '',
-        email: prev.email || user.email || '',
-        phone: prev.phone || user.phone || '',
-        address: prev.address || user.address?.street || '',
-        city: prev.city || user.address?.city || '',
-        state: prev.state || user.address?.state || '',
-        pinCode: prev.pinCode || user.address?.zipCode || '',
-        postalCode: prev.postalCode || user.address?.zipCode || '',
-        country: 'India',
-      }));
+      const hydratedPin = (current.pinCode || user.address?.zipCode || '')
+        .replace(/\D/g, '')
+        .slice(0, 6);
+      reset({
+        ...current,
+        fullName: current.fullName || user.name || '',
+        email: current.email || user.email || '',
+        phone: current.phone || user.phone || '',
+        streetArea: current.streetArea || user.address?.street || '',
+        city: current.city || user.address?.city || '',
+        state: current.state || user.address?.state || '',
+        pinCode: hydratedPin,
+        country: current.country || 'India',
+        paymentMethod: 'whatsapp',
+      });
     }
-  }, [user]);
+    void trigger();
+  }, [user, reset, getValues, trigger]);
 
-  const handleSelectSavedAddress = (addr: SavedAddress) => {
+  const handleSelectSavedAddress = async (addr: SavedAddress) => {
     setSelectedAddressId(addr.id);
+    setSavedAddressValidationVisible(true);
     const savedFlat = addr.flatHouseNumber || addr.houseBuilding || '';
     const savedBuilding = addr.buildingApartment || addr.apartment || '';
-    const composedHouse = [savedFlat, savedBuilding].filter(Boolean).join(', ');
-    const pin = addr.pinCode || addr.postalCode || '';
-    setFormData((prev) => ({
-      ...prev,
-      fullName: addr.fullName || prev.fullName,
-      phone: addr.phone || prev.phone,
-      flatHouseNumber: savedFlat,
-      buildingApartment: savedBuilding,
-      houseBuilding: composedHouse,
-      apartment: savedBuilding,
-      streetArea: addr.streetArea || addr.street || '',
-      city: addr.city || prev.city,
-      state: addr.state || prev.state,
-      pinCode: pin,
-      postalCode: pin,
-      landmark: addr.landmark || '',
-      deliveryInstructions: addr.deliveryInstructions || prev.deliveryInstructions,
-      country: addr.country || 'India',
-      address: [composedHouse, addr.streetArea || addr.street || ''].filter(Boolean).join(', '),
-    }));
-    setErrors({});
+    const pin = (addr.pinCode || addr.postalCode || '').replace(/\D/g, '').slice(0, 6);
+    const current = getValues();
+    reset(
+      {
+        fullName: addr.fullName || current.fullName,
+        email: current.email || addr.email || user?.email || '',
+        phone: addr.phone || current.phone,
+        flatHouseNumber: savedFlat,
+        buildingApartment: savedBuilding,
+        streetArea: addr.streetArea || addr.street || '',
+        landmark: addr.landmark || '',
+        city: addr.city || '',
+        district: addr.district || '',
+        state: addr.state || '',
+        pinCode: pin,
+        deliveryInstructions: addr.deliveryInstructions || current.deliveryInstructions || '',
+        country: addr.country || 'India',
+        paymentMethod: 'whatsapp',
+      },
+      { keepDirty: false, keepTouched: false }
+    );
+    await trigger();
   };
 
   const handleSelectNewAddress = () => {
     setSelectedAddressId('new');
-    setFormData((prev) => ({
-      ...prev,
+    setSavedAddressValidationVisible(false);
+    const current = getValues();
+    reset({
+      fullName: current.fullName,
+      email: current.email,
+      phone: current.phone,
       flatHouseNumber: '',
       buildingApartment: '',
-      houseBuilding: '',
-      apartment: '',
       streetArea: '',
       landmark: '',
-      pinCode: '',
-      postalCode: '',
       city: '',
+      district: '',
       state: '',
-      address: '',
-    }));
-    setErrors({});
-  };
-
-  // Validation function for delivery details and 12-digit UPI UTR
-  const validateForm = (data: CheckoutFormState): CheckoutFormErrors => {
-    const errs: CheckoutFormErrors = {};
-
-    if (!data.fullName.trim()) {
-      errs.fullName = t.checkout.errNameRequired;
-    }
-
-    // 10-digit Indian Mobile Number validation
-    const cleanPhone = data.phone.replace(/[\s\-\+\(\)]/g, '').replace(/^91/, '');
-    if (!data.phone.trim()) {
-      errs.phone = t.checkout.errPhoneRequired;
-    } else if (cleanPhone.length !== 10 || !/^[6-9]\d{9}$/.test(cleanPhone)) {
-      errs.phone = t.checkout.errPhoneInvalid;
-    }
-
-    if (!data.email.trim()) {
-      errs.email = t.checkout.errEmailRequired;
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
-      errs.email = t.checkout.errEmailInvalid;
-    }
-
-    if (!data.flatHouseNumber.trim()) {
-      errs.flatHouseNumber = t.checkout.errFlatHouseRequired;
-    }
-
-    if (!data.streetArea.trim()) {
-      errs.streetArea = t.checkout.errStreetRequired;
-    }
-
-    if (!data.city.trim()) {
-      errs.city = t.checkout.errCityRequired;
-    }
-
-    if (!data.state.trim()) {
-      errs.state = t.checkout.errStateRequired;
-    }
-
-    // 6-digit Indian PIN Code validation
-    const cleanPin = (data.pinCode || '').trim();
-    if (!cleanPin) {
-      errs.pinCode = t.checkout.errPinRequired;
-    } else if (!/^\d{6}$/.test(cleanPin)) {
-      errs.pinCode = t.checkout.errPinInvalid;
-    }
-
-    // 12-character alphanumeric UPI UTR Reference validation
-    const cleanUtr = (data.upiTransactionRef || '').replace(/[\s-]/g, '').trim();
-    if (!cleanUtr) {
-      errs.upiTransactionRef = t.checkout.errUtrRequired;
-    } else if (cleanUtr.length !== 12 || !/^[0-9A-Za-z]{12}$/.test(cleanUtr)) {
-      errs.upiTransactionRef = t.checkout.errUtrInvalid;
-    }
-
-    return errs;
-  };
-
-  // Safe functional batch updater (prevents stale closure drops on multi-field changes)
-  const updateFields = (
-    patch: Partial<CheckoutFormState>,
-    fieldsToCheck?: (keyof CheckoutFormState)[]
-  ) => {
-    setFormData((prev) => {
-      const next: CheckoutFormState = { ...prev, ...patch };
-      const composedHouse = [next.flatHouseNumber.trim(), next.buildingApartment.trim()]
-        .filter(Boolean)
-        .join(', ');
-      next.houseBuilding = composedHouse;
-      next.apartment = next.buildingApartment;
-      next.address = [composedHouse, next.streetArea.trim()].filter(Boolean).join(', ');
-      if ('pinCode' in patch) {
-        next.postalCode = next.pinCode;
-      }
-
-      const checkList = fieldsToCheck || (Object.keys(patch) as (keyof CheckoutFormState)[]);
-      if (checkList.some((f) => touched[f])) {
-        setErrors(validateForm(next));
-      }
-      return next;
+      pinCode: '',
+      country: current.country || 'India',
+      deliveryInstructions: '',
+      paymentMethod: 'whatsapp',
     });
-  };
-
-  const handleFieldChange = (field: keyof CheckoutFormState, value: any) => {
-    updateFields({ [field]: value } as Partial<CheckoutFormState>, [field]);
-  };
-
-  const handleBlur = (field: keyof CheckoutFormState) => {
-    setTouched((prev) => ({ ...prev, [field]: true }));
-    setErrors(validateForm(formData));
   };
 
   const handleApplyCoupon = (e: React.FormEvent) => {
@@ -548,52 +500,52 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
     }, 300);
   };
 
-  // SINGLE SHOPCART UPI SUBMISSION HANDLER
-  const handleUPIOrderSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleInvalidOrderSubmit: SubmitErrorHandler<CheckoutFormState> = () => {
+    showToast(
+      isIndiaSelected
+        ? 'Please complete all required customer and delivery address fields, including a valid 6-digit PIN code.'
+        : 'Please complete all required customer and delivery address fields, including a valid postal code.',
+      'error'
+    );
+  };
 
-    const allTouched: Record<string, boolean> = {
-      fullName: true,
-      phone: true,
-      email: true,
-      flatHouseNumber: true,
-      buildingApartment: true,
-      streetArea: true,
-      city: true,
-      state: true,
-      pinCode: true,
-      upiTransactionRef: true,
-    };
-    setTouched(allTouched);
-
-    const validationErrors = validateForm(formData);
-    setErrors(validationErrors);
-
-    if (hasUnconfiguredGst) {
-      showToast(`Checkout unavailable: GST slab is not configured for ${unconfiguredGstProducts.join(', ')}.`, 'error');
+  // WHATSAPP ORDER SUBMISSION HANDLER (Saves to Supabase first, then opens WhatsApp)
+  const handleWhatsAppOrderSubmit: SubmitHandler<CheckoutFormState> = async (formData) => {
+    if (submittingRef.current || isSubmitting || completedOrder) {
       return;
     }
 
-    if (Object.keys(validationErrors).length > 0) {
-      showToast('Please complete all required delivery fields and enter a valid 12-character alphanumeric UPI UTR.', 'error');
-      return;
-    }
-
+    submittingRef.current = true;
     setIsSubmitting(true);
+    setSubmissionError(null);
+
     try {
-      const cleanRef = (formData.upiTransactionRef || '').replace(/[\s-]/g, '').trim().toUpperCase();
-      const cleanPhone = formData.phone.replace(/[\s\-\+\(\)]/g, '').replace(/^91/, '');
+      const cleanCountry = (formData.country || 'India').trim();
+      const countryIsIndia = cleanCountry.toLowerCase() === 'india';
+      const rawPhoneDigits = formData.phone.replace(/[\s\-\+\(\)]/g, '');
+      const cleanPhone = countryIsIndia
+        ? rawPhoneDigits.replace(/^91(?=\d{10}$)/, '')
+        : rawPhoneDigits;
       const cleanFlat = formData.flatHouseNumber.trim();
       const cleanBuilding = formData.buildingApartment.trim();
       const composedHouse = [cleanFlat, cleanBuilding].filter(Boolean).join(', ');
       const cleanStreet = formData.streetArea.trim();
+      const cleanLandmark = (formData.landmark || '').trim();
+      const cleanCity = formData.city.trim();
+      const cleanDistrict = (formData.district || '').trim();
+      const cleanState = formData.state.trim();
+      const cleanPin = formData.pinCode.trim();
+      const cleanName = formData.fullName.trim();
+      const cleanEmail = formData.email.trim();
+      const cleanInstructions = (formData.deliveryInstructions || '').trim();
+      const orderedItemsSnapshot = [...activeItems];
 
-      // 1. Submit order via Secure Backend Order Creation API
+      // 1. Persist the order securely in Supabase before opening WhatsApp
       const orderRes = await createOrder({
         orderNumber: currentOrderNumber,
         user,
-        guestEmail: formData.email.trim(),
-        cart,
+        guestEmail: cleanEmail,
+        cart: orderedItemsSnapshot,
         subtotal,
         discountAmount,
         shippingFee: computedShippingFee,
@@ -602,143 +554,540 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
         couponCode: coupon ? coupon.code : undefined,
         shippingSpeed,
         shippingAddress: {
-          fullName: formData.fullName.trim(),
+          fullName: cleanName,
           phone: cleanPhone,
-          email: formData.email.trim(),
+          email: cleanEmail,
           flatHouseNumber: cleanFlat,
           buildingApartment: cleanBuilding,
           houseBuilding: composedHouse,
           streetArea: cleanStreet,
           street: [composedHouse, cleanStreet].filter(Boolean).join(', '),
           apartment: cleanBuilding || composedHouse,
-          city: formData.city.trim(),
-          state: formData.state.trim(),
-          postalCode: formData.pinCode.trim(),
-          pinCode: formData.pinCode.trim(),
-          landmark: (formData.landmark || '').trim(),
-          deliveryInstructions: (formData.deliveryInstructions || '').trim(),
-          country: formData.country || 'India',
+          city: cleanCity,
+          district: cleanDistrict,
+          state: cleanState,
+          postalCode: cleanPin,
+          pinCode: cleanPin,
+          landmark: cleanLandmark,
+          deliveryInstructions: cleanInstructions,
+          country: cleanCountry,
         },
-        customerNotes: (formData.deliveryInstructions || '').trim() || undefined,
-        paymentMethod: 'upi',
-        paymentStatus: 'pending_admin_verification',
-        transactionReference: cleanRef,
-        screenshotUrl: screenshotPreview || undefined,
+        customerNotes: cleanInstructions || undefined,
+        paymentMethod: 'whatsapp',
+        paymentStatus: 'not_required_yet',
+        transactionReference: null,
       });
 
       if (!orderRes.success) {
-        throw new Error(orderRes.errorMessage || 'Failed to submit order. Please verify your details and retry.');
+        // Generate a fresh order number only if the server reported a duplicate order number collision
+        if (/duplicate order number/i.test(orderRes.errorMessage || '')) {
+          setCurrentOrderNumber(
+            `SC-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
+          );
+        }
+        throw new Error(orderRes.errorMessage || 'Failed to save your order in the database. Please verify your details and retry.');
       }
 
-      setCompletedOrder({
-        orderNumber: currentOrderNumber,
-        orderId: orderRes.orderId,
-        customerName: formData.fullName.trim(),
-        customerEmail: formData.email.trim(),
-        paymentMethod: 'upi',
-        paymentStatus: 'pending_admin_verification',
-        transactionReference: cleanRef,
-        totalAmount: orderRes.pricing?.totalAmount ?? finalPayableTotal,
-        items: [...cart],
-        isStoredInSupabase: orderRes.isStoredInSupabase,
-        verifiedAt: new Date().toLocaleTimeString(),
-        screenshotUrl: orderRes.screenshotUrl || screenshotPreview || null,
-        aiAnalysis: orderRes.aiAnalysis || null,
-      });
+      const confirmedOrderNumber = orderRes.orderNumber || currentOrderNumber;
+      const authPricing = orderRes.pricing;
+      const finalSubtotal = authPricing?.subtotal ?? subtotal;
+      const finalShipping = authPricing?.shippingFee ?? computedShippingFee;
+      const finalTax = authPricing?.taxAmount ?? taxAmount;
+      const finalHasConfiguredGst = authPricing?.hasConfiguredGst ?? hasConfiguredGst;
+      const finalDiscount = authPricing?.discountAmount ?? discountAmount;
+      const finalTotal = authPricing?.totalAmount ?? finalPayableTotal;
 
-      // Save address to customer profile if requested
+      const waPayload = {
+        orderNumber: confirmedOrderNumber,
+        items: orderedItemsSnapshot.map((item) => ({
+          productId: item.product.id,
+          name: item.product.name,
+          quantity: item.quantity,
+          unitPrice: item.product.price,
+          lineTotal: Number((item.product.price * item.quantity).toFixed(2)),
+          selectedColor: item.selectedColor,
+          selectedSize: item.selectedSize,
+        })),
+        subtotal: finalSubtotal,
+        shippingFee: finalShipping,
+        taxAmount: finalHasConfiguredGst ? finalTax : undefined,
+        discountAmount: finalDiscount,
+        grandTotal: finalTotal,
+        customerName: cleanName,
+        customerEmail: cleanEmail,
+        customerPhone: cleanPhone,
+        country: cleanCountry,
+        houseBuilding: composedHouse,
+        streetRoad: cleanStreet,
+        landmark: cleanLandmark,
+        city: cleanCity,
+        district: cleanDistrict,
+        state: cleanState,
+        pinCode: cleanPin,
+        deliveryInstructions: cleanInstructions,
+      };
+
+      const whatsappUrl = buildWhatsAppOrderUrl(waPayload);
+      const whatsappMessage = formatWhatsAppOrderMessage(waPayload);
+
+      // Save address to customer profile (non-blocking)
       if (user && saveAddressToProfile && !user.id.startsWith('usr-demo')) {
         addCustomerSavedAddress(user.id, {
           isDefault: selectedAddressId === 'default' || (user.savedAddresses?.length || 0) === 0,
           label: 'Home',
-          fullName: formData.fullName.trim(),
+          fullName: cleanName,
           phone: cleanPhone,
-          email: formData.email.trim(),
+          email: cleanEmail,
           flatHouseNumber: cleanFlat,
           buildingApartment: cleanBuilding,
           houseBuilding: composedHouse,
           streetArea: cleanStreet,
-          landmark: (formData.landmark || '').trim(),
-          city: formData.city.trim(),
-          district: '',
-          state: formData.state.trim(),
-          pinCode: formData.pinCode.trim(),
-          country: formData.country || 'India',
-          deliveryInstructions: (formData.deliveryInstructions || '').trim(),
+          landmark: cleanLandmark,
+          city: cleanCity,
+          district: cleanDistrict,
+          state: cleanState,
+          pinCode: cleanPin,
+          country: cleanCountry,
+          deliveryInstructions: cleanInstructions,
         }).catch((e) => console.warn('Non-blocking address save to profile error:', e));
       }
 
-      // Clear cart only after confirmed order creation
-      clearCart();
-      showToast('Order placed successfully! Details submitted for administrative ledger verification.', 'success');
+      // 2. Store confirmation state, clear active order source, and ONLY NOW launch WhatsApp
+      setCompletedOrder({
+        orderNumber: confirmedOrderNumber,
+        orderId: orderRes.orderId,
+        trackingNumber: orderRes.trackingNumber,
+        estimatedDeliveryDate: orderRes.estimatedDeliveryDate,
+        customerName: cleanName,
+        customerEmail: cleanEmail,
+        customerPhone: cleanPhone,
+        country: cleanCountry,
+        houseBuilding: composedHouse,
+        street: cleanStreet,
+        landmark: cleanLandmark,
+        city: cleanCity,
+        district: cleanDistrict,
+        state: cleanState,
+        pinCode: cleanPin,
+        deliveryInstructions: cleanInstructions,
+        paymentMethod: 'whatsapp',
+        paymentStatus: 'not_required_yet',
+        subtotal: finalSubtotal,
+        shippingFee: finalShipping,
+        taxAmount: finalTax,
+        hasConfiguredGst: finalHasConfiguredGst,
+        discountAmount: finalDiscount,
+        totalAmount: finalTotal,
+        items: orderedItemsSnapshot,
+        isStoredInSupabase: orderRes.isStoredInSupabase,
+        placedAt: new Date().toLocaleTimeString(),
+        whatsappUrl,
+        whatsappMessage,
+      });
+
+      if (isSingleBuyNow) {
+        onClearBuyNow?.();
+      } else {
+        clearCart();
+      }
+      if (coupon) {
+        removeCoupon();
+      }
+
+      // Synchronize local orders state and persistent cache immediately with Supabase
+      void syncUserOrderHistory(user?.id, { setOrders });
+
+      openWhatsAppUrl(whatsappUrl);
+      showToast('Order saved in Supabase! Opening WhatsApp to confirm your order with Shopcart.', 'success');
     } catch (err: any) {
-      showToast(err.message || 'Error submitting order', 'error');
+      const message = err?.message || 'Unable to save your order. Please verify your details and try again.';
+      setSubmissionError(message);
+      showToast(message, 'error');
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   // Sample auto-fill helper with Indian delivery address
-  const handleLoadDemoProfile = () => {
-    setFormData({
-      fullName: 'Rahul Sharma',
-      phone: '9876543210',
-      email: 'rahul.sharma@example.in',
-      flatHouseNumber: 'Flat 402',
-      buildingApartment: 'Lotus Tower, 4th Floor',
-      houseBuilding: 'Flat 402, Lotus Tower, 4th Floor',
-      streetArea: '100 Feet Road, Indiranagar',
-      city: 'Bengaluru',
-      state: 'Karnataka',
-      pinCode: '560038',
-      landmark: 'Near Indiranagar Metro Station',
-      deliveryInstructions: 'Please call on arrival; leave with building security if unavailable.',
-      country: 'India',
-      address: 'Flat 402, Lotus Tower, 4th Floor, 100 Feet Road, Indiranagar',
-      apartment: 'Lotus Tower, 4th Floor',
-      postalCode: '560038',
-      deliveryNotes: 'Please call on arrival.',
-      billingSameAsDelivery: true,
-      paymentMethod: 'upi',
-      upiTransactionRef: '431029482910',
-    });
-    setErrors({});
-    showToast('Applied sample Indian delivery details & 12-digit sample UTR', 'info');
+  const handleLoadDemoProfile = async () => {
+    reset(
+      {
+        fullName: 'Rahul Sharma',
+        phone: '9876543210',
+        email: 'rahul.sharma@example.in',
+        flatHouseNumber: 'Flat 402',
+        buildingApartment: 'Lotus Tower, 4th Floor',
+        streetArea: '100 Feet Road, Indiranagar',
+        landmark: 'Near Indiranagar Metro Station',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        pinCode: '560038',
+        deliveryInstructions: 'Please call on arrival; leave with building security if unavailable.',
+        country: 'India',
+        paymentMethod: 'whatsapp',
+      },
+      { keepDirty: false, keepTouched: false }
+    );
+    await trigger();
+    showToast('Applied sample Indian delivery details', 'info');
   };
 
-  // Empty cart fallback
-  if (cart.length === 0 && !completedOrder) {
+  const handleCopyWhatsAppMessage = () => {
+    if (!completedOrder?.whatsappMessage || !navigator?.clipboard) return;
+    navigator.clipboard.writeText(completedOrder.whatsappMessage);
+    setCopiedMessage(true);
+    showToast('Order message copied! You can paste it directly into WhatsApp.', 'success');
+    setTimeout(() => setCopiedMessage(false), 2500);
+  };
+
+  const handleCopyOrderNumber = () => {
+    if (!completedOrder?.orderNumber || !navigator?.clipboard) return;
+    navigator.clipboard.writeText(completedOrder.orderNumber);
+    setCopiedOrderNum(true);
+    showToast(`Order #${completedOrder.orderNumber} copied`, 'info');
+    setTimeout(() => setCopiedOrderNum(false), 2000);
+  };
+
+  // ORDER CONFIRMATION VIEW (Shown immediately after saving order to Supabase)
+  if (completedOrder) {
     return (
-      <div className="w-full sm:max-w-2xl sm:mx-auto px-2.5 sm:px-4 py-8 sm:py-16 text-center space-y-5">
-        <div className="w-20 h-20 bg-emerald-50 border border-emerald-200/60 rounded-2xl flex items-center justify-center mx-auto text-[#0b5c37]">
-          <ShoppingBag className="w-10 h-10" />
+      <div className="bg-slate-50/60 py-6 sm:py-12 w-full max-w-full overflow-x-hidden">
+        <div className="max-w-3xl mx-auto px-3 sm:px-6 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-lg p-5 sm:p-8 space-y-6">
+            {/* Status Header */}
+            <div className="text-center space-y-3">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-[#0b5c37] flex items-center justify-center mx-auto shadow-sm">
+                <MessageCircle className="w-8 h-8" />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{t.checkout.pendingConfirmationBadge}</span>
+                </span>
+
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight pt-1">
+                  {t.checkout.orderPlacedTitle}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+                  {t.checkout.orderPlacedSubtitle}
+                </p>
+
+                <div className="inline-flex items-center gap-2 bg-slate-100 px-3.5 py-1.5 rounded-xl border border-slate-200 mt-1">
+                  <span className="text-xs text-slate-500">Order Number:</span>
+                  <strong className="font-mono font-bold text-slate-900 text-sm">
+                    #{completedOrder.orderNumber}
+                  </strong>
+                  <button
+                    type="button"
+                    onClick={handleCopyOrderNumber}
+                    className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
+                    title="Copy Order Number"
+                  >
+                    {copiedOrderNum ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Primary WhatsApp Order Action Card */}
+            <div className="p-4 sm:p-5 bg-emerald-50/70 rounded-2xl border border-emerald-200 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <MessageCircle className="w-4 h-4 text-[#0b5c37]" />
+                    <span>Complete Confirmation on WhatsApp</span>
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Send your pre-filled order message to{' '}
+                    <span className="font-mono font-bold text-slate-900">{WHATSAPP_BUSINESS_DISPLAY}</span>{' '}
+                    to confirm delivery &amp; payment instructions.
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-amber-800 border border-amber-200 self-start sm:self-auto shrink-0">
+                  Payment: Unpaid · Pending Confirmation
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <a
+                  href={completedOrder.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-3.5 px-5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>{t.checkout.whatsappOrderBtn}</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleCopyWhatsAppMessage}
+                  className="py-3.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copiedMessage ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-600" />
+                      <span>Copied Message</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      <span>Copy Order Message</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Order Summary & Delivery Details */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#0b5c37]" />
+                  <span>Customer &amp; Delivery Address</span>
+                </h3>
+                <div className="space-y-1 text-slate-700">
+                  <p className="font-bold text-slate-900">{completedOrder.customerName}</p>
+                  <p className="flex items-center gap-1.5 text-slate-600">
+                    <Phone className="w-3 h-3 text-slate-400" />
+                    <span>{completedOrder.customerPhone}</span>
+                  </p>
+                  <p className="flex items-center gap-1.5 text-slate-600">
+                    <Mail className="w-3 h-3 text-slate-400" />
+                    <span className="truncate">{completedOrder.customerEmail}</span>
+                  </p>
+                  <div className="pt-1.5 border-t border-slate-200/80 space-y-0.5">
+                    <p>{completedOrder.houseBuilding}</p>
+                    <p>{completedOrder.street}</p>
+                    {completedOrder.landmark && (
+                      <p className="text-slate-500">Landmark: {completedOrder.landmark}</p>
+                    )}
+                    <p className="font-semibold text-slate-900">
+                      {completedOrder.city}
+                      {completedOrder.district ? `, ${completedOrder.district}` : ''}
+                    </p>
+                    <p>
+                      {completedOrder.state} —{' '}
+                      <span className="font-mono font-bold">{completedOrder.pinCode}</span>
+                      {completedOrder.country ? ` (${completedOrder.country})` : ''}
+                    </p>
+                    {completedOrder.deliveryInstructions && (
+                      <p className="text-[11px] text-slate-500 pt-1">
+                        Instructions: {completedOrder.deliveryInstructions}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#0b5c37]" />
+                  <span>Order Totals</span>
+                </h3>
+                <div className="space-y-1.5 text-slate-600">
+                  <div className="flex justify-between">
+                    <span>Items ({completedOrder.items.reduce((s, i) => s + i.quantity, 0)}):</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {formatPrice(completedOrder.subtotal)}
+                    </span>
+                  </div>
+                  {completedOrder.discountAmount > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Discount:</span>
+                      <span className="tabular-nums">-{formatPrice(completedOrder.discountAmount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Delivery Charge:</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {completedOrder.shippingFee === 0 ? 'FREE' : formatPrice(completedOrder.shippingFee)}
+                    </span>
+                  </div>
+                  {completedOrder.hasConfiguredGst && (
+                    <div className="flex justify-between">
+                      <span>GST / Tax:</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatPrice(completedOrder.taxAmount)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-black text-slate-900">
+                    <span>Grand Total:</span>
+                    <span className="text-[#0b5c37] tabular-nums">
+                      {formatPrice(completedOrder.totalAmount)}
+                    </span>
+                  </div>
+                  <div className="pt-2 flex items-center gap-1.5 text-[11px] text-emerald-700 font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Saved in Shopcart Order History</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Ordered Items */}
+            <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
+              {completedOrder.items.map((item, idx) => (
+                <div
+                  key={`${item.product.id}-${idx}`}
+                  className="p-3.5 flex items-center justify-between gap-3 text-xs bg-white"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-slate-100 overflow-hidden shrink-0">
+                      <ProductImage product={item.product} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">{item.product.name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        Qty: {item.quantity} · {formatPrice(item.product.price)} each
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-extrabold text-slate-900 tabular-nums shrink-0">
+                    {formatPrice(item.product.price * item.quantity)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Footer Navigation */}
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCompletedOrder(null);
+                  onNavigate('account', { tab: 'orders' });
+                }}
+                className="flex-1 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
+              >
+                <span>View Order in Customer Account{orders.length > 0 ? ` (${orders.length})` : ''}</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCompletedOrder(null);
+                  onNavigate('shop');
+                }}
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+              >
+                Continue Shopping
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="space-y-2">
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">Your Cart is Empty</h1>
-          <p className="text-sm text-slate-500 max-w-md mx-auto">
-            You cannot proceed to checkout without any items. Select items from our catalog to test the checkout experience.
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-3 justify-center items-center pt-2">
-          <button
-            onClick={() => onNavigate('shop')}
-            className="w-full sm:w-auto px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer"
-          >
-            Explore Catalog
-          </button>
-          <button
-            onClick={() => onNavigate('home')}
-            className="w-full sm:w-auto px-6 py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-          >
-            Go to Homepage
-          </button>
+      </div>
+    );
+  }
+
+  // Empty checkout items fallback
+  if (activeItems.length === 0) {
+    return (
+      <div className="w-full max-w-full overflow-x-hidden px-2.5 sm:px-4 py-8 sm:py-16">
+        <div className="w-full sm:max-w-2xl sm:mx-auto space-y-8">
+          <div className="text-center space-y-5">
+            <div className="w-20 h-20 bg-emerald-50 border border-emerald-200/60 rounded-2xl flex items-center justify-center mx-auto text-[#0b5c37]">
+              <ShoppingBag className="w-10 h-10" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Your Cart is Empty</h1>
+              <p className="text-sm text-slate-500 max-w-md mx-auto">
+                You cannot proceed to checkout without any items. Explore our catalog to add products to your cart.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center items-center pt-2">
+              <button
+                onClick={() => onNavigate('shop')}
+                className="w-full sm:w-auto px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer"
+              >
+                Explore Catalog
+              </button>
+              <button
+                onClick={() => onNavigate('home')}
+                className="w-full sm:w-auto px-6 py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+              >
+                Go to Homepage
+              </button>
+            </div>
+          </div>
+
+          {/* Persisted Recent Orders synced from Supabase */}
+          {orders.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/70 text-[#0b5c37] flex items-center justify-center">
+                    <Package className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">Your Recent Orders</h2>
+                    <p className="text-[11px] text-slate-500">
+                      Synced with your order history ({orders.length})
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('account', { tab: 'orders' })}
+                  className="text-xs font-bold text-[#0b5c37] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <span>View All</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {orders.slice(0, 3).map((ord) => {
+                  const statusMeta = getStatusMeta(ord.status);
+                  const placedDate = new Date(ord.created_at).toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  });
+                  return (
+                    <div
+                      key={ord.id || ord.order_number}
+                      className="py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-slate-900 truncate">
+                          #{ord.order_number}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {placedDate} · {(ord.order_items || []).reduce((sum, i) => sum + (i.quantity || 1), 0)} item(s)
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0 space-y-1">
+                        <p className="font-extrabold text-slate-900 tabular-nums">
+                          {formatPrice(ord.total_amount || 0)}
+                        </p>
+                        <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="bg-slate-50/60 py-3 sm:py-8 w-full">
+    <div className="bg-slate-50/60 py-3 sm:py-8 w-full max-w-full overflow-x-hidden">
       <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 space-y-4 sm:space-y-8">
         {/* Navigation Breadcrumb */}
         <nav className="flex items-center gap-2 text-xs text-slate-500">
@@ -756,7 +1105,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
             Cart
           </button>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-          <span className="text-slate-900 font-bold">Secure Checkout</span>
+          <span className="text-slate-900 font-bold">WhatsApp Checkout</span>
         </nav>
 
         {/* Page Header */}
@@ -764,7 +1113,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
           <div>
             <div className="flex items-center gap-2.5 mb-1.5">
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#0b5c37] bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded">
-                Shop Cart Checkout
+                Shop Cart WhatsApp Checkout
               </span>
               <span className="text-xs text-slate-400">·</span>
               <span className="text-xs text-slate-500 flex items-center gap-1">
@@ -775,7 +1124,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
               {t.checkout.title}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {t.checkout.upiPaymentSubtitle}
+              {t.checkout.whatsappCheckoutSubtitle}
             </p>
           </div>
 
@@ -801,17 +1150,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
 
         {/* Two-Column Checkout Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
-          {/* Left Column: Sections 1, 2, 8 (Customer, Shipping & Payment) */}
-          <div className="lg:col-span-7 space-y-4 sm:space-y-6">
+          {/* Left Column: Customer Info, Delivery Address & WhatsApp Checkout (React Hook Form) */}
+          <form
+            onSubmit={handleSubmit(handleWhatsAppOrderSubmit, handleInvalidOrderSubmit)}
+            noValidate
+            className="lg:col-span-7 space-y-4 sm:space-y-6"
+          >
             {/* SECTION 1: Customer Information */}
-            <section className="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4">
+            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4">
               <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
                 <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
                   1
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Customer Information</h2>
-                  <p className="text-xs text-slate-500">Contact details for order invoice and dispatch notices</p>
+                  <p className="text-xs text-slate-500">Contact details for your WhatsApp order confirmation</p>
                 </div>
               </div>
 
@@ -823,21 +1176,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-fullname"
                     type="text"
-                    name="fullName"
                     autoComplete="name"
-                    value={formData.fullName}
-                    onChange={(e) => handleFieldChange('fullName', e.target.value)}
-                    onBlur={() => handleBlur('fullName')}
                     placeholder="e.g. Aarav Sharma"
+                    aria-invalid={Boolean(errors.fullName)}
+                    {...register('fullName', {
+                      required: t.checkout.errNameRequired,
+                      validate: (val) => val.trim().length >= 2 || t.checkout.errNameRequired,
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.fullName && touched.fullName
+                      errors.fullName && (touchedFields.fullName || dirtyFields.fullName || isSubmitted)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.fullName && touched.fullName && (
+                  {errors.fullName && (touchedFields.fullName || dirtyFields.fullName || isSubmitted) && (
                     <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.fullName}
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.fullName.message}
                     </p>
                   )}
                 </div>
@@ -849,48 +1203,61 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-email"
                     type="email"
-                    name="email"
                     autoComplete="email"
-                    value={formData.email}
-                    onChange={(e) => handleFieldChange('email', e.target.value)}
-                    onBlur={() => handleBlur('email')}
                     placeholder="aarav@example.in"
+                    aria-invalid={Boolean(errors.email)}
+                    {...register('email', {
+                      required: t.checkout.errEmailRequired,
+                      validate: (val) =>
+                        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim()) || t.checkout.errEmailInvalid,
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.email && touched.email
+                      errors.email && (touchedFields.email || dirtyFields.email || isSubmitted)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.email && touched.email && (
+                  {errors.email && (touchedFields.email || dirtyFields.email || isSubmitted) && (
                     <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.email}
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.email.message}
                     </p>
                   )}
                 </div>
 
                 <div>
                   <label htmlFor="checkout-phone" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.mobileNumber} <span className="text-rose-500">*</span>
+                    {isIndiaSelected ? t.checkout.mobileNumber : 'Mobile Number'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     id="checkout-phone"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
-                    name="phone"
-                    value={formData.phone}
-                    onChange={(e) => handleFieldChange('phone', e.target.value)}
-                    onBlur={() => handleBlur('phone')}
-                    placeholder="9876543210"
+                    placeholder={isIndiaSelected ? '9876543210' : '+1 555 019 2834'}
+                    aria-invalid={Boolean(errors.phone)}
+                    {...register('phone', {
+                      required: t.checkout.errPhoneRequired,
+                      validate: (val) => {
+                        const raw = val.replace(/[\s\-\+\(\)]/g, '');
+                        if (isIndiaSelected) {
+                          const clean = raw.replace(/^91(?=\d{10}$)/, '');
+                          return (
+                            (clean.length === 10 && /^[6-9]\d{9}$/.test(clean)) ||
+                            t.checkout.errPhoneInvalid
+                          );
+                        }
+                        return /^\d{7,15}$/.test(raw) || 'Please enter a valid mobile number (7–15 digits)';
+                      },
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.phone && touched.phone
+                      errors.phone && (touchedFields.phone || dirtyFields.phone || isSubmitted)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.phone && touched.phone && (
+                  {errors.phone && (touchedFields.phone || dirtyFields.phone || isSubmitted) && (
                     <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.phone}
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.phone.message}
                     </p>
                   )}
                 </div>
@@ -898,7 +1265,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
             </section>
 
             {/* SECTION 2: Delivery Address */}
-            <section className="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4 sm:space-y-5">
+            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4 sm:space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
                 <div className="flex items-center gap-3">
                   <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
@@ -918,7 +1285,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                 )}
               </div>
 
-              {/* Saved Addresses Selector (When logged-in user has saved addresses) */}
+              {/* Saved Addresses Selector */}
               {user?.savedAddresses && user.savedAddresses.length > 0 && (
                 <div className="space-y-2">
                   <label className="block text-xs font-bold text-slate-700">
@@ -930,7 +1297,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                       return (
                         <div
                           key={addr.id}
-                          onClick={() => handleSelectSavedAddress(addr)}
+                          onClick={() => void handleSelectSavedAddress(addr)}
                           className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between ${
                             isSelected
                               ? 'border-[#0b5c37] bg-emerald-50/60 ring-2 ring-[#0b5c37]/20 shadow-xs'
@@ -951,7 +1318,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                               type="radio"
                               name="savedAddressSelect"
                               checked={isSelected}
-                              onChange={() => handleSelectSavedAddress(addr)}
+                              onChange={() => void handleSelectSavedAddress(addr)}
                               className="accent-[#0b5c37] cursor-pointer"
                             />
                           </div>
@@ -963,13 +1330,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                               ? `${[addr.flatHouseNumber, addr.buildingApartment].filter(Boolean).join(', ') || addr.houseBuilding}, `
                               : ''}
                             {addr.streetArea ? `${addr.streetArea}, ` : ''}
-                            {addr.city}, {addr.state} - {addr.pinCode}
+                            {addr.city}
+                            {addr.district ? `, ${addr.district}` : ''}, {addr.state} - {addr.pinCode}
                           </p>
                         </div>
                       );
                     })}
 
-                    {/* New Address Card */}
                     <div
                       onClick={handleSelectNewAddress}
                       className={`p-3 rounded-xl border-2 border-dashed text-xs cursor-pointer transition-all flex flex-col items-center justify-center min-h-[90px] text-center ${
@@ -995,23 +1362,26 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-flat-house"
                     type="text"
-                    name="flatHouseNumber"
                     autoComplete="address-line1"
-                    value={formData.flatHouseNumber}
-                    onChange={(e) => handleFieldChange('flatHouseNumber', e.target.value)}
-                    onBlur={() => handleBlur('flatHouseNumber')}
                     placeholder={t.checkout.flatHousePlaceholder}
+                    aria-invalid={Boolean(errors.flatHouseNumber)}
+                    {...register('flatHouseNumber', {
+                      required: t.checkout.errFlatHouseRequired,
+                      validate: (val) => val.trim().length >= 1 || t.checkout.errFlatHouseRequired,
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.flatHouseNumber && touched.flatHouseNumber
+                      errors.flatHouseNumber &&
+                      (touchedFields.flatHouseNumber || dirtyFields.flatHouseNumber || isSubmitted)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.flatHouseNumber && touched.flatHouseNumber && (
-                    <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.flatHouseNumber}
-                    </p>
-                  )}
+                  {errors.flatHouseNumber &&
+                    (touchedFields.flatHouseNumber || dirtyFields.flatHouseNumber || isSubmitted) && (
+                      <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" /> {errors.flatHouseNumber.message}
+                      </p>
+                    )}
                 </div>
 
                 <div>
@@ -1021,14 +1391,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-building"
                     type="text"
-                    name="buildingApartment"
                     autoComplete="address-line2"
-                    value={formData.buildingApartment}
-                    onChange={(e) => handleFieldChange('buildingApartment', e.target.value)}
-                    onBlur={() => handleBlur('buildingApartment')}
                     placeholder={t.checkout.buildingPlaceholder}
+                    {...register('buildingApartment', {
+                      maxLength: {
+                        value: 120,
+                        message: 'Building / Apartment name must be 120 characters or fewer',
+                      },
+                    })}
                     className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
                   />
+                  {errors.buildingApartment && (
+                    <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.buildingApartment.message}
+                    </p>
+                  )}
                 </div>
 
                 <div className="sm:col-span-2">
@@ -1038,37 +1415,43 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-street"
                     type="text"
-                    name="streetArea"
                     autoComplete="street-address"
-                    value={formData.streetArea}
-                    onChange={(e) => handleFieldChange('streetArea', e.target.value)}
-                    onBlur={() => handleBlur('streetArea')}
                     placeholder={t.checkout.streetPlaceholder}
+                    aria-invalid={Boolean(errors.streetArea)}
+                    {...register('streetArea', {
+                      required: t.checkout.errStreetRequired,
+                      validate: (val) => val.trim().length >= 2 || t.checkout.errStreetRequired,
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.streetArea && touched.streetArea
+                      errors.streetArea &&
+                      (touchedFields.streetArea || dirtyFields.streetArea || isSubmitted)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.streetArea && touched.streetArea && (
-                    <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.streetArea}
-                    </p>
-                  )}
+                  {errors.streetArea &&
+                    (touchedFields.streetArea || dirtyFields.streetArea || isSubmitted) && (
+                      <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" /> {errors.streetArea.message}
+                      </p>
+                    )}
                 </div>
 
                 <div>
                   <label htmlFor="checkout-landmark" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.landmark}
+                    {t.checkout.landmark} <span className="text-slate-400 font-normal">(Optional)</span>
                   </label>
                   <input
                     id="checkout-landmark"
                     type="text"
-                    name="landmark"
-                    value={formData.landmark || ''}
-                    onChange={(e) => handleFieldChange('landmark', e.target.value)}
                     placeholder={t.checkout.landmarkPlaceholder}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                    {...register('landmark', {
+                      maxLength: {
+                        value: 120,
+                        message: 'Landmark must be 120 characters or fewer',
+                      },
+                    })}
+                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
                   />
                 </div>
 
@@ -1079,23 +1462,42 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-city"
                     type="text"
-                    name="city"
                     autoComplete="address-level2"
-                    value={formData.city}
-                    onChange={(e) => handleFieldChange('city', e.target.value)}
-                    onBlur={() => handleBlur('city')}
                     placeholder={t.checkout.cityPlaceholder}
+                    aria-invalid={Boolean(errors.city)}
+                    {...register('city', {
+                      required: t.checkout.errCityRequired,
+                      validate: (val) => val.trim().length >= 2 || t.checkout.errCityRequired,
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.city && touched.city
+                      errors.city && (touchedFields.city || dirtyFields.city || isSubmitted || savedAddressValidationVisible)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.city && touched.city && (
+                  {errors.city && (touchedFields.city || dirtyFields.city || isSubmitted || savedAddressValidationVisible) && (
                     <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.city}
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.city.message}
                     </p>
                   )}
+                </div>
+
+                <div>
+                  <label htmlFor="checkout-district" className="block text-xs font-bold text-slate-800 mb-1.5">
+                    {t.checkout.districtLabel} <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    id="checkout-district"
+                    type="text"
+                    placeholder={t.checkout.districtPlaceholder}
+                    {...register('district', {
+                      maxLength: {
+                        value: 80,
+                        message: 'District must be 80 characters or fewer',
+                      },
+                    })}
+                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                  />
                 </div>
 
                 <div>
@@ -1105,66 +1507,102 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-state"
                     type="text"
-                    name="state"
                     autoComplete="address-level1"
-                    value={formData.state}
-                    onChange={(e) => handleFieldChange('state', e.target.value)}
-                    onBlur={() => handleBlur('state')}
                     placeholder={t.checkout.statePlaceholder}
+                    aria-invalid={Boolean(errors.state)}
+                    {...register('state', {
+                      required: t.checkout.errStateRequired,
+                      validate: (val) => val.trim().length >= 2 || t.checkout.errStateRequired,
+                    })}
                     className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.state && touched.state
+                      errors.state && (touchedFields.state || dirtyFields.state || isSubmitted || savedAddressValidationVisible)
                         ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
                         : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
                     }`}
                   />
-                  {errors.state && touched.state && (
+                  {errors.state && (touchedFields.state || dirtyFields.state || isSubmitted || savedAddressValidationVisible) && (
                     <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.state}
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.state.message}
                     </p>
                   )}
                 </div>
 
                 <div>
                   <label htmlFor="checkout-pincode" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.pinCode} <span className="text-rose-500">*</span>
+                    {isIndiaSelected ? t.checkout.pinCode : 'Postal / ZIP Code'} <span className="text-rose-500">*</span>
                   </label>
-                  <input
-                    id="checkout-pincode"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    autoComplete="postal-code"
-                    maxLength={6}
-                    name="pinCode"
-                    value={formData.pinCode}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
-                      updateFields({ pinCode: val, postalCode: val }, ['pinCode']);
-                    }}
-                    onBlur={() => handleBlur('pinCode')}
-                    placeholder={t.checkout.pinCodePlaceholder}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg font-mono tracking-wider transition-colors focus:outline-none focus:ring-2 ${
-                      errors.pinCode && touched.pinCode
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
-                    }`}
-                  />
-                  {errors.pinCode && touched.pinCode && (
-                    <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.pinCode}
-                    </p>
-                  )}
+                  {(() => {
+                    const pinRegister = register('pinCode', {
+                      required: t.checkout.errPinRequired,
+                      validate: (val) => {
+                        const trimmed = val.trim();
+                        if (isIndiaSelected) {
+                          return /^\d{6}$/.test(trimmed) || t.checkout.errPinInvalid;
+                        }
+                        return (
+                          /^[a-zA-Z0-9\-\s]{3,12}$/.test(trimmed) ||
+                          'Please enter a valid postal / ZIP code (3–12 characters)'
+                        );
+                      },
+                    });
+                    const showPinError = Boolean(
+                      errors.pinCode &&
+                        (touchedFields.pinCode ||
+                          dirtyFields.pinCode ||
+                          isSubmitted ||
+                          savedAddressValidationVisible ||
+                          watchedPinCode.length > 0)
+                    );
+                    return (
+                      <>
+                        <input
+                          id="checkout-pincode"
+                          type="text"
+                          inputMode={isIndiaSelected ? 'numeric' : 'text'}
+                          autoComplete="postal-code"
+                          maxLength={isIndiaSelected ? 6 : 12}
+                          placeholder={isIndiaSelected ? t.checkout.pinCodePlaceholder : 'e.g. 10001 / SW1A 1AA'}
+                          aria-invalid={Boolean(errors.pinCode)}
+                          {...pinRegister}
+                          onChange={(e) => {
+                            if (isIndiaSelected) {
+                              const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
+                              if (e.target.value !== digitsOnly) {
+                                e.target.value = digitsOnly;
+                              }
+                            }
+                            pinRegister.onChange(e);
+                          }}
+                          className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm font-semibold text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg font-mono tracking-wider transition-colors focus:outline-none focus:ring-2 ${
+                            showPinError
+                              ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
+                              : isPostalCodeValid
+                                ? 'border-emerald-400 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                                : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                          }`}
+                        />
+                        {showPinError ? (
+                          <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3 shrink-0" /> {errors.pinCode?.message}
+                          </p>
+                        ) : isPostalCodeValid ? (
+                          <p className="mt-1 text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />{' '}
+                            {isIndiaSelected ? 'Valid 6-digit PIN code' : 'Valid postal code'}
+                          </p>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label htmlFor="checkout-country" className="block text-xs font-bold text-slate-800 mb-1.5">
                     {t.checkout.countryLabel}
                   </label>
                   <select
                     id="checkout-country"
-                    name="country"
-                    value={formData.country}
-                    onChange={(e) => handleFieldChange('country', e.target.value)}
+                    {...register('country')}
                     className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
                   >
                     {COUNTRIES.map((c) => (
@@ -1182,15 +1620,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                   <input
                     id="checkout-notes"
                     type="text"
-                    name="deliveryInstructions"
-                    value={formData.deliveryInstructions || ''}
-                    onChange={(e) => handleFieldChange('deliveryInstructions', e.target.value)}
                     placeholder="e.g. Please ring doorbell twice; leave with security if unavailable"
+                    {...register('deliveryInstructions')}
                     className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
                   />
                 </div>
 
-                {/* Save to Profile Checkbox */}
                 {user && (
                   <div className="sm:col-span-2 pt-2">
                     <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 select-none">
@@ -1210,387 +1645,75 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
               </div>
             </section>
 
-            {/* SECTION 3 / PAYMENT: SINGLE SHOPCART UPI PAYMENT FLOW */}
-            <section className="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4 sm:space-y-6">
+            {/* SECTION 3: WHATSAPP CHECKOUT CONFIRMATION */}
+            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4 sm:space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
                     3
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">{t.checkout.upiPaymentTitle}</h2>
-                    <p className="text-xs text-slate-500">{t.checkout.upiPaymentSubtitle}</p>
+                    <h2 className="text-base font-bold text-slate-900">{t.checkout.whatsappCheckoutTitle}</h2>
+                    <p className="text-xs text-slate-500">{t.checkout.whatsappCheckoutSubtitle}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Verified Merchant UPI</span>
-                  </span>
-                </div>
+                <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1.5 self-start sm:self-auto">
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Direct WhatsApp Order</span>
+                </span>
               </div>
 
-              {/* Single Unified ShopCart UPI Payment Console */}
-              <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 space-y-6">
-                {/* Console Header */}
+              <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-100 text-[#0b5c37] flex items-center justify-center shrink-0">
-                      <QrCode className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#0b5c37] flex items-center justify-center shrink-0">
+                      <MessageCircle className="w-5 h-5" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-slate-900">
-                        {t.checkout.upiSingleGatewayHeading}
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        {t.checkout.upiSingleGatewayDesc}
-                      </p>
+                      <span className="text-[10px] font-semibold uppercase text-slate-400 block tracking-wider">
+                        {t.checkout.whatsappBusinessNumberLabel}
+                      </span>
+                      <span className="text-sm font-mono font-bold text-slate-900">
+                        {WHATSAPP_BUSINESS_DISPLAY}
+                      </span>
                     </div>
                   </div>
+
                   <div className="flex items-center gap-3 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs self-start sm:self-auto">
-                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{t.checkout.payableTotal}:</span>
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                      {t.checkout.payableTotal}:
+                    </span>
                     <span className="text-base font-black text-[#0b5c37] font-mono tabular-nums">
                       {formatPrice(finalPayableTotal)}
                     </span>
                   </div>
                 </div>
 
-                {/* Supported Apps Note */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                  <Smartphone className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
-                  <span className="text-slate-500 mr-1">Works with:</span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Google Pay</span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200">PhonePe</span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Paytm</span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200">BHIM UPI</span>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200">Any Bank UPI App</span>
+                <div className="p-3.5 bg-white rounded-xl border border-slate-200 text-slate-700 text-xs space-y-1.5 shadow-2xs">
+                  <h4 className="font-bold text-slate-900 text-xs">How WhatsApp Checkout Works:</h4>
+                  <ol className="list-decimal list-inside space-y-1 text-slate-600 text-[11px] leading-relaxed">
+                    <li>{t.checkout.whatsappStep1}</li>
+                    <li>{t.checkout.whatsappStep2}</li>
+                    <li>{t.checkout.whatsappStep3}</li>
+                  </ol>
                 </div>
 
-                {/* QR Display + Merchant Info */}
-                <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
-                  {/* Dynamic or Official Merchant QR Box */}
-                  <div className="relative shrink-0 p-3.5 bg-white rounded-2xl border-2 border-[#0b5c37] shadow-md flex flex-col items-center">
-                    <div className="w-48 h-48 sm:w-52 sm:h-52 overflow-hidden rounded-xl bg-slate-900 flex items-center justify-center p-2 relative group">
-                      <img
-                        src={displayQrCodeUrl}
-                        alt="Shopcart Verified Merchant UPI QR Code"
-                        className="w-full h-full object-contain rounded-lg bg-white"
-                      />
-                    </div>
-                    <div className="text-center mt-2.5 w-full space-y-1">
-                      <span className="text-[10px] font-mono font-bold text-slate-700 uppercase tracking-wider block">
-                        {merchantSettings.enable_dynamic_qr ? 'Dynamic Order-Linked QR' : 'Official Merchant QR'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleDownloadQr}
-                        className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold text-[#0b5c37] hover:text-[#08482b] bg-emerald-50 hover:bg-emerald-100 px-3 py-1 rounded-lg border border-emerald-200 transition-colors cursor-pointer w-full"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download QR Code</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Merchant Credentials & Steps */}
-                  <div className="space-y-4 text-xs flex-1 w-full">
-                    {/* Merchant UPI ID & Phone */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* Copy UPI ID */}
-                      <div className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2 shadow-2xs">
-                        <div className="min-w-0">
-                          <span className="text-[10px] font-semibold uppercase text-slate-400 block tracking-wider">
-                            Merchant UPI ID
-                          </span>
-                          <span className="font-mono font-bold text-slate-900 text-xs truncate block">
-                            {merchantSettings.merchant_upi_id}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleCopyUpiId}
-                          className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] font-bold text-xs rounded-lg border border-emerald-200 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
-                          title="Copy UPI ID"
-                        >
-                          {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span className="text-[11px]">{copiedUpi ? 'Copied' : 'Copy'}</span>
-                        </button>
-                      </div>
-
-                      {/* Copy Merchant Number */}
-                      <div className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2 shadow-2xs">
-                        <div className="min-w-0">
-                          <span className="text-[10px] font-semibold uppercase text-slate-400 block tracking-wider">
-                            Merchant UPI Phone
-                          </span>
-                          <span className="font-mono font-bold text-slate-900 text-xs truncate block">
-                            {merchantSettings.merchant_upi_number || '+91 98765 43210'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleCopyPhone}
-                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg border border-slate-200 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
-                          title="Copy Phone Number"
-                        >
-                          {copiedPhone ? <Check className="w-3.5 h-3.5 text-slate-700" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span className="text-[11px]">{copiedPhone ? 'Copied' : 'Copy'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Step-by-Step Payment Instructions */}
-                    <div className="p-3.5 bg-white rounded-xl border border-slate-200 text-slate-700 text-xs space-y-1.5 shadow-2xs">
-                      <h5 className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
-                        <span>Payment Steps:</span>
-                      </h5>
-                      <ol className="list-decimal list-inside space-y-1 text-slate-600 text-[11px] leading-relaxed">
-                        <li>
-                          Open any UPI application (<strong>Google Pay, PhonePe, Paytm, BHIM</strong>, etc.).
-                        </li>
-                        <li>
-                          Scan the displayed QR code or send payment to <strong>{merchantSettings.merchant_upi_id}</strong>.
-                        </li>
-                        <li>
-                          Confirm exact order amount of{' '}
-                          <strong className="text-[#0b5c37] font-mono">{formatPrice(finalPayableTotal)}</strong>.
-                        </li>
-                        <li>
-                          Take a screenshot of the completed payment receipt and upload it below.
-                        </li>
-                        <li>
-                          Our Gemini AI automatically checks receipt details and auto-fills the 12-digit UTR.
-                        </li>
-                      </ol>
-                    </div>
-                  </div>
-                </div>
-
-                {/* AI SCREENSHOT FRAUD ANALYSIS & UPLOAD SECTION */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-2xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center justify-center">
-                        <Sparkles className="w-4 h-4 text-emerald-600" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">
-                          Step 1: Upload Payment Screenshot (AI Fraud Analysis)
-                        </h4>
-                        <p className="text-[11px] text-slate-500">
-                          Upload receipt (JPG, PNG, WEBP &lt; 10MB) for automated preliminary validation
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 self-start sm:self-auto">
-                      Powered by Gemini 4 Hydrogen
-                    </span>
-                  </div>
-
-                  {/* Dropzone or Preview */}
-                  {!screenshotPreview ? (
-                    <div className="relative border-2 border-dashed border-slate-300 hover:border-[#0b5c37] rounded-2xl p-6 text-center transition-all bg-slate-50 hover:bg-emerald-50/30">
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleScreenshotChange}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                        title="Upload payment receipt screenshot"
-                      />
-                      <div className="flex flex-col items-center justify-center space-y-2 pointer-events-none">
-                        <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-[#0b5c37] shadow-2xs">
-                          <Upload className="w-6 h-6" />
-                        </div>
-                        <p className="text-xs font-bold text-slate-800">
-                          Drag &amp; drop or click to upload payment screenshot
-                        </p>
-                        <p className="text-[11px] text-slate-500 max-w-sm">
-                          Supports Google Pay, PhonePe, Paytm, BHIM success receipts. Files up to 10MB.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {/* Uploaded Receipt Summary & Controls */}
-                      <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={screenshotPreview}
-                            alt="Receipt Preview"
-                            className="w-14 h-14 rounded-lg object-cover border border-slate-300 shrink-0 cursor-pointer hover:opacity-90"
-                            onClick={() => setShowScreenshotModal(true)}
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-900 truncate">Payment Receipt Screenshot</p>
-                            <p className="text-[11px] text-slate-500">Image loaded ready for verification</p>
-                            <button
-                              type="button"
-                              onClick={() => setShowScreenshotModal(true)}
-                              className="text-[11px] text-[#0b5c37] hover:underline font-semibold flex items-center gap-1 mt-0.5 cursor-pointer"
-                            >
-                              <Eye className="w-3 h-3" />
-                              <span>Zoom Preview</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={handleRemoveScreenshot}
-                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-lg border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Remove</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* AI Screening In Progress Spinner */}
-                      {isAnalyzingScreenshot && (
-                        <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center gap-3 text-xs text-emerald-950">
-                          <RefreshCw className="w-5 h-5 text-[#0b5c37] animate-spin shrink-0" />
-                          <div>
-                            <p className="font-bold text-emerald-900">
-                              Gemini 4 Hydrogen AI Analyzing Receipt Authenticity...
-                            </p>
-                            <p className="text-[11px] text-emerald-800 mt-0.5">
-                              Extracting 12-digit UTR, checking payment status, comparing paid amount (₹{finalPayableTotal.toFixed(2)}), and scanning for pixel tampering.
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* AI Screening Result Card */}
-                      {aiAnalysis && !isAnalyzingScreenshot && (
-                        <div className={`p-4 rounded-xl border text-xs space-y-2.5 animate-in fade-in ${
-                          aiAnalysis.recommended_action === 'DETAILS_MATCH'
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                            : aiAnalysis.recommended_action === 'REVIEW_REQUIRED'
-                            ? 'bg-amber-50 border-amber-200 text-amber-950'
-                            : 'bg-rose-50 border-rose-200 text-rose-950'
-                        }`}>
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-black/10">
-                            <div className="flex items-center gap-2">
-                              {aiAnalysis.recommended_action === 'DETAILS_MATCH' ? (
-                                <CheckCircle className="w-4 h-4 text-emerald-700 shrink-0" />
-                              ) : (
-                                <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
-                              )}
-                              <span className="font-bold">
-                                {aiAnalysis.recommended_action === 'DETAILS_MATCH'
-                                  ? 'AI Advisory: Receipt Details Match (Pending Admin Verification)'
-                                  : aiAnalysis.recommended_action === 'REVIEW_REQUIRED'
-                                  ? 'AI Advisory: Manual Review Recommended'
-                                  : 'AI Advisory: Possible Discrepancy — Admin Will Verify'}
-                              </span>
-                            </div>
-                            <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white/80 border border-black/10 self-start sm:self-auto">
-                              Confidence Score: {aiAnalysis.confidence_score}%
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                            <div className="bg-white/70 p-2 rounded-lg border border-black/5">
-                              <span className="text-slate-500 block text-[10px] uppercase font-mono">App Detected</span>
-                              <strong className="text-slate-900">{aiAnalysis.extracted_app || 'UPI App'}</strong>
-                            </div>
-                            <div className="bg-white/70 p-2 rounded-lg border border-black/5">
-                              <span className="text-slate-500 block text-[10px] uppercase font-mono">Amount Status</span>
-                              <strong className={aiAnalysis.amount_matches ? 'text-emerald-700' : 'text-rose-700'}>
-                                {aiAnalysis.amount_matches ? 'Matches Order' : `₹${aiAnalysis.extracted_amount}`}
-                              </strong>
-                            </div>
-                            <div className="bg-white/70 p-2 rounded-lg border border-black/5">
-                              <span className="text-slate-500 block text-[10px] uppercase font-mono">Extracted UTR</span>
-                              <strong className="font-mono text-slate-900 truncate block">
-                                {aiAnalysis.extracted_utr || 'Manual Input'}
-                              </strong>
-                            </div>
-                            <div className="bg-white/70 p-2 rounded-lg border border-black/5">
-                              <span className="text-slate-500 block text-[10px] uppercase font-mono">Payee Match</span>
-                              <strong className={aiAnalysis.merchant_matches ? 'text-emerald-700' : 'text-amber-700'}>
-                                {aiAnalysis.merchant_matches ? 'Verified Merchant' : 'Unconfirmed'}
-                              </strong>
-                            </div>
-                          </div>
-
-                          {aiAnalysis.ai_summary && (
-                            <p className="text-[11px] leading-relaxed opacity-90 pt-1">
-                              <strong>Summary:</strong> {aiAnalysis.ai_summary}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {aiAnalysisError && !isAnalyzingScreenshot && (
-                        <div className="p-3 bg-slate-100 rounded-xl border border-slate-200 text-xs text-slate-700">
-                          {aiAnalysisError}
-                        </div>
-                      )}
+                <div className="space-y-2">
+                  {submissionError && !isSubmitting && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                      <span>{submissionError}</span>
                     </div>
                   )}
-                </div>
 
-                {/* Step 2: 12-Digit UTR Input Form */}
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      Step 2: Enter 12-Digit UPI Reference Number (UTR) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={16}
-                      value={formData.upiTransactionRef}
-                      onChange={(e) => handleFieldChange('upiTransactionRef', e.target.value)}
-                      onBlur={() => handleBlur('upiTransactionRef')}
-                      placeholder="e.g. 431029482910"
-                      className={`w-full px-3.5 py-2.5 text-xs bg-white border rounded-xl focus:outline-none focus:ring-2 font-mono ${
-                        errors.upiTransactionRef && touched.upiTransactionRef
-                          ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/20'
-                          : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
-                      }`}
-                    />
-                    {errors.upiTransactionRef && touched.upiTransactionRef && (
-                      <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> {errors.upiTransactionRef}
-                      </p>
-                    )}
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Located in your UPI app receipt under &ldquo;UTR&rdquo;, &ldquo;UPI Ref ID&rdquo;, or &ldquo;Bank Reference No.&rdquo;.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Fraud Prevention & Bank Ledger Verification Protocol Banner */}
-                <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-200/90 text-xs space-y-1 text-amber-950">
-                  <div className="flex items-center gap-2 font-bold text-amber-900">
-                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>Bank Ledger Verification Protocol</span>
-                  </div>
-                  <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                    {t.checkout.aiAdvisoryNotice}
-                  </p>
-                </div>
-
-                {hasUnconfiguredGst && (
-                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-1">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                      <span>GST Rate Configuration Required</span>
-                    </div>
-                    <p className="text-[11px] leading-relaxed">
-                      Commercial checkout cannot be completed until an administrator configures the GST slab for: <strong>{unconfiguredGstProducts.join(', ')}</strong>.
-                    </p>
-                  </div>
-                )}
-
-                {/* Submit Payment Details Button */}
-                <form onSubmit={handleUPIOrderSubmit}>
                   <button
                     type="submit"
-                    disabled={isSubmitting || hasUnconfiguredGst}
-                    className="w-full py-3.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={!canPlaceOrder}
+                    aria-busy={isSubmitting}
+                    className="w-full py-3.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {isSubmitting ? (
                       <>
@@ -1599,63 +1722,120 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                       </>
                     ) : (
                       <>
-                        <Lock className="w-4 h-4 text-emerald-200" />
-                        <span>{t.checkout.placeOrder} ({formatPrice(finalPayableTotal)})</span>
+                        <MessageCircle className="w-4 h-4 text-emerald-200" />
+                        <span>
+                          {t.checkout.placeOrderOnWhatsApp} ({formatPrice(finalPayableTotal)})
+                        </span>
                       </>
                     )}
                   </button>
-                </form>
+
+                  {!canPlaceOrder && !isSubmitting && (
+                    <p className="text-[11px] font-medium flex items-center gap-1.5 px-1 text-amber-700">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                      <span>
+                        {!isPostalCodeValid
+                          ? isIndiaSelected
+                            ? 'Enter a valid 6-digit PIN code and complete all required address fields to place your WhatsApp order.'
+                            : 'Enter a valid postal code and complete all required address fields to place your WhatsApp order.'
+                          : 'Complete all required contact and delivery address fields to place your WhatsApp order.'}
+                      </span>
+                    </p>
+                  )}
+                </div>
               </div>
             </section>
-          </div>
+          </form>
 
-          {/* Right Column: Order Summary, Items & Summary Cards */}
+          {/* Right Column: Order Summary */}
           <div className="lg:col-span-5 space-y-6">
-            {/* SECTION 3: Ordered Products */}
-            <section className="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-6 shadow-xs space-y-4">
+            {/* Ordered Products */}
+            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-6 shadow-xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-3">
                   <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
-                    3
+                    <ShoppingBag className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-slate-900">Ordered Products</h2>
-                    <p className="text-xs text-slate-500">{cart.length} items ready for checkout</p>
+                    <h2 className="text-base font-bold text-slate-900">
+                      {isSingleBuyNow ? 'Buy Now on WhatsApp' : 'Ordered Products'}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {isSingleBuyNow
+                        ? 'Direct single-product WhatsApp checkout'
+                        : `${activeItems.length} ${activeItems.length === 1 ? 'item' : 'items'} ready for WhatsApp order`}
+                    </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('cart')}
-                  className="text-xs text-[#0b5c37] hover:underline font-semibold cursor-pointer"
-                >
-                  Edit Cart
-                </button>
+                {isSingleBuyNow ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearBuyNow?.();
+                      onNavigate('product', { productId: buyNowItem?.product.id });
+                    }}
+                    className="text-xs text-[#0b5c37] hover:underline font-semibold cursor-pointer"
+                  >
+                    Back to Product
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('cart')}
+                    className="text-xs text-[#0b5c37] hover:underline font-semibold cursor-pointer"
+                  >
+                    Edit Cart
+                  </button>
+                )}
               </div>
 
               <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
-                {cart.map((item) => (
-                  <div key={item.product.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-xl bg-slate-100 overflow-hidden shrink-0">
-                        <ProductImage product={item.product} />
+                {activeItems.map((item) => {
+                  const hasValidGst =
+                    typeof item.product.gstRate === 'number' &&
+                    Number.isFinite(item.product.gstRate) &&
+                    item.product.gstRate >= 0 &&
+                    item.product.gstRate <= 100;
+                  return (
+                    <div
+                      key={`${item.product.id}-${item.selectedColor || ''}-${item.selectedSize || ''}`}
+                      className="py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-xl bg-slate-100 overflow-hidden shrink-0">
+                          <ProductImage product={item.product} />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <h4 className="font-bold text-slate-900 line-clamp-1">{item.product.name}</h4>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            <span>
+                              Qty: {item.quantity} · {formatPrice(item.product.price)} each
+                            </span>
+                            {item.selectedColor && (
+                              <span className="text-slate-500">· {item.selectedColor}</span>
+                            )}
+                            {item.selectedSize && (
+                              <span className="text-slate-500">· {item.selectedSize}</span>
+                            )}
+                            {hasValidGst && (
+                              <span className="px-1.5 py-0.2 bg-slate-100 border border-slate-200 text-slate-700 font-semibold rounded text-[10px]">
+                                GST {item.product.gstRate}%
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="font-bold text-slate-900 line-clamp-1">{item.product.name}</h4>
-                        <p className="text-[11px] text-slate-500">
-                          Qty: {item.quantity} · {formatPrice(item.product.price)} each
-                        </p>
-                      </div>
+                      <span className="font-extrabold text-slate-900 tabular-nums shrink-0">
+                        {formatPrice(item.product.price * item.quantity)}
+                      </span>
                     </div>
-                    <span className="font-extrabold text-slate-900 tabular-nums">
-                      {formatPrice(item.product.price * item.quantity)}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 
-            {/* SECTION 6: Coupons & Vouchers */}
-            <section className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-3">
+            {/* Coupons & Vouchers */}
+            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
                 <Tag className="w-4 h-4 text-[#0b5c37]" />
                 <span>Coupon Code / Voucher</span>
@@ -1697,15 +1877,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
               )}
             </section>
 
-            {/* SECTION 4 & 5 & 7: Summary & Grand Total */}
-            <section className="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-6 shadow-xs space-y-4">
+            {/* Order Summary & Grand Total */}
+            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-6 shadow-xs space-y-4">
               <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
                 <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
-                  4 &amp; 7
+                  <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Order Summary &amp; Total</h2>
-                  <p className="text-xs text-slate-500">Includes delivery and applicable taxes</p>
+                  <p className="text-xs text-slate-500">
+                    {hasConfiguredGst ? 'Includes delivery and applicable GST' : 'Includes product prices and delivery'}
+                  </p>
                 </div>
               </div>
 
@@ -1716,34 +1898,74 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
                 </div>
 
                 {discountAmount > 0 && (
-                  <div className="flex justify-between items-center text-emerald-600 font-semibold">
-                    <span>Discount Savings</span>
-                    <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
-                  </div>
+                  <>
+                    <div className="flex justify-between items-center text-emerald-600 font-semibold">
+                      <span>Discount Savings</span>
+                      <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
+                    </div>
+                    {hasConfiguredGst && (
+                      <div className="flex justify-between items-center">
+                        <span>Taxable Value</span>
+                        <span className="font-semibold text-slate-900 tabular-nums">
+                          {formatPrice(taxableSubtotal)}
+                        </span>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 <div className="flex justify-between items-center">
-                  <span>Shipping Fee</span>
+                  <span>Delivery Charges</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
-                    {computedShippingFee === 0 ? <span className="text-emerald-600 font-bold">FREE</span> : formatPrice(computedShippingFee)}
-                  </span>
-                </div>
-
-                <div className="flex justify-between items-center">
-                  <span>Estimated GST / Tax</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
-                    {hasUnconfiguredGst ? (
-                      <span className="text-rose-700 font-bold">GST Config Required</span>
+                    {computedShippingFee === 0 ? (
+                      <span className="text-emerald-600 font-bold">FREE</span>
                     ) : (
-                      formatPrice(taxAmount)
+                      formatPrice(computedShippingFee)
                     )}
                   </span>
                 </div>
 
+                {hasConfiguredGst && (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span>Total GST / Tax</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatPrice(taxAmount)}
+                      </span>
+                    </div>
+
+                    {gstBreakdown.length > 0 && (
+                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 space-y-1 text-[11px] text-slate-600">
+                        {gstBreakdown.map((entry) => (
+                          <div key={entry.gstRate} className="flex justify-between items-center gap-2">
+                            <span>
+                              GST @ {entry.gstRate}%{' '}
+                              <span className="text-slate-400">({formatPrice(entry.taxableAmount)} taxable)</span>
+                            </span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatPrice(entry.taxAmount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {hasUnconfiguredGst && (
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        Note: GST is calculated only for items with a configured slab ({unconfiguredGstProducts.join(', ')} excluded).
+                      </p>
+                    )}
+                  </>
+                )}
+
                 <div className="pt-3 border-t border-slate-200 flex justify-between items-baseline">
                   <div>
-                    <span className="text-sm font-extrabold text-slate-900 block">Grand Total</span>
-                    <span className="text-[11px] text-slate-400">Currency: INR (₹)</span>
+                    <span className="text-sm font-extrabold text-slate-900 block">Final Payable Total</span>
+                    <span className="text-[11px] text-slate-400">
+                      {hasConfiguredGst
+                        ? 'Includes delivery & applicable GST · INR (₹)'
+                        : 'Includes product prices & delivery · INR (₹)'}
+                    </span>
                   </div>
                   <span className="text-2xl font-black text-[#0b5c37] tabular-nums">
                     {formatPrice(finalPayableTotal)}
@@ -1765,181 +1987,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ onNavigate }) => {
           </div>
         </div>
       </div>
-
-      {/* COMPLETED ORDER CONFIRMATION MODAL */}
-      {completedOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-8 space-y-6 my-8 animate-in zoom-in-95 duration-200">
-            {/* Modal Icon and Status */}
-            <div className="text-center space-y-3">
-              <div
-                className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto shadow-md ${
-                  completedOrder.paymentStatus === 'verified'
-                    ? 'bg-emerald-50 border-2 border-emerald-300 text-emerald-600'
-                    : 'bg-amber-50 border-2 border-amber-300 text-amber-600'
-                }`}
-              >
-                {completedOrder.paymentStatus === 'verified' ? (
-                  <CheckCircle2 className="w-8 h-8" />
-                ) : (
-                  <Clock className="w-8 h-8" />
-                )}
-              </div>
-
-              <div>
-                <span
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                    completedOrder.paymentStatus === 'verified'
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      : 'bg-amber-100 text-amber-800 border border-amber-200'
-                  }`}
-                >
-                  {completedOrder.paymentStatus === 'verified'
-                    ? 'Payment Captured & Verified'
-                    : 'Payment Status: Pending Verification'}
-                </span>
-                <h2 className="text-xl font-bold text-slate-900 mt-2">
-                  {completedOrder.paymentStatus === 'verified'
-                    ? 'Order Placed & Paid Successfully!'
-                    : 'Order Placed — Awaiting Admin Verification'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Order Number:{' '}
-                  <strong className="font-mono text-slate-900 text-sm">
-                    #{completedOrder.orderNumber}
-                  </strong>
-                </p>
-              </div>
-            </div>
-
-            {/* Receipt Summary Card */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between pb-2 border-b border-slate-200">
-                <span className="text-slate-500">Payment Method:</span>
-                <strong className="font-semibold text-slate-900 capitalize">
-                  {completedOrder.paymentMethod.replace('_', ' ').toUpperCase()}
-                </strong>
-              </div>
-
-              <div className="flex justify-between pb-2 border-b border-slate-200">
-                <span className="text-slate-500">UPI Reference (UTR):</span>
-                <span className="font-mono font-bold text-slate-900 truncate max-w-[200px]">
-                  {completedOrder.transactionReference}
-                </span>
-              </div>
-
-              <div className="flex justify-between pb-2 border-b border-slate-200">
-                <span className="text-slate-500">Amount Transferred:</span>
-                <strong className="text-[#0b5c37] font-extrabold tabular-nums">
-                  {formatPrice(completedOrder.totalAmount)}
-                </strong>
-              </div>
-
-              {completedOrder.screenshotUrl && (
-                <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                  <span className="text-slate-500">Receipt Screenshot:</span>
-                  <div className="flex items-center gap-2">
-                    <img
-                      src={completedOrder.screenshotUrl}
-                      alt="Uploaded Receipt"
-                      className="w-8 h-8 rounded object-cover border border-slate-300 cursor-pointer"
-                      onClick={() => setShowScreenshotModal(true)}
-                    />
-                    <span className="text-[11px] text-emerald-700 font-bold">Uploaded</span>
-                  </div>
-                </div>
-              )}
-
-              {completedOrder.aiAnalysis && (
-                <div className="p-2.5 bg-white rounded-xl border border-slate-200 text-[11px] space-y-1">
-                  <div className="flex items-center justify-between font-bold">
-                    <span className="text-slate-700 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 text-[#0b5c37]" />
-                      <span>AI Fraud Screening:</span>
-                    </span>
-                    <span className="text-[#0b5c37] font-mono">{completedOrder.aiAnalysis.confidence_score}% Confidence</span>
-                  </div>
-                  <p className="text-slate-600 leading-normal">
-                    {completedOrder.aiAnalysis.ai_summary || 'Receipt verified authentic. Payment placed in pending admin verification.'}
-                  </p>
-                </div>
-              )}
-
-              <div className="flex justify-between pt-1">
-                <span className="text-slate-500">Order Database Record:</span>
-                <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Saved in Supabase &amp; Inventory Reserved</span>
-                </span>
-              </div>
-            </div>
-
-            {/* Explanatory Message */}
-            <div className="text-xs text-slate-600 leading-relaxed bg-amber-50/80 p-3.5 rounded-xl border border-amber-200/90 space-y-1">
-              <p className="font-bold text-amber-900">
-                Payment Submitted — Awaiting Merchant Bank Ledger Verification
-              </p>
-              <p className="text-[11px] text-amber-800 leading-normal">
-                Our store administrator will verify the 12-digit UTR (<span className="font-mono font-semibold">{completedOrder.transactionReference}</span>) against official merchant bank statements before confirming payment and dispatching your items.
-              </p>
-            </div>
-
-            {/* Actions */}
-            <div className="space-y-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setCompletedOrder(null);
-                  onNavigate('account');
-                }}
-                className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
-              >
-                <span>View Order in Customer Account</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCompletedOrder(null);
-                  onNavigate('shop');
-                }}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all cursor-pointer"
-              >
-                Continue Shopping
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ZOOM MODAL FOR SCREENSHOT */}
-      {showScreenshotModal && (screenshotPreview || completedOrder?.screenshotUrl) && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <FileImage className="w-4 h-4 text-[#0b5c37]" />
-                <span>Payment Receipt Screenshot Preview</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowScreenshotModal(false)}
-                className="text-slate-400 hover:text-slate-700 text-xs font-bold p-1"
-              >
-                ✕ Close
-              </button>
-            </div>
-            <div className="max-h-[70vh] overflow-auto rounded-xl bg-slate-900 flex items-center justify-center p-2">
-              <img
-                src={screenshotPreview || completedOrder?.screenshotUrl || ''}
-                alt="Receipt Full Preview"
-                className="max-h-[65vh] w-auto object-contain rounded"
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

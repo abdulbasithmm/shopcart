@@ -121,7 +121,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="sm:min-h-[70vh] flex items-center justify-center px-2.5 sm:px-4 py-5 sm:py-12 w-full">
+    <div className="sm:min-h-[70vh] flex items-center justify-center px-2.5 sm:px-4 py-5 sm:py-12 w-full max-w-full overflow-x-hidden">
       <div className="w-full sm:max-w-md bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 md:p-10 border border-slate-200/90 shadow-xl space-y-5 sm:space-y-6">
         {/* Brand header */}
         <div className="text-center space-y-2">

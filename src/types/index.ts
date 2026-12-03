@@ -14,6 +14,8 @@ export interface Product {
   isBestSeller?: boolean;
   isSpecialOffer?: boolean;
   isNewArrival?: boolean;
+  isActive?: boolean;
+  sku?: string;
   claimedPercentage?: number;
   discountPercentage?: number;
   badge?: string;
@@ -145,6 +147,7 @@ export interface VideoItem {
 }
 
 export type OrderStatus =
+  | 'pending_confirmation'
   | 'order_placed'
   | 'confirmed'
   | 'processing'
@@ -180,6 +183,7 @@ export interface OrderItem {
 }
 
 export type PaymentStatus =
+  | 'not_required_yet'
   | 'awaiting_payment'
   | 'screenshot_submitted'
   | 'ai_analyzed'
@@ -192,6 +196,8 @@ export type PaymentStatus =
   | 'pending';
 
 export type UpiProvider =
+  | 'whatsapp'
+  | 'whatsapp_order'
   | 'upi'
   | 'all_upi'
   | 'gpay_upi'
@@ -257,6 +263,7 @@ export interface OrderShippingAddress {
   street: string;
   apartment?: string;
   city: string;
+  district?: string;
   state: string;
   postalCode: string;
   pinCode?: string;
@@ -328,6 +335,7 @@ export type PageView =
   | 'cart'
   | 'checkout'
   | 'contact'
+  | 'track-order'
   | 'login'
   | 'register'
   | 'account'

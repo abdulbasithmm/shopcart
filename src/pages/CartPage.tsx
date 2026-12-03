@@ -16,12 +16,12 @@ import {
   Plus,
   Minus,
   Info,
+  MessageCircle,
 } from 'lucide-react';
 import { PageView, CartItem, Product } from '../types';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductImage } from '../components/common/ProductImage';
-import { PRODUCTS } from '../data/mockData';
 import { fetchProducts } from '../services/productService';
 import { formatPrice } from '../utils/format';
 
@@ -43,15 +43,23 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
     addToCart,
     subtotal,
     discountAmount,
+    taxableSubtotal,
     shippingFee,
     taxAmount,
+    gstBreakdown,
+    hasConfiguredGst,
     hasUnconfiguredGst,
     unconfiguredGstProducts,
     total,
     coupon,
     applyCoupon,
     removeCoupon,
+    refreshCartProducts,
   } = useCart();
+
+  useEffect(() => {
+    void refreshCartProducts();
+  }, [refreshCartProducts]);
 
   const [couponInput, setCouponInput] = useState('');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -82,15 +90,15 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
     }
   };
 
-  // Recommended products for empty state and recommendations row
-  const [recommendedProducts, setRecommendedProducts] = useState<Product[]>(PRODUCTS.slice(0, 4));
+  // Recommended real products from Supabase only
+  const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([]);
 
   useEffect(() => {
     let mounted = true;
     fetchProducts()
       .then((res) => {
-        if (mounted && res.products && res.products.length > 0) {
-          setRecommendedProducts(res.products.slice(0, 4));
+        if (mounted) {
+          setRecommendedProducts((res.products || []).slice(0, 4));
         }
       })
       .catch(() => {});
@@ -100,7 +108,8 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
   }, []);
 
   return (
-    <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-8 bg-white w-full">
+    <div className="w-full max-w-full overflow-x-hidden bg-white">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-8 w-full">
       {/* Breadcrumb Navigation */}
       <nav className="flex items-center gap-2 text-xs text-slate-500">
         <button
@@ -271,7 +280,8 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
             </div>
           )}
 
-          {/* Recommended for You Grid */}
+          {/* Recommended for You Grid (shown only when real catalog items exist) */}
+          {recommendedProducts.length > 0 && (
           <div className="space-y-4 pt-6 border-t border-slate-200">
             <div className="flex items-center justify-between">
               <div>
@@ -303,7 +313,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                     onClick={() => onNavigate('product', { productId: prod.id })}
                   >
                     <ProductImage product={prod} size="sm" showBadge={false} />
-                    {prod.originalPrice && (
+                    {prod.originalPrice > prod.price && (
                       <span className="absolute top-2 left-2 px-2 py-0.5 bg-rose-600 text-white text-[10px] font-bold rounded-md shadow-xs">
                         {Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)}% OFF
                       </span>
@@ -340,6 +350,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
               ))}
             </div>
           </div>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -401,7 +412,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                       </div>
 
                       <div className="space-y-1 flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-[#0b5c37]">
                             {item.product.brand}
                           </span>
@@ -410,6 +421,14 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                               In Stock ({maxStock} left)
                             </span>
                           )}
+                          {typeof item.product.gstRate === 'number' &&
+                            Number.isFinite(item.product.gstRate) &&
+                            item.product.gstRate >= 0 &&
+                            item.product.gstRate <= 100 && (
+                              <span className="text-[10px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                                GST {item.product.gstRate}%
+                              </span>
+                            )}
                         </div>
 
                         <h3
@@ -754,21 +773,46 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                   </span>
                 </div>
 
-                <div className="flex justify-between text-slate-600">
-                  <span>Estimated GST / Tax</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
-                    {hasUnconfiguredGst ? (
-                      <span className="text-amber-700 font-bold">Requires GST Config</span>
-                    ) : (
-                      formatPrice(taxAmount)
-                    )}
-                  </span>
-                </div>
-
-                {hasUnconfiguredGst && (
-                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
-                    GST rate is not yet configured for: <strong>{unconfiguredGstProducts.join(', ')}</strong>. An administrator must assign a valid GST slab before checkout.
+                {discountAmount > 0 && hasConfiguredGst && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Taxable Value</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {formatPrice(taxableSubtotal)}
+                    </span>
                   </div>
+                )}
+
+                {hasConfiguredGst && (
+                  <>
+                    <div className="flex justify-between text-slate-600">
+                      <span>GST / Tax</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatPrice(taxAmount)}
+                      </span>
+                    </div>
+
+                    {gstBreakdown.length > 0 && (
+                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 space-y-1 text-[11px] text-slate-600">
+                        {gstBreakdown.map((entry) => (
+                          <div key={entry.gstRate} className="flex justify-between items-center gap-2">
+                            <span>
+                              GST @ {entry.gstRate}%{' '}
+                              <span className="text-slate-400">({formatPrice(entry.taxableAmount)} taxable)</span>
+                            </span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatPrice(entry.taxAmount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {hasUnconfiguredGst && (
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        Note: GST is calculated only for items with a configured slab ({unconfiguredGstProducts.join(', ')} excluded).
+                      </p>
+                    )}
+                  </>
                 )}
 
                 <div className="flex justify-between items-baseline pt-4 border-t border-slate-200 text-slate-900 font-extrabold text-base">
@@ -778,7 +822,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                       {formatPrice(total)}
                     </span>
                     <span className="text-[10px] text-slate-400 font-normal">
-                      {hasUnconfiguredGst ? 'Excludes unconfigured product GST' : 'Includes tax and shipping'}
+                      {hasConfiguredGst ? 'Includes applicable GST and shipping' : 'Includes product prices and shipping'}
                     </span>
                   </div>
                 </div>
@@ -787,10 +831,10 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
               {/* Checkout CTA Button */}
               <button
                 onClick={() => onNavigate('checkout')}
-                disabled={hasUnconfiguredGst}
-                className="w-full py-4 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-extrabold rounded-2xl transition-all shadow-lg shadow-emerald-900/10 flex items-center justify-center gap-2 group cursor-pointer"
+                className="w-full py-4 bg-[#0b5c37] hover:bg-[#08482b] text-white text-sm font-extrabold rounded-2xl transition-all shadow-lg shadow-emerald-900/10 flex items-center justify-center gap-2 group cursor-pointer"
               >
-                <span>{t.cart.proceedToBuy}</span>
+                <MessageCircle className="w-4 h-4" />
+                <span>{t.cart.proceedToWhatsAppOrder}</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
 
@@ -810,15 +854,20 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              {/* Supported Payment Methods (Single ShopCart UPI) */}
+              {/* Supported Checkout Method (WhatsApp Order) */}
               <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-1.5 text-slate-700 text-[10px] font-bold">
-                <span className="px-2 py-1 rounded-lg bg-emerald-50 text-[#0b5c37] border border-emerald-200">ShopCart UPI</span>
-                <span className="px-2 py-1 rounded-lg bg-slate-50 text-slate-700 border border-slate-200">GPay · PhonePe · Paytm · BHIM</span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-[#0b5c37] border border-emerald-200">
+                  WhatsApp Checkout
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-slate-50 text-slate-700 border border-slate-200">
+                  +91 8547515968 · Instant Order Confirmation
+                </span>
               </div>
             </div>
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

@@ -66,6 +66,7 @@ import {
   Upload,
   Heart,
   EyeOff,
+  MessageCircle,
 } from 'lucide-react';
 import {
   PageView,
@@ -73,24 +74,25 @@ import {
   Order,
   OrderStatus,
   ShipmentUpdate,
-  MerchantPaymentSettings,
   AIScreenshotAnalysis,
   VideoItem,
   Review,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { PRODUCTS, CATEGORIES } from '../data/mockData';
+import { CATEGORIES } from '../data/mockData';
 import { supabase, isSupabaseConfigured, getAuthHeaders } from '../lib/supabase';
 import { formatPrice } from '../utils/format';
 import {
   createAdminProduct,
   updateAdminProduct,
   deleteAdminProduct,
+  toggleAdminProductActive,
   updateAdminStock,
   fetchProducts,
   fetchAdminProducts,
 } from '../services/productService';
+import { buildCustomerWhatsAppChatUrl } from '../utils/whatsapp';
 import { ProductImageGalleryEditor } from '../components/admin/ProductImageGalleryEditor';
 import {
   updateOrderStatus,
@@ -174,9 +176,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // Live Database States
+  // Live Database States (strictly real Supabase data — never demo fallback products)
   const [orders, setOrders] = useState<any[]>([]);
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<any[]>(CATEGORIES);
   const [customers, setCustomers] = useState<any[]>([]);
   const [paymentRecords, setPaymentRecords] = useState<any[]>([]);
@@ -199,44 +201,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
+  const [productVisibilityFilter, setProductVisibilityFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [productGstFilter, setProductGstFilter] = useState<'all' | 'missing_gst' | 'configured_gst'>('all');
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
-  const [paymentGatewayFilter, setPaymentGatewayFilter] = useState<'all' | 'all_upi' | 'gpay' | 'phonepe' | 'paytm' | 'bhim' | 'other'>('all');
+  const [paymentGatewayFilter, setPaymentGatewayFilter] = useState<
+    'all' | 'whatsapp' | 'all_upi' | 'gpay' | 'phonepe' | 'paytm' | 'bhim' | 'other'
+  >('all');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<'all' | 'pending_verification' | 'verified' | 'rejected'>('all');
   const [paymentSearchQuery, setPaymentSearchQuery] = useState('');
   const [analyticsRange, setAnalyticsRange] = useState<'7d' | '30d' | 'all'>('30d');
-
-  // Merchant UPI Settings State
-  const [merchantSettings, setMerchantSettings] = useState<MerchantPaymentSettings>({
-    merchant_upi_id: 'shopcart.merchant@okaxis',
-    merchant_name: 'Shop Cart Online Store',
-    merchant_upi_number: '+91 98765 43210',
-    qr_image_url: '/assets/aistudio/qr_eeef5752.jpeg',
-    enable_dynamic_qr: true,
-    instructions: 'Scan QR with any UPI app, enter exact order amount, complete payment, and upload receipt screenshot.',
-  });
-  const [isMerchantSettingsOpen, setIsMerchantSettingsOpen] = useState(false);
-  const [isSavingMerchantSettings, setIsSavingMerchantSettings] = useState(false);
-  const [merchantSettingsForm, setMerchantSettingsForm] = useState<MerchantPaymentSettings>({
-    merchant_upi_id: 'shopcart.merchant@okaxis',
-    merchant_name: 'Shop Cart Online Store',
-    merchant_upi_number: '+91 98765 43210',
-    qr_image_url: '/assets/aistudio/qr_eeef5752.jpeg',
-    enable_dynamic_qr: true,
-    instructions: 'Scan QR with any UPI app, enter exact order amount, complete payment, and upload receipt screenshot.',
-  });
-
-  // Fetch real merchant settings on mount
-  useEffect(() => {
-    fetch('/api/payments/merchant-settings')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && data.merchant_upi_id) {
-          setMerchantSettings(data);
-          setMerchantSettingsForm(data);
-        }
-      })
-      .catch((err) => console.warn('Could not load merchant settings in admin:', err));
-  }, []);
 
   // Screenshot Request & Zoom Modal State
   const [requestingScreenshotOrder, setRequestingScreenshotOrder] = useState<any | null>(null);
@@ -308,6 +281,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [prodForm, setProdForm] = useState({
     name: '',
     brand: '',
+    sku: '',
     category: 'Electronics',
     price: 1999,
     originalPrice: 2499,
@@ -318,17 +292,94 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     badge: 'New',
     shortDescription: '',
     fullDescription: '',
+    specsText: '',
+    colorsText: 'Black, Silver',
+    sizesText: '',
+    isActive: true,
+    isFeatured: false,
+    isBestSeller: false,
+    isSpecialOffer: false,
   });
   const [prodImages, setProdImages] = useState<string[]>(['', '', '', '']);
   const [editingProductImages, setEditingProductImages] = useState<string[]>(['', '', '', '']);
+  const [editSpecsText, setEditSpecsText] = useState('');
+  const [editColorsText, setEditColorsText] = useState('');
+  const [editSizesText, setEditSizesText] = useState('');
+
+  const parseSpecsText = (text: string): Record<string, string> => {
+    const result: Record<string, string> = {};
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .forEach((line) => {
+        const sepIdx = line.indexOf(':');
+        if (sepIdx > 0) {
+          const key = line.slice(0, sepIdx).trim();
+          const val = line.slice(sepIdx + 1).trim();
+          if (key && val) result[key] = val;
+        }
+      });
+    return result;
+  };
+
+  const formatSpecsText = (specs?: Record<string, string>): string => {
+    if (!specs || typeof specs !== 'object') return '';
+    return Object.entries(specs)
+      .filter(([k, v]) => k && v)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
+  };
+
+  const COLOR_HEX_MAP: Record<string, string> = {
+    black: '#111827',
+    white: '#f8fafc',
+    silver: '#94a3b8',
+    grey: '#64748b',
+    gray: '#64748b',
+    blue: '#2563eb',
+    navy: '#1e3a8a',
+    green: '#0b5c37',
+    emerald: '#0b5c37',
+    red: '#dc2626',
+    gold: '#d97706',
+    pink: '#ec4899',
+    brown: '#78350f',
+    beige: '#d6d3d1',
+  };
+
+  const parseColorsText = (text: string): { name: string; hex: string }[] => {
+    const names = text
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (names.length === 0) return [{ name: 'Standard', hex: '#0b5c37' }];
+    return names.map((name) => ({
+      name,
+      hex: COLOR_HEX_MAP[name.toLowerCase()] || '#0b5c37',
+    }));
+  };
+
+  const parseSizesText = (text: string): string[] | undefined => {
+    const sizes = text
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return sizes.length > 0 ? sizes : undefined;
+  };
 
   const handleStartEditProduct = (p: Product) => {
-    setEditingProduct(p);
+    setEditingProduct({ ...p, isActive: p.isActive !== false });
     const existingImgs = Array.isArray(p.images) && p.images.length > 0
       ? [...p.images]
       : (p.image ? [p.image] : []);
     while (existingImgs.length < 4) existingImgs.push('');
     setEditingProductImages(existingImgs.slice(0, 4));
+    setEditSpecsText(formatSpecsText(p.specs));
+    setEditColorsText(
+      Array.isArray(p.colors) && p.colors.length > 0 ? p.colors.map((c) => c.name).join(', ') : ''
+    );
+    setEditSizesText(Array.isArray(p.sizes) && p.sizes.length > 0 ? p.sizes.join(', ') : '');
   };
 
   // Category Add State
@@ -368,11 +419,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         const adminOrders = await fetchAllAdminOrders({ includeArchived: true });
         setOrders(adminOrders);
 
-        // 2. Fetch Products for Admin (all products including drafts, ordered newest first)
+        // 2. Fetch Products for Admin (all products including archived, ordered newest first)
         const prodRes = await fetchAdminProducts();
-        if (prodRes.products && prodRes.products.length > 0) {
-          setProducts(prodRes.products);
-        }
+        setProducts(prodRes.products || []);
 
         // 3. Fetch Categories
         const { data: catsData } = await supabase
@@ -510,9 +559,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const pendingUpiPayments = useMemo(() => {
     return orders.filter((ord) => {
       const pay = ord.payment_records?.[0] || {};
-      const pMethod = ord.paymentMethod || pay.payment_method;
-      const isVerified = pay.payment_status === 'verified' || ord.paymentStatus === 'verified';
-      return (pMethod === 'gpay_qr' || pMethod === 'cash_on_delivery') && !isVerified;
+      const rawStatus = (pay.payment_status || ord.paymentStatus || '').toLowerCase();
+      const ordStatus = (ord.status || '').toLowerCase();
+      const isVerified = rawStatus === 'verified';
+      const isRejected =
+        rawStatus === 'rejected' ||
+        rawStatus === 'failed' ||
+        ordStatus === 'cancelled' ||
+        ordStatus === 'refunded';
+      return !isVerified && !isRejected;
     });
   }, [orders]);
 
@@ -547,15 +602,36 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     });
   }, [orders, orderStatusFilter, orderSearchQuery, orderViewMode]);
 
+  const hasValidProductGst = (p: Product) =>
+    typeof p.gstRate === 'number' && Number.isFinite(p.gstRate) && p.gstRate >= 0 && p.gstRate <= 100;
+
+  const missingGstProducts = useMemo(() => {
+    return products.filter((p) => !hasValidProductGst(p));
+  }, [products]);
+
   // Filtered products
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       const catMatch = productCategoryFilter === 'all' || p.category === productCategoryFilter;
+      const isProdActive = p.isActive !== false;
+      const visibilityMatch =
+        productVisibilityFilter === 'all' ||
+        (productVisibilityFilter === 'active' && isProdActive) ||
+        (productVisibilityFilter === 'archived' && !isProdActive);
+      const gstConfigured = hasValidProductGst(p);
+      const gstMatch =
+        productGstFilter === 'all' ||
+        (productGstFilter === 'missing_gst' && !gstConfigured) ||
+        (productGstFilter === 'configured_gst' && gstConfigured);
       const q = productSearchQuery.toLowerCase();
-      const searchMatch = !q || p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q);
-      return catMatch && searchMatch;
+      const searchMatch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q);
+      return catMatch && visibilityMatch && gstMatch && searchMatch;
     });
-  }, [products, productCategoryFilter, productSearchQuery]);
+  }, [products, productCategoryFilter, productVisibilityFilter, productGstFilter, productSearchQuery]);
 
   // Filtered customers
   const filteredCustomers = useMemo(() => {
@@ -581,8 +657,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const isRejected = rawStatus === 'rejected' || rawStatus === 'failed' || orderStatus === 'cancelled';
       const isPending = !isVerified && !isRejected;
 
-      // 1. Filter by Gateway (ShopCart UPI & historical UPI methods)
-      if (paymentGatewayFilter === 'all_upi') {
+      // 1. Filter by Checkout / Payment Method (WhatsApp Checkout & historical UPI methods)
+      const isWhatsapp =
+        method.includes('whatsapp') ||
+        (!method && !(pay.transaction_reference || ord.transactionReference));
+      if (paymentGatewayFilter === 'whatsapp') {
+        if (!isWhatsapp) return false;
+      } else if (paymentGatewayFilter === 'all_upi') {
         if (!method.includes('upi') && !method.includes('universal')) return false;
       } else if (paymentGatewayFilter === 'gpay') {
         if (!method.includes('gpay')) return false;
@@ -593,7 +674,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       } else if (paymentGatewayFilter === 'bhim') {
         if (!method.includes('bhim')) return false;
       } else if (paymentGatewayFilter === 'other') {
-        if (method.includes('gpay') || method.includes('phonepe') || method.includes('paytm') || method.includes('bhim')) return false;
+        if (
+          isWhatsapp ||
+          method.includes('gpay') ||
+          method.includes('phonepe') ||
+          method.includes('paytm') ||
+          method.includes('bhim')
+        )
+          return false;
       }
 
       // 2. Filter by Payment Status
@@ -1148,6 +1236,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {
           name: prodForm.name.trim(),
           brand: prodForm.brand.trim(),
+          sku: prodForm.sku.trim() || undefined,
           category: prodForm.category,
           price: Number(prodForm.price),
           originalPrice: Number(prodForm.originalPrice),
@@ -1156,6 +1245,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           badge: prodForm.badge,
           shortDescription: prodForm.shortDescription || 'Curated premium product by Shop Cart.',
           fullDescription: prodForm.fullDescription || 'Crafted with precision and premium materials.',
+          specs: parseSpecsText(prodForm.specsText),
+          colors: parseColorsText(prodForm.colorsText),
+          sizes: parseSizesText(prodForm.sizesText),
+          isActive: prodForm.isActive,
+          isFeatured: prodForm.isFeatured,
+          isBestSeller: prodForm.isBestSeller,
+          isSpecialOffer: prodForm.isSpecialOffer,
           visualType: prodForm.visualType as any,
           images: cleanImages,
           image: cleanImages[0] || undefined,
@@ -1164,13 +1260,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       );
 
       if (res.success && res.product) {
-        showToast(`Product "${res.product.name}" created and synced with Supabase!`, 'success');
+        showToast(`Product "${res.product.name}" created with ${res.product.gstRate}% GST and synced with Supabase!`, 'success');
         setProducts((prev) => [res.product!, ...prev.filter((p) => p.id !== res.product!.id)]);
         setIsAddProductOpen(false);
         setProdImages(['', '', '', '']);
         setProdForm({
           name: '',
           brand: '',
+          sku: '',
           category: 'Electronics',
           price: 1999,
           originalPrice: 2499,
@@ -1181,7 +1278,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           badge: 'New',
           shortDescription: '',
           fullDescription: '',
+          specsText: '',
+          colorsText: 'Black, Silver',
+          sizesText: '',
+          isActive: true,
+          isFeatured: false,
+          isBestSeller: false,
+          isSpecialOffer: false,
         });
+        window.dispatchEvent(new CustomEvent('shopcart-products-updated'));
         loadAdminData();
       } else if (res.success) {
         showToast(`Product "${prodForm.name}" created and synced with Supabase!`, 'success');
@@ -1190,6 +1295,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         setProdForm({
           name: '',
           brand: '',
+          sku: '',
           category: 'Electronics',
           price: 1999,
           originalPrice: 2499,
@@ -1200,7 +1306,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           badge: 'New',
           shortDescription: '',
           fullDescription: '',
+          specsText: '',
+          colorsText: 'Black, Silver',
+          sizesText: '',
+          isActive: true,
+          isFeatured: false,
+          isBestSeller: false,
+          isSpecialOffer: false,
         });
+        window.dispatchEvent(new CustomEvent('shopcart-products-updated'));
         loadAdminData();
       } else {
         showToast(res.error || 'Failed to create product in database', 'error');
@@ -1215,13 +1329,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     e.preventDefault();
     if (!editingProduct) return;
 
+    const rawEditGst = editingProduct.gstRate as any;
     const parsedEditGstRate =
-      editingProduct.gstRate === undefined || editingProduct.gstRate === null
+      rawEditGst === undefined || rawEditGst === null || rawEditGst === ''
         ? null
-        : Number(editingProduct.gstRate);
+        : Number(rawEditGst);
 
     if (parsedEditGstRate === null || !Number.isFinite(parsedEditGstRate) || parsedEditGstRate < 0 || parsedEditGstRate > 100) {
-      showToast('Please select an explicit GST slab (0%, 5%, 12%, 18%, or 28%) for this product.', 'error');
+      showToast('Please enter or select a valid GST rate (0% to 100%, e.g. 0, 5, 12, 18, 28) for this product.', 'error');
       return;
     }
 
@@ -1232,6 +1347,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {
           name: editingProduct.name,
           brand: editingProduct.brand,
+          sku: editingProduct.sku?.trim() || undefined,
           category: editingProduct.category,
           price: Number(editingProduct.price),
           originalPrice: Number(editingProduct.originalPrice),
@@ -1240,6 +1356,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           badge: editingProduct.badge,
           shortDescription: editingProduct.shortDescription,
           fullDescription: editingProduct.fullDescription,
+          specs: parseSpecsText(editSpecsText),
+          colors: parseColorsText(editColorsText),
+          sizes: parseSizesText(editSizesText),
+          isActive: editingProduct.isActive !== false,
+          isFeatured: Boolean(editingProduct.isFeatured),
+          isBestSeller: Boolean(editingProduct.isBestSeller),
+          isSpecialOffer: Boolean(editingProduct.isSpecialOffer),
           visualType: editingProduct.visualType,
           images: cleanImages,
           image: cleanImages[0] || undefined,
@@ -1247,27 +1370,42 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         Number(editingProduct.stockCount)
       );
 
-      if (res.success) {
-        showToast(`Product "${editingProduct.name}" updated successfully!`, 'success');
-        if (res.product) {
-          setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? res.product! : p)));
-        } else {
-          setProducts((prev) =>
-            prev.map((p) =>
-              p.id === editingProduct.id
-                ? { ...p, ...editingProduct, images: cleanImages, image: cleanImages[0] }
-                : p
-            )
-          );
-        }
+      if (res.success && res.product) {
+        showToast(`Product "${res.product.name}" updated (${res.product.gstRate}% GST saved to Supabase)!`, 'success');
+        setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? res.product! : p)));
         setEditingProduct(null);
         setEditingProductImages(['', '', '', '']);
+        window.dispatchEvent(new CustomEvent('shopcart-products-updated'));
         loadAdminData();
       } else {
-        showToast(res.error || 'Failed to update product', 'error');
+        showToast(res.error || 'Failed to update product in Supabase', 'error');
       }
     } catch (err: any) {
       showToast(err.message || 'Error updating product', 'error');
+    }
+  };
+
+  // Archive / Unarchive Product Handler
+  const handleToggleProductActive = async (prod: Product) => {
+    const nextActive = prod.isActive === false;
+    try {
+      const res = await toggleAdminProductActive(prod.id, nextActive);
+      if (res.success) {
+        setProducts((prev) =>
+          prev.map((p) => (p.id === prod.id ? { ...p, isActive: nextActive } : p))
+        );
+        showToast(
+          nextActive
+            ? `Product "${prod.name}" restored to storefront.`
+            : `Product "${prod.name}" archived and hidden from storefront.`,
+          'success'
+        );
+        window.dispatchEvent(new CustomEvent('shopcart-products-updated'));
+      } else {
+        showToast(res.error || 'Failed to update product visibility', 'error');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Error updating product visibility', 'error');
     }
   };
 
@@ -1280,6 +1418,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         showToast('Product removed from catalog', 'success');
         setProducts((prev) => prev.filter((p) => p.id !== deletingProductId));
         setDeletingProductId(null);
+        window.dispatchEvent(new CustomEvent('shopcart-products-updated'));
         loadAdminData();
       } else {
         showToast(res.error || 'Failed to delete product', 'error');
@@ -1490,31 +1629,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // Save Merchant UPI Settings Handler
-  const handleSaveMerchantSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingMerchantSettings(true);
-    try {
-      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
-      const res = await fetch('/api/admin/merchant-settings', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(merchantSettingsForm),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && data.settings) {
-        setMerchantSettings(data.settings);
-        showToast('Merchant payment configuration saved successfully!', 'success');
-        setIsMerchantSettingsOpen(false);
-      } else {
-        showToast(data.error || `Failed to save merchant settings (HTTP ${res.status})`, 'error');
-      }
-    } catch (err: any) {
-      showToast(err.message || 'Error saving merchant settings', 'error');
-    } finally {
-      setIsSavingMerchantSettings(false);
-    }
-  };
+  // Historical payment screenshot request handler
 
   // Request Replacement Screenshot Handler
   const handleSendScreenshotRequest = async () => {
@@ -1750,7 +1865,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row font-sans selection:bg-emerald-500 selection:text-white">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 flex flex-col md:flex-row font-sans selection:bg-emerald-500 selection:text-white">
       {/* --------------------------------------------------------------------- */}
       {/* MOBILE TOP BAR (FOR SMALL SCREENS & TABLETS) */}
       {/* --------------------------------------------------------------------- */}
@@ -2124,19 +2239,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
 
-            {/* Quick Action Banner: UPI Verification & Security Warning */}
+            {/* Quick Action Banner: Pending Order Confirmation & Verification */}
             {pendingUpiPayments.length > 0 && (
               <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 text-amber-700 flex items-center justify-center shrink-0">
-                    <QrCode className="w-5 h-5" />
+                    <MessageCircle className="w-5 h-5" />
                   </div>
                   <div className="space-y-0.5">
                     <h3 className="text-xs font-bold text-amber-900">
-                      {pendingUpiPayments.length} Google Pay UPI QR Payment(s) Awaiting Verification
+                      {pendingUpiPayments.length} Order(s) Awaiting Confirmation &amp; Payment Verification
                     </h3>
                     <p className="text-[11px] text-amber-800 max-w-xl">
-                      Confirm that the 12-digit UTR transaction reference matches incoming credits in your merchant bank statement before releasing shipments.
+                      Confirm incoming WhatsApp orders and verify payment settlement before dispatching shipments.
                     </p>
                   </div>
                 </div>
@@ -2145,7 +2260,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   onClick={() => handleSelectSection('payments')}
                   className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer"
                 >
-                  Review Payments ({pendingUpiPayments.length})
+                  Review Pending ({pendingUpiPayments.length})
                 </button>
               </div>
             )}
@@ -2181,8 +2296,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {orders.slice(0, 5).map((ord) => {
                       const pay = ord.payment_records?.[0] || {};
                       const isVerified = pay.payment_status === 'verified' || ord.paymentStatus === 'verified';
-                      const pMethod = ord.paymentMethod || pay.payment_method;
-                      const ref = pay.transaction_reference || ord.transactionReference || 'N/A';
+                      const pMethod = (ord.paymentMethod || pay.payment_method || '').toLowerCase();
+                      const ref = pay.transaction_reference || ord.transactionReference || '';
+                      const isWhatsapp = pMethod.includes('whatsapp') || (!pMethod && !ref);
+                      const methodLabel = isWhatsapp
+                        ? 'WhatsApp Order'
+                        : pMethod.includes('phonepe')
+                        ? 'PhonePe'
+                        : pMethod.includes('paytm')
+                        ? 'Paytm'
+                        : 'UPI';
 
                       return (
                         <tr key={ord.id || ord.order_number} className="hover:bg-slate-50/70 transition-colors">
@@ -2193,7 +2316,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             {ord.shipping_address?.fullName || ord.guest_email || 'Customer'}
                           </td>
                           <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">
-                            {(pMethod.includes('phonepe') ? 'PhonePe' : 'Google Pay')} · {ref}
+                            {methodLabel}
+                            {ref ? ` · ${ref}` : ''}
                           </td>
                           <td className="py-3 px-4 font-bold text-[#0b5c37] tabular-nums">
                             {formatPrice(ord.total_amount)}
@@ -2206,12 +2330,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   : 'bg-amber-50 text-amber-700 border border-amber-200'
                               }`}
                             >
-                              {isVerified ? 'Paid' : 'Pending Check'}
+                              {isVerified ? 'Paid' : 'Pending Confirmation'}
                             </span>
                           </td>
                           <td className="py-3 px-4">
                             <span className="capitalize px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                              {ord.status?.replace('_', ' ') || 'pending'}
+                              {ord.status === 'order_placed'
+                                ? 'Pending Confirmation'
+                                : ord.status?.replace(/_/g, ' ') || 'pending'}
                             </span>
                           </td>
                         </tr>
@@ -2292,7 +2418,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
                 {[
                   { id: 'all', label: 'All Orders' },
-                  { id: 'order_placed', label: 'Order Placed' },
+                  { id: 'pending_confirmation', label: 'Pending Confirmation' },
                   { id: 'confirmed', label: 'Confirmed' },
                   { id: 'processing', label: 'Processing' },
                   { id: 'shipped', label: 'Shipped' },
@@ -2324,7 +2450,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <tr>
                       <th className="py-3.5 px-4">Order # &amp; Date</th>
                       <th className="py-3.5 px-4">Customer Details</th>
-                      <th className="py-3.5 px-4">Payment Method &amp; UTR</th>
+                      <th className="py-3.5 px-4">Checkout Method &amp; Ref</th>
                       <th className="py-3.5 px-4">Grand Total</th>
                       <th className="py-3.5 px-4">Logistics &amp; ETA</th>
                       <th className="py-3.5 px-4">Payment Status</th>
@@ -2342,13 +2468,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     ) : (
                       filteredOrders.map((ord) => {
                         const pay = ord.payment_records?.[0] || {};
-                        const pMethod = (ord.paymentMethod || pay.payment_method || 'all_upi').toLowerCase();
+                        const rawMethod = (ord.paymentMethod || pay.payment_method || '').toLowerCase();
+                        const rawRef = pay.transaction_reference || ord.transactionReference || '';
+                        const isWhatsappOrder = rawMethod.includes('whatsapp') || (!rawMethod && !rawRef);
+                        const pMethod = rawMethod || (isWhatsappOrder ? 'whatsapp' : 'all_upi');
                         const pStatus = (pay.payment_status || ord.paymentStatus || 'pending_admin_verification').toLowerCase();
                         const isVerified = pStatus === 'verified';
                         const isRefunded = pStatus === 'refunded' || ord.status === 'refunded';
                         const isFailed = pStatus === 'failed' || pStatus === 'rejected';
                         const isPending = !isVerified && !isRefunded && !isFailed;
-                        const ref = pay.transaction_reference || ord.transactionReference || 'N/A';
+                        const ref = rawRef || (isWhatsappOrder ? '' : 'N/A');
                         const currentStatus = normalizeOrderStatus(ord.status);
 
                         const formattedDate = ord.created_at
@@ -2394,30 +2523,66 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <td className="py-3.5 px-4">
                               <div className="font-bold text-slate-900">{customerName}</div>
                               {customerPhone && (
-                                <div className="text-[11px] text-slate-600 flex items-center gap-1">
-                                  <Phone className="w-3 h-3 text-slate-400" />
-                                  <span>{customerPhone}</span>
+                                <div className="text-[11px] text-slate-600 flex items-center gap-1.5 flex-wrap">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Phone className="w-3 h-3 text-slate-400" />
+                                    <span>{customerPhone}</span>
+                                  </span>
+                                  {(() => {
+                                    const waChatUrl = buildCustomerWhatsAppChatUrl(
+                                      customerPhone,
+                                      `Hello ${customerName}, regarding your Shopcart Order #${ord.order_number || ord.id?.slice(0, 8)}:`
+                                    );
+                                    return waChatUrl ? (
+                                      <a
+                                        href={waChatUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] border border-emerald-200 text-[10px] font-bold transition-colors"
+                                        title={`Chat with ${customerName} on WhatsApp`}
+                                      >
+                                        <MessageCircle className="w-2.5 h-2.5" />
+                                        <span>WhatsApp</span>
+                                      </a>
+                                    ) : null;
+                                  })()}
                                 </div>
                               )}
                               {customerEmail && (
-                                <div className="text-[10px] text-slate-400 truncate max-w-[140px]">
+                                <div className="text-[10px] text-slate-400 truncate max-w-[160px]">
                                   {customerEmail}
+                                </div>
+                              )}
+                              {(ord.shipping_address?.city || ord.shipping_address?.state) && (
+                                <div className="text-[10px] text-slate-500 truncate max-w-[170px]">
+                                  {[ord.shipping_address?.city, ord.shipping_address?.state, ord.shipping_address?.country]
+                                    .filter(Boolean)
+                                    .join(', ')}
                                 </div>
                               )}
                             </td>
                             <td className="py-3.5 px-4">
                               <span className="font-semibold text-slate-800 uppercase text-[11px] block">
-                                {pMethod.includes('phonepe')
+                                {isWhatsappOrder
+                                  ? 'WhatsApp Order'
+                                  : pMethod.includes('phonepe')
                                   ? 'PhonePe (UPI)'
                                   : pMethod.includes('gpay') || pMethod.includes('google')
                                   ? 'Google Pay (UPI)'
                                   : pMethod.includes('paytm')
                                   ? 'Paytm (UPI)'
-                                  : 'ShopCart UPI'}
+                                  : 'Legacy UPI'}
                               </span>
-                              <span className="text-[10px] font-mono text-slate-500 truncate max-w-[130px] block" title={ref}>
-                                UTR: {ref}
-                              </span>
+                              {isWhatsappOrder ? (
+                                <span className="text-[10px] text-emerald-700 font-medium block">
+                                  {(ord.order_items || []).length} item{(ord.order_items || []).length === 1 ? '' : 's'} · WhatsApp
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-mono text-slate-500 truncate max-w-[130px] block" title={ref}>
+                                  UTR: {ref}
+                                </span>
+                              )}
                             </td>
                             <td className="py-3.5 px-4 font-extrabold text-[#0b5c37] tabular-nums text-sm">
                               {formatPrice(Number(ord.total_amount))}
@@ -2449,7 +2614,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               {isPending && (
                                 <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200">
                                   <Clock className="w-3 h-3" />
-                                  <span>Pending</span>
+                                  <span>{pStatus === 'not_required_yet' || isWhatsappOrder ? 'Not Required Yet' : 'Pending'}</span>
                                 </span>
                               )}
                               {isFailed && (
@@ -2467,11 +2632,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </td>
                             <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                               <select
-                                value={currentStatus}
+                                value={currentStatus === 'order_placed' ? 'pending_confirmation' : currentStatus}
                                 onChange={(e) => handleUpdateOrderStatus(ord.id || ord.order_number, e.target.value)}
                                 className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer font-medium"
                               >
-                                <option value="order_placed">Order Placed</option>
+                                <option value="pending_confirmation">Pending Confirmation</option>
                                 <option value="confirmed">Confirmed</option>
                                 <option value="processing">Processing</option>
                                 <option value="shipped">Shipped</option>
@@ -2487,9 +2652,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   type="button"
                                   onClick={() => setVerifyingOrder(ord)}
                                   className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] rounded-lg shadow-2xs transition-colors cursor-pointer"
-                                  title="Verify bank credit & mark as paid"
+                                  title={isWhatsappOrder ? 'Confirm order & mark paid' : 'Verify payment & mark paid'}
                                 >
-                                  Verify UPI
+                                  {isWhatsappOrder ? 'Confirm / Mark Paid' : 'Verify Payment'}
                                 </button>
                               )}
                               <button
@@ -2541,6 +2706,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* ===================================================================== */}
         {activeSection === 'products' && (
           <div className="space-y-5">
+            {missingGstProducts.length > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">
+                      {missingGstProducts.length} product{missingGstProducts.length === 1 ? ' is' : 's are'} missing GST Rate configuration
+                    </p>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      These products do not have a GST slab configured ({missingGstProducts.slice(0, 3).map((p) => p.name).join(', ')}
+                      {missingGstProducts.length > 3 ? ` +${missingGstProducts.length - 3} more` : ''}). Assign a slab if GST applies; click any &quot;Missing GST&quot; badge below to edit.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProductGstFilter((prev) => (prev === 'missing_gst' ? 'all' : 'missing_gst'))
+                  }
+                  className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+                >
+                  {productGstFilter === 'missing_gst'
+                    ? 'Show All Products'
+                    : `Filter Missing GST (${missingGstProducts.length})`}
+                </button>
+              </div>
+            )}
+
             {/* Filter & Search Bar */}
             <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
               <div className="relative w-full sm:w-72">
@@ -2554,7 +2747,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               </div>
 
-              <div className="flex items-center gap-3 w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <select
+                  value={productVisibilityFilter}
+                  onChange={(e) => setProductVisibilityFilter(e.target.value as any)}
+                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                >
+                  <option value="all">All Visibility ({products.length})</option>
+                  <option value="active">Active ({products.filter((p) => p.isActive !== false).length})</option>
+                  <option value="archived">Archived ({products.filter((p) => p.isActive === false).length})</option>
+                </select>
+
+                <select
+                  value={productGstFilter}
+                  onChange={(e) => setProductGstFilter(e.target.value as any)}
+                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                >
+                  <option value="all">All GST Statuses</option>
+                  <option value="missing_gst">Missing GST ({missingGstProducts.length})</option>
+                  <option value="configured_gst">GST Configured ({products.length - missingGstProducts.length})</option>
+                </select>
+
                 <select
                   value={productCategoryFilter}
                   onChange={(e) => setProductCategoryFilter(e.target.value)}
@@ -2587,6 +2800,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3.5 px-4">Product</th>
                       <th className="py-3.5 px-4">Category</th>
                       <th className="py-3.5 px-4">Price / Disc.</th>
+                      <th className="py-3.5 px-4">GST Slab</th>
                       <th className="py-3.5 px-4">Stock Count</th>
                       <th className="py-3.5 px-4">Rating</th>
                       <th className="py-3.5 px-4">Status</th>
@@ -2594,8 +2808,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredProducts.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                    {filteredProducts.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-12 text-center text-xs text-slate-500">
+                          {products.length === 0
+                            ? 'No products in Supabase yet. Click "New Product" to add your first real product.'
+                            : 'No products match the current filters.'}
+                        </td>
+                      </tr>
+                    ) : (
+                    filteredProducts.map((p) => {
+                      const isProdActive = p.isActive !== false;
+                      return (
+                      <tr key={p.id} className={`hover:bg-slate-50/70 transition-colors ${!isProdActive ? 'opacity-70 bg-slate-50/40' : ''}`}>
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center font-bold text-[#0b5c37] text-xs shrink-0 overflow-hidden">
@@ -2611,7 +2836,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </div>
                             <div>
                               <div className="font-bold text-slate-900 line-clamp-1">{p.name}</div>
-                              <div className="text-[11px] text-slate-500">{p.brand}</div>
+                              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                                <span>{p.brand}</span>
+                                {p.sku && <span className="font-mono text-[10px] text-slate-400">· SKU: {p.sku}</span>}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -2620,8 +2848,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <div className="font-bold text-slate-900">{formatPrice(p.price)}</div>
                           {p.originalPrice > p.price && (
                             <div className="text-[10px] text-slate-400 line-through">
-                              ${p.originalPrice}
+                              {formatPrice(p.originalPrice)}
                             </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 tabular-nums">
+                          {hasValidProductGst(p) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditProduct(p)}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                              title="Edit product GST rate"
+                            >
+                              {p.gstRate}% GST
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditProduct(p)}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer inline-flex items-center gap-1"
+                              title="Click to assign GST rate"
+                            >
+                              <AlertCircle className="w-3 h-3" />
+                              <span>Missing GST</span>
+                            </button>
                           )}
                         </td>
                         <td className="py-3.5 px-4 tabular-nums">
@@ -2635,12 +2885,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </td>
                         <td className="py-3.5 px-4 text-amber-500 font-semibold">★ {p.rating}</td>
                         <td className="py-3.5 px-4">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Active
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              isProdActive
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-300'
+                            }`}
+                          >
+                            {isProdActive ? 'Active' : 'Archived'}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right space-x-1.5">
+                        <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
                           <button
+                            type="button"
                             onClick={() => {
                               setRestockProduct(p);
                               setRestockAmount(10);
@@ -2651,6 +2908,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <Boxes className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
+                            onClick={() => handleToggleProductActive(p)}
+                            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                              isProdActive
+                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-700'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                            }`}
+                            title={isProdActive ? 'Archive Product (hide from storefront)' : 'Unarchive Product (restore to storefront)'}
+                          >
+                            {isProdActive ? <Archive className="w-3.5 h-3.5" /> : <ArchiveRestore className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleStartEditProduct(p)}
                             className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
                             title="Edit Product"
@@ -2658,6 +2928,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <Edit className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => setDeletingProductId(p.id)}
                             className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
                             title="Delete Product"
@@ -2666,7 +2937,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -3020,38 +3293,28 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center justify-center">
-                    <QrCode className="w-5 h-5" />
+                    <MessageCircle className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-sm text-slate-900">ShopCart UPI Payment Reconciliation Hub</h3>
+                    <h3 className="font-bold text-sm text-slate-900">Order Confirmation &amp; Payment Hub</h3>
                     <p className="text-xs text-slate-500">
-                      Audit settlements, AI advisory fraud screening, and manually verify 12-digit UTRs
+                      Confirm WhatsApp checkout orders, mark payments paid, and audit historical UPI transactions
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setMerchantSettingsForm({ ...merchantSettings });
-                      setIsMerchantSettingsOpen(true);
-                    }}
-                    className="px-3 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                    <span>Merchant UPI Settings</span>
-                  </button>
-
-                  {/* Gateway Filter Tabs */}
+                  {/* Gateway Filter Tabs (WhatsApp primary + historical read-only audit filters) */}
                   <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
                     {[
-                      { id: 'all', label: 'All Gateways' },
-                      { id: 'all_upi', label: 'ShopCart UPI' },
+                      { id: 'all', label: 'All Methods' },
+                      { id: 'whatsapp', label: 'WhatsApp Orders' },
+                      { id: 'all_upi', label: 'Legacy UPI' },
                       { id: 'gpay', label: 'Google Pay' },
                       { id: 'phonepe', label: 'PhonePe' },
                       { id: 'paytm', label: 'Paytm' },
                       { id: 'bhim', label: 'BHIM' },
-                      { id: 'other', label: 'Other UPI' },
+                      { id: 'other', label: 'Other' },
                     ].map((tab) => (
                       <button
                         key={tab.id}
@@ -3121,7 +3384,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
-                  <strong>Strict Fraud Prevention Protocol:</strong> AI screenshot analysis is a preliminary fraud screening tool only. All customer payments remain in <em>Pending Verification</em> until an administrator independently reconciles the 12-digit UTR reference against the official merchant bank ledger. Orders are never dispatched prior to bank confirmation.
+                  <strong>Order &amp; Payment Verification Protocol:</strong> WhatsApp checkout orders (+91 8547515968) remain in <em>Pending Confirmation</em> until an administrator confirms the customer message, collects settlement, and manually marks the order as <strong>Paid / Confirmed</strong>. Historical UPI orders still display their 12-digit UTR for audit.
                 </p>
               </div>
             </div>
@@ -3134,10 +3397,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <tr>
                       <th className="py-3 px-4">Customer Name</th>
                       <th className="py-3 px-4">Order ID</th>
-                      <th className="py-3 px-4">Gateway</th>
-                      <th className="py-3 px-4">Screenshot</th>
-                      <th className="py-3 px-4">AI Fraud Check</th>
-                      <th className="py-3 px-4">12-Digit UTR</th>
+                      <th className="py-3 px-4">Method</th>
+                      <th className="py-3 px-4">Evidence</th>
+                      <th className="py-3 px-4">Audit Check</th>
+                      <th className="py-3 px-4">Reference / UTR</th>
                       <th className="py-3 px-4">Amount</th>
                       <th className="py-3 px-4">Date</th>
                       <th className="py-3 px-4">Status</th>
@@ -3148,13 +3411,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {filteredPaymentOrders.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-12 text-center text-xs text-slate-400">
-                          No UPI payment records found matching the active filters.
+                          No orders or payment records found matching the active filters.
                         </td>
                       </tr>
                     ) : (
                       filteredPaymentOrders.map((ord) => {
                         const pay = ord.payment_records?.[0] || {};
-                        const pMethod = (ord.paymentMethod || pay.payment_method || 'all_upi').toLowerCase();
+                        const pMethod = (ord.paymentMethod || pay.payment_method || '').toLowerCase();
+                        const utrRef = pay.transaction_reference || ord.transactionReference || '';
+                        const isWhatsapp = pMethod.includes('whatsapp') || (!pMethod && !utrRef);
                         const isPhonePe = pMethod.includes('phonepe');
                         const isGPay = pMethod.includes('gpay');
                         const isPaytm = pMethod.includes('paytm');
@@ -3166,7 +3431,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         const isRejected = rawStatus === 'rejected' || rawStatus === 'failed' || ordStatus === 'cancelled';
                         const isPending = !isVerified && !isRejected;
 
-                        const utrRef = pay.transaction_reference || ord.transactionReference || 'N/A';
+                        const displayUtr = utrRef || (isWhatsapp ? 'WhatsApp Direct' : 'N/A');
                         const custName = ord.shipping_address?.fullName || ord.customer_name || 'Customer';
                         const custEmail = ord.guest_email || ord.user_id || 'N/A';
                         const submissionDate = ord.created_at ? new Date(ord.created_at).toLocaleDateString() : 'Recent';
@@ -3194,7 +3459,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                             {/* Payment Method */}
                             <td className="py-3.5 px-4 whitespace-nowrap">
-                              {isPhonePe ? (
+                              {isWhatsapp ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-[#0b5c37] border border-emerald-200">
+                                  <MessageCircle className="w-3 h-3 text-[#0b5c37]" />
+                                  <span>WhatsApp</span>
+                                </span>
+                              ) : isPhonePe ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
                                   <Smartphone className="w-3 h-3 text-purple-600" />
                                   <span>PhonePe</span>
@@ -3217,7 +3487,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-[#0b5c37] border border-emerald-200">
                                   <QrCode className="w-3 h-3" />
-                                  <span>ShopCart UPI</span>
+                                  <span>Legacy UPI</span>
                                 </span>
                               )}
                             </td>
@@ -3274,11 +3544,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               )}
                             </td>
 
-                            {/* 12-digit UTR with Copy button */}
+                            {/* Reference / UTR with Copy button */}
                             <td className="py-3.5 px-4 font-mono font-bold text-slate-800 whitespace-nowrap">
                               <div className="inline-flex items-center gap-1.5 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                                <span className="tracking-wide text-xs">{utrRef}</span>
-                                {utrRef !== 'N/A' && (
+                                <span className="tracking-wide text-xs">{displayUtr}</span>
+                                {!isWhatsapp && utrRef && (
                                   <button
                                     onClick={() => {
                                       navigator.clipboard?.writeText(utrRef);
@@ -3342,27 +3612,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                         setAdminNotes('');
                                       }}
                                       className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer shadow-2xs"
-                                      title="Verify UTR against merchant ledger"
+                                      title={isWhatsapp ? 'Confirm WhatsApp order & mark paid' : 'Verify UTR against merchant ledger'}
                                     >
-                                      Verify UTR
+                                      {isWhatsapp ? 'Confirm / Mark Paid' : 'Verify UTR'}
                                     </button>
-                                    <button
-                                      onClick={() => {
-                                        setRequestingScreenshotOrder(ord);
-                                        setRequestMessage('');
-                                      }}
-                                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold text-xs rounded-lg transition-colors cursor-pointer"
-                                      title="Request clearer or replacement receipt screenshot"
-                                    >
-                                      Req Receipt
-                                    </button>
+                                    {!isWhatsapp && (
+                                      <button
+                                        onClick={() => {
+                                          setRequestingScreenshotOrder(ord);
+                                          setRequestMessage('');
+                                        }}
+                                        className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                                        title="Request clearer or replacement receipt screenshot"
+                                      >
+                                        Req Receipt
+                                      </button>
+                                    )}
                                     <button
                                       onClick={() => {
                                         setRejectingOrder(ord);
                                         setRejectionReason('');
                                       }}
                                       className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs rounded-lg transition-colors cursor-pointer"
-                                      title="Reject invalid transaction"
+                                      title="Reject order / payment"
                                     >
                                       Reject
                                     </button>
@@ -3822,7 +4094,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <li>Server-side role verification queries PostgreSQL profiles table directly.</li>
                 <li>Admin credentials and sensitive service role keys are never sent to the client browser.</li>
                 <li>RLS policies block customers from accessing foreign orders or administrative inventory tables.</li>
-                <li>Full-stack backend enforces strict manual UTR bank reconciliation for all ShopCart UPI payments.</li>
+                <li>Full-stack backend enforces server-side order pricing, JWT admin verification, and manual confirmation before marking orders paid.</li>
                 <li>Database trigger <code>trg_protect_user_role</code> prevents customer privilege escalation.</li>
               </ul>
             </div>
@@ -4151,14 +4423,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
         // Progress step index
         const statusSteps = [
-          { key: 'order_placed', label: 'Order Placed' },
+          { key: 'pending_confirmation', label: 'Pending Confirmation' },
           { key: 'confirmed', label: 'Confirmed' },
           { key: 'processing', label: 'Processing' },
           { key: 'shipped', label: 'Shipped' },
           { key: 'out_for_delivery', label: 'Out for Delivery' },
           { key: 'delivered', label: 'Delivered' },
         ];
-        const currentStepIdx = statusSteps.findIndex((s) => s.key === currentStatus);
+        const normalizedForStepper = currentStatus === 'order_placed' ? 'pending_confirmation' : currentStatus;
+        const currentStepIdx = statusSteps.findIndex((s) => s.key === normalizedForStepper);
+        const customerWhatsAppUrl = buildCustomerWhatsAppChatUrl(
+          customerPhone,
+          `Hello ${customerFullName}, we received your Shopcart Order #${selectedOrderDetails.order_number || selectedOrderDetails.id}.`
+        );
 
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in duration-200">
@@ -4198,7 +4475,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-end sm:self-center">
+                <div className="flex items-center gap-2 self-end sm:self-center flex-wrap">
+                  {customerWhatsAppUrl && (
+                    <a
+                      href={customerWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>WhatsApp Customer</span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -4226,12 +4514,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Order Status</span>
                     <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-slate-900 text-white shadow-2xs">
                       <Package className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{currentStatus.replace(/_/g, ' ')}</span>
+                      <span>{getStatusMeta(currentStatus).label}</span>
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Payment Verification</span>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Payment Status</span>
                     {isVerified && (
                       <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-emerald-100 text-[#08482b] border border-emerald-300">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -4241,7 +4529,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {isPending && (
                       <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-amber-100 text-amber-900 border border-amber-300">
                         <Clock className="w-3.5 h-3.5" />
-                        <span>Pending Bank Verification</span>
+                        <span>{pStatus === 'not_required_yet' || pMethod.includes('whatsapp') ? 'Not Required Yet (WhatsApp)' : 'Pending Verification'}</span>
                       </span>
                     )}
                     {isFailed && (
@@ -4338,7 +4626,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       }
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 font-bold focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                     >
-                      <option value="order_placed">1. Order Placed</option>
+                      <option value="order_placed">1. Pending Confirmation</option>
                       <option value="confirmed">2. Confirmed</option>
                       <option value="processing">3. Processing</option>
                       <option value="shipped">4. Shipped</option>
@@ -4448,7 +4736,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </p>
                         )}
                         <p className="text-slate-800 font-semibold">
-                          {shipAddr.city || 'City'}, {shipAddr.state || 'State'} —{' '}
+                          {shipAddr.city || 'City'}
+                          {shipAddr.district ? `, District: ${shipAddr.district}` : ''}, {shipAddr.state || 'State'} —{' '}
                           <span className="font-mono text-emerald-800">{shipAddr.pinCode || shipAddr.postalCode || 'PIN'}</span>
                         </p>
                         <p className="text-[11px] text-slate-500">{shipAddr.country || 'India'}</p>
@@ -4463,134 +4752,163 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                 </div>
 
-                {/* CARD 2: PAYMENT MANAGEMENT & FRAUD RECONCILIATION */}
-                <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
-                    <div className="flex items-center gap-2">
-                      <CreditCard className="w-4 h-4 text-[#0b5c37]" />
-                      <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
-                        Payment Reconciliation &amp; Audit
-                      </h4>
-                    </div>
-                    <span className="text-[10px] font-mono text-slate-500">ShopCart UPI</span>
-                  </div>
-
-                  <div className="space-y-3 text-xs">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <span className="text-[10px] uppercase font-mono text-slate-400 block">Payment Method</span>
-                        <div className="mt-1 font-bold text-slate-900 flex items-center gap-1.5">
-                          <span className={`w-2.5 h-2.5 rounded-full ${pMethod.includes('phonepe') ? 'bg-purple-600' : 'bg-emerald-600'}`} />
-                          <span>
-                            {pMethod.includes('phonepe')
-                              ? 'PhonePe (UPI)'
-                              : pMethod.includes('gpay') || pMethod.includes('google')
-                              ? 'Google Pay (UPI)'
-                              : pMethod.includes('paytm')
-                              ? 'Paytm (UPI)'
-                              : 'ShopCart UPI'}
-                          </span>
+                {/* CARD 2: PAYMENT MANAGEMENT & ORDER CONFIRMATION */}
+                {(() => {
+                  const isWhatsappOrder =
+                    pMethod.includes('whatsapp') ||
+                    (!pMethod && (!utrRef || utrRef === 'N/A'));
+                  return (
+                    <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                        <div className="flex items-center gap-2">
+                          <CreditCard className="w-4 h-4 text-[#0b5c37]" />
+                          <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
+                            {isWhatsappOrder ? 'WhatsApp Order & Payment Status' : 'Payment Reconciliation & Audit'}
+                          </h4>
                         </div>
-                      </div>
-
-                      <div>
-                        <span className="text-[10px] uppercase font-mono text-slate-400 block">Verification Status</span>
-                        <div className="mt-1">
-                          {isVerified ? (
-                            <span className="font-bold text-emerald-800 flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Verified in Ledger</span>
-                            </span>
-                          ) : isFailed ? (
-                            <span className="font-bold text-rose-800 flex items-center gap-1">
-                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                              <span>Payment Failed / Rejected</span>
-                            </span>
-                          ) : isRefunded ? (
-                            <span className="font-bold text-purple-800 flex items-center gap-1">
-                              <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
-                              <span>Refunded</span>
-                            </span>
-                          ) : (
-                            <span className="font-bold text-amber-800 flex items-center gap-1">
-                              <Clock className="w-3.5 h-3.5 text-amber-600" />
-                              <span>Pending Verification</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="text-[10px] uppercase font-mono text-slate-400 block">12-Digit UPI UTR Reference</span>
-                      <div className="mt-1 flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200">
-                        <span className="font-mono font-bold text-slate-900 text-sm tracking-wider">
-                          {utrRef}
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {isWhatsappOrder ? 'WhatsApp Checkout' : 'Legacy UPI'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(utrRef);
-                            showToast(`UTR ${utrRef} copied`, 'info');
-                          }}
-                          className="text-slate-400 hover:text-slate-700 p-1 rounded-md transition-colors cursor-pointer"
-                          title="Copy UTR Reference"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
                       </div>
-                    </div>
 
-                    {/* Screenshot Preview */}
-                    {selectedOrderDetails.screenshot_url && (
-                      <div className="pt-2 border-t border-slate-200/70">
-                        <span className="text-[10px] uppercase font-mono text-slate-400 block mb-1">
-                          Payment Screenshot Receipt
-                        </span>
-                        <div className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-slate-200">
-                          <img
-                            src={selectedOrderDetails.screenshot_url}
-                            alt="Payment Receipt"
-                            onClick={() => setAdminZoomScreenshot(selectedOrderDetails.screenshot_url)}
-                            className="w-14 h-14 object-cover rounded-lg border border-slate-200 cursor-zoom-in hover:opacity-90 transition-opacity"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <span className="font-bold text-slate-800 block text-xs">Customer Uploaded Receipt</span>
-                            <button
-                              type="button"
-                              onClick={() => setAdminZoomScreenshot(selectedOrderDetails.screenshot_url)}
-                              className="text-[11px] text-emerald-700 hover:underline mt-0.5 inline-flex items-center gap-1 font-semibold cursor-pointer"
-                            >
-                              <Eye className="w-3 h-3" />
-                              <span>Click to inspect full screenshot</span>
-                            </button>
+                      <div className="space-y-3 text-xs">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <span className="text-[10px] uppercase font-mono text-slate-400 block">Checkout Method</span>
+                            <div className="mt-1 font-bold text-slate-900 flex items-center gap-1.5">
+                              <span
+                                className={`w-2.5 h-2.5 rounded-full ${
+                                  isWhatsappOrder
+                                    ? 'bg-[#0b5c37]'
+                                    : pMethod.includes('phonepe')
+                                    ? 'bg-purple-600'
+                                    : 'bg-emerald-600'
+                                }`}
+                              />
+                              <span>
+                                {isWhatsappOrder
+                                  ? 'WhatsApp Checkout'
+                                  : pMethod.includes('phonepe')
+                                  ? 'PhonePe (UPI)'
+                                  : pMethod.includes('gpay') || pMethod.includes('google')
+                                  ? 'Google Pay (UPI)'
+                                  : pMethod.includes('paytm')
+                                  ? 'Paytm (UPI)'
+                                  : 'ShopCart UPI'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] uppercase font-mono text-slate-400 block">Payment Status</span>
+                            <div className="mt-1">
+                              {isVerified ? (
+                                <span className="font-bold text-emerald-800 flex items-center gap-1">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>Paid &amp; Confirmed</span>
+                                </span>
+                              ) : isFailed ? (
+                                <span className="font-bold text-rose-800 flex items-center gap-1">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                                  <span>Rejected / Unpaid</span>
+                                </span>
+                              ) : isRefunded ? (
+                                <span className="font-bold text-purple-800 flex items-center gap-1">
+                                  <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
+                                  <span>Refunded</span>
+                                </span>
+                              ) : (
+                                <span className="font-bold text-amber-800 flex items-center gap-1">
+                                  <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                  <span>{isWhatsappOrder ? 'Pending Confirmation' : 'Pending Verification'}</span>
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
 
-                    {/* Action Buttons */}
-                    <div className="pt-3 border-t border-slate-200/70 flex items-center gap-2 flex-wrap">
-                      {isPending && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setVerifyingOrder(selectedOrderDetails)}
-                            className="flex-1 py-2 bg-gradient-to-r from-emerald-600 to-[#0b5c37] hover:from-emerald-700 hover:to-[#08482b] text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Verify Bank Credit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRejectingOrder(selectedOrderDetails)}
-                            className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>Mark Failed</span>
-                          </button>
-                        </>
-                      )}
+                        {isWhatsappOrder ? (
+                          <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 text-[11px] text-emerald-950 space-y-1">
+                            <span className="font-bold flex items-center gap-1.5 text-[#0b5c37]">
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>WhatsApp Business (+91 8547515968)</span>
+                            </span>
+                            <p className="text-slate-600 leading-relaxed">
+                              Customer sends order details via WhatsApp. Confirm order and collect payment before marking paid.
+                            </p>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="text-[10px] uppercase font-mono text-slate-400 block">12-Digit UPI UTR Reference</span>
+                            <div className="mt-1 flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200">
+                              <span className="font-mono font-bold text-slate-900 text-sm tracking-wider">
+                                {utrRef}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(utrRef);
+                                  showToast(`UTR ${utrRef} copied`, 'info');
+                                }}
+                                className="text-slate-400 hover:text-slate-700 p-1 rounded-md transition-colors cursor-pointer"
+                                title="Copy UTR Reference"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Screenshot Preview (Legacy UPI) */}
+                        {selectedOrderDetails.screenshot_url && (
+                          <div className="pt-2 border-t border-slate-200/70">
+                            <span className="text-[10px] uppercase font-mono text-slate-400 block mb-1">
+                              Payment Screenshot Receipt
+                            </span>
+                            <div className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-slate-200">
+                              <img
+                                src={selectedOrderDetails.screenshot_url}
+                                alt="Payment Receipt"
+                                onClick={() => setAdminZoomScreenshot(selectedOrderDetails.screenshot_url)}
+                                className="w-14 h-14 object-cover rounded-lg border border-slate-200 cursor-zoom-in hover:opacity-90 transition-opacity"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <span className="font-bold text-slate-800 block text-xs">Customer Uploaded Receipt</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setAdminZoomScreenshot(selectedOrderDetails.screenshot_url)}
+                                  className="text-[11px] text-emerald-700 hover:underline mt-0.5 inline-flex items-center gap-1 font-semibold cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>Click to inspect full screenshot</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Action Buttons */}
+                        <div className="pt-3 border-t border-slate-200/70 flex items-center gap-2 flex-wrap">
+                          {isPending && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setVerifyingOrder(selectedOrderDetails)}
+                                className="flex-1 py-2 bg-gradient-to-r from-emerald-600 to-[#0b5c37] hover:from-emerald-700 hover:to-[#08482b] text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{isWhatsappOrder ? 'Confirm & Mark Paid' : 'Verify Bank Credit'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRejectingOrder(selectedOrderDetails)}
+                                className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <span>{isWhatsappOrder ? 'Reject Order' : 'Mark Failed'}</span>
+                              </button>
+                            </>
+                          )}
 
                       {isVerified && (
                         <button
@@ -4602,9 +4920,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <span>Issue Refund</span>
                         </button>
                       )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
               </div>
 
@@ -5192,13 +5512,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* --------------------------------------------------------------------- */}
       {viewingPaymentOrder && (() => {
         const pay = viewingPaymentOrder.payment_records?.[0] || {};
-        const pMethod = (viewingPaymentOrder.paymentMethod || pay.payment_method || 'gpay_upi').toLowerCase();
+        const rawMethod = (viewingPaymentOrder.paymentMethod || pay.payment_method || '').toLowerCase();
+        const utrRef = pay.transaction_reference || viewingPaymentOrder.transactionReference || '';
+        const isWhatsapp = rawMethod.includes('whatsapp') || (!rawMethod && !utrRef);
+        const pMethod = rawMethod || (isWhatsapp ? 'whatsapp' : 'gpay_upi');
         const isPhonePe = pMethod.includes('phonepe');
         const rawStatus = (pay.payment_status || viewingPaymentOrder.paymentStatus || '').toLowerCase();
         const ordStatus = (viewingPaymentOrder.status || '').toLowerCase();
         const isVerified = rawStatus === 'verified' || ordStatus === 'confirmed' || ordStatus === 'processing' || ordStatus === 'shipped' || ordStatus === 'delivered';
         const isRejected = rawStatus === 'rejected' || rawStatus === 'failed' || ordStatus === 'cancelled';
-        const utrRef = pay.transaction_reference || viewingPaymentOrder.transactionReference || 'N/A';
         const raw = pay.raw_details || {};
         const screenshotUrl = pay.screenshot_url || viewingPaymentOrder.screenshot_url || raw.screenshotUrl;
         const aiAnalysis: AIScreenshotAnalysis | undefined = pay.ai_analysis || viewingPaymentOrder.ai_analysis || raw.aiAnalysis;
@@ -5211,10 +5533,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                     isPhonePe ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-[#0b5c37]'
                   }`}>
-                    <QrCode className="w-6 h-6" />
+                    {isWhatsapp ? <MessageCircle className="w-6 h-6" /> : <QrCode className="w-6 h-6" />}
                   </div>
                   <div>
-                    <h3 className="font-bold text-base text-slate-900">Payment Reconciliation &amp; Fraud Audit</h3>
+                    <h3 className="font-bold text-base text-slate-900">
+                      {isWhatsapp ? 'WhatsApp Order & Payment Details' : 'Payment Reconciliation & Fraud Audit'}
+                    </h3>
                     <p className="text-xs text-slate-500">Order #{viewingPaymentOrder.order_number || viewingPaymentOrder.id}</p>
                   </div>
                 </div>
@@ -5244,147 +5568,133 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div>
                   <p className="font-bold">
                     {isVerified
-                      ? 'Payment Status: Verified & Settled'
+                      ? 'Payment Status: Paid & Confirmed'
                       : isRejected
                       ? 'Payment Status: Rejected'
+                      : isWhatsapp
+                      ? 'Status: Pending Confirmation (Unpaid)'
                       : 'Payment Status: Pending Administrator Ledger Reconciliation'}
                   </p>
                   <p className="text-[11px] opacity-80 mt-0.5">
                     {isVerified
-                      ? `Reconciled and confirmed against official merchant bank statement.`
+                      ? 'Order confirmed and payment marked verified by administrator.'
                       : isRejected
-                      ? `Transaction rejected: ${raw.rejectionReason || viewingPaymentOrder.rejectionReason || 'UTR not found in bank ledger'}`
+                      ? `Order/payment rejected: ${raw.rejectionReason || viewingPaymentOrder.rejectionReason || 'Cancelled by administrator'}`
+                      : isWhatsapp
+                      ? 'Customer placed this order via WhatsApp Checkout (+91 8547515968). Confirm details and payment before marking paid.'
                       : 'Awaiting human administrator bank ledger verification prior to order confirmation.'}
                   </p>
                 </div>
               </div>
 
-              {/* Uploaded Receipt & Gemini AI Fraud Screening Section */}
-              <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3.5">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-[#0b5c37]" />
-                    <span>Receipt Screenshot &amp; Gemini 3.8 Flash AI Screening</span>
-                  </span>
-                  {aiAnalysis && (
-                    <span className="text-[10px] font-mono font-bold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700">
-                      Score: {aiAnalysis.confidence_score}%
+              {/* Legacy Receipt & AI Fraud Section (Only shown when screenshot/AI data exists or non-WhatsApp) */}
+              {(!isWhatsapp || screenshotUrl || aiAnalysis) && (
+                <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#0b5c37]" />
+                      <span>Receipt Screenshot &amp; Preliminary Screening</span>
                     </span>
-                  )}
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-4 items-start">
-                  {/* Screenshot thumbnail */}
-                  {screenshotUrl ? (
-                    <div className="shrink-0 space-y-1">
-                      <div
-                        onClick={() => setAdminZoomScreenshot(screenshotUrl)}
-                        className="w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-slate-300 relative group cursor-pointer shadow-xs bg-slate-900 flex items-center justify-center"
-                      >
-                        <img
-                          src={screenshotUrl}
-                          alt="Customer Receipt Screenshot"
-                          className="w-full h-full object-cover group-hover:opacity-85 transition-opacity"
-                        />
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity text-white text-[11px] font-bold gap-1">
-                          <Eye className="w-4 h-4" />
-                          <span>Zoom</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setAdminZoomScreenshot(screenshotUrl)}
-                        className="text-[10px] text-[#0b5c37] hover:underline block text-center w-full font-bold cursor-pointer"
-                      >
-                        Inspect Full Image
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="w-28 h-28 rounded-xl border-2 border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-slate-400 p-2 text-center text-[10px]">
-                      <FileImage className="w-6 h-6 mb-1 opacity-50" />
-                      <span>No Screenshot Uploaded</span>
-                    </div>
-                  )}
-
-                  {/* AI Analysis Breakdown */}
-                  <div className="flex-1 space-y-2 text-xs">
-                    {aiAnalysis ? (
-                      <div className="space-y-2">
-                        <div className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold ${
-                          aiAnalysis.recommended_action === 'DETAILS_MATCH'
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                            : aiAnalysis.recommended_action === 'REVIEW_REQUIRED'
-                            ? 'bg-amber-50 border-amber-200 text-amber-950'
-                            : 'bg-rose-50 border-rose-200 text-rose-950'
-                        }`}>
-                          <span>AI Recommendation: {aiAnalysis.recommended_action.replace('_', ' ')}</span>
-                          <span className="font-mono">{aiAnalysis.confidence_score}%</span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div className="bg-white p-2 rounded-lg border border-slate-200">
-                            <span className="text-slate-500 block text-[10px] font-mono uppercase">Detected App</span>
-                            <strong className="text-slate-900">{aiAnalysis.extracted_app || 'UPI App'}</strong>
-                          </div>
-                          <div className="bg-white p-2 rounded-lg border border-slate-200">
-                            <span className="text-slate-500 block text-[10px] font-mono uppercase">Amount Verification</span>
-                            <strong className={aiAnalysis.amount_matches ? 'text-emerald-700' : 'text-rose-700 font-bold'}>
-                              {aiAnalysis.amount_matches ? 'Matches Total' : `₹${aiAnalysis.extracted_amount} (Mismatch)`}
-                            </strong>
-                          </div>
-                          <div className="bg-white p-2 rounded-lg border border-slate-200">
-                            <span className="text-slate-500 block text-[10px] font-mono uppercase">Extracted UTR</span>
-                            <strong className="font-mono text-slate-900 truncate block">
-                              {aiAnalysis.extracted_utr || 'Not Found'}
-                            </strong>
-                          </div>
-                          <div className="bg-white p-2 rounded-lg border border-slate-200">
-                            <span className="text-slate-500 block text-[10px] font-mono uppercase">Payee Check</span>
-                            <strong className={aiAnalysis.merchant_matches ? 'text-emerald-700' : 'text-amber-700'}>
-                              {aiAnalysis.merchant_matches ? 'Merchant Matches' : 'Unconfirmed Payee'}
-                            </strong>
-                          </div>
-                        </div>
-
-                        {aiAnalysis.ai_summary && (
-                          <p className="text-[11px] text-slate-600 bg-white p-2 rounded-lg border border-slate-200 leading-relaxed">
-                            <strong>AI Analysis:</strong> {aiAnalysis.ai_summary}
-                          </p>
-                        )}
-
-                        {aiAnalysis.suspicious_indicators && aiAnalysis.suspicious_indicators.length > 0 && (
-                          <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-900">
-                            <span className="font-bold block mb-0.5">Suspicious Flags:</span>
-                            <ul className="list-disc list-inside space-y-0.5">
-                              {aiAnalysis.suspicious_indicators.map((ind, i) => (
-                                <li key={i}>{ind}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-slate-500 text-[11px] italic bg-white p-3 rounded-xl border border-slate-200">
-                        No automated AI fraud analysis is stored for this transaction. Please manually inspect the 12-digit UTR against your merchant bank statement.
-                      </p>
+                    {aiAnalysis && (
+                      <span className="text-[10px] font-mono font-bold bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700">
+                        Score: {aiAnalysis.confidence_score}%
+                      </span>
                     )}
                   </div>
-                </div>
 
-                <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
-                  <p>
-                    <strong>Mandatory Protocol:</strong> AI assessment is a preliminary risk check only. Never mark an order paid based only on a screenshot or AI recommendation. Direct bank account ledger verification is required before confirming payment and dispatching goods.
-                  </p>
+                  <div className="flex flex-col sm:flex-row gap-4 items-start">
+                    {screenshotUrl ? (
+                      <div className="shrink-0 space-y-1">
+                        <div
+                          onClick={() => setAdminZoomScreenshot(screenshotUrl)}
+                          className="w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-slate-300 relative group cursor-pointer shadow-xs bg-slate-900 flex items-center justify-center"
+                        >
+                          <img
+                            src={screenshotUrl}
+                            alt="Customer Receipt Screenshot"
+                            className="w-full h-full object-cover group-hover:opacity-85 transition-opacity"
+                          />
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity text-white text-[11px] font-bold gap-1">
+                            <Eye className="w-4 h-4" />
+                            <span>Zoom</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAdminZoomScreenshot(screenshotUrl)}
+                          className="text-[10px] text-[#0b5c37] hover:underline block text-center w-full font-bold cursor-pointer"
+                        >
+                          Inspect Full Image
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="w-28 h-28 rounded-xl border-2 border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-slate-400 p-2 text-center text-[10px]">
+                        <FileImage className="w-6 h-6 mb-1 opacity-50" />
+                        <span>No Screenshot Uploaded</span>
+                      </div>
+                    )}
+
+                    <div className="flex-1 space-y-2 text-xs">
+                      {aiAnalysis ? (
+                        <div className="space-y-2">
+                          <div className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold ${
+                            aiAnalysis.recommended_action === 'DETAILS_MATCH'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                              : aiAnalysis.recommended_action === 'REVIEW_REQUIRED'
+                              ? 'bg-amber-50 border-amber-200 text-amber-950'
+                              : 'bg-rose-50 border-rose-200 text-rose-950'
+                          }`}>
+                            <span>AI Recommendation: {aiAnalysis.recommended_action.replace('_', ' ')}</span>
+                            <span className="font-mono">{aiAnalysis.confidence_score}%</span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            <div className="bg-white p-2 rounded-lg border border-slate-200">
+                              <span className="text-slate-500 block text-[10px] font-mono uppercase">Detected App</span>
+                              <strong className="text-slate-900">{aiAnalysis.extracted_app || 'UPI App'}</strong>
+                            </div>
+                            <div className="bg-white p-2 rounded-lg border border-slate-200">
+                              <span className="text-slate-500 block text-[10px] font-mono uppercase">Amount Verification</span>
+                              <strong className={aiAnalysis.amount_matches ? 'text-emerald-700' : 'text-rose-700 font-bold'}>
+                                {aiAnalysis.amount_matches ? 'Matches Total' : `₹${aiAnalysis.extracted_amount} (Mismatch)`}
+                              </strong>
+                            </div>
+                            <div className="bg-white p-2 rounded-lg border border-slate-200">
+                              <span className="text-slate-500 block text-[10px] font-mono uppercase">Extracted UTR</span>
+                              <strong className="font-mono text-slate-900 truncate block">
+                                {aiAnalysis.extracted_utr || 'Not Found'}
+                              </strong>
+                            </div>
+                            <div className="bg-white p-2 rounded-lg border border-slate-200">
+                              <span className="text-slate-500 block text-[10px] font-mono uppercase">Payee Check</span>
+                              <strong className={aiAnalysis.merchant_matches ? 'text-emerald-700' : 'text-amber-700'}>
+                                {aiAnalysis.merchant_matches ? 'Merchant Matches' : 'Unconfirmed Payee'}
+                              </strong>
+                            </div>
+                          </div>
+
+                          {aiAnalysis.ai_summary && (
+                            <p className="text-[11px] text-slate-600 bg-white p-2 rounded-lg border border-slate-200 leading-relaxed">
+                              <strong>AI Analysis:</strong> {aiAnalysis.ai_summary}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-slate-500 text-[11px] italic bg-white p-3 rounded-xl border border-slate-200">
+                          No automated screening stored for this transaction.
+                        </p>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Transaction Metrics */}
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs">
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-500">Payment Gateway:</span>
+                  <span className="text-slate-500">Checkout Method:</span>
                   <span className="font-bold text-slate-900 capitalize">
-                    {pMethod.replace('_', ' ').toUpperCase()}
+                    {isWhatsapp ? 'WHATSAPP CHECKOUT (+91 8547515968)' : pMethod.replace('_', ' ').toUpperCase()}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
@@ -5393,24 +5703,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {formatPrice(Number(viewingPaymentOrder.total_amount))}
                   </strong>
                 </div>
-                <div className="flex justify-between items-center pt-1 border-t border-slate-200">
-                  <span className="text-slate-500">12-Digit UTR Reference:</span>
-                  <div className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                    <span>{utrRef}</span>
-                    {utrRef !== 'N/A' && (
-                      <button
-                        onClick={() => {
-                          navigator.clipboard?.writeText(utrRef);
-                          showToast(`Copied UTR: ${utrRef}`, 'success');
-                        }}
-                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                        title="Copy UTR"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                {!isWhatsapp && (
+                  <div className="flex justify-between items-center pt-1 border-t border-slate-200">
+                    <span className="text-slate-500">12-Digit UTR Reference:</span>
+                    <div className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                      <span>{utrRef || 'N/A'}</span>
+                      {utrRef && (
+                        <button
+                          onClick={() => {
+                            navigator.clipboard?.writeText(utrRef);
+                            showToast(`Copied UTR: ${utrRef}`, 'success');
+                          }}
+                          className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                          title="Copy UTR"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Customer:</span>
                   <span className="font-semibold text-slate-900">
@@ -5439,7 +5751,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 )}
                 {raw.adminNotes && (
                   <div className="pt-1 border-t border-slate-200 text-slate-600">
-                    <span className="text-slate-500 block mb-0.5">Admin Ledger Notes:</span>
+                    <span className="text-slate-500 block mb-0.5">Admin Notes:</span>
                     <p className="bg-white p-2 rounded-lg border border-slate-200 text-[11px] font-mono">{raw.adminNotes}</p>
                   </div>
                 )}
@@ -5471,18 +5783,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </button>
                 {!isVerified && !isRejected && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = viewingPaymentOrder;
-                        setViewingPaymentOrder(null);
-                        setRequestingScreenshotOrder(target);
-                        setRequestMessage('');
-                      }}
-                      className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-xs rounded-xl border border-amber-200 cursor-pointer"
-                    >
-                      Request Clearer Receipt
-                    </button>
+                    {!isWhatsapp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = viewingPaymentOrder;
+                          setViewingPaymentOrder(null);
+                          setRequestingScreenshotOrder(target);
+                          setRequestMessage('');
+                        }}
+                        className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-xs rounded-xl border border-amber-200 cursor-pointer"
+                      >
+                        Request Clearer Receipt
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -5493,7 +5807,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       }}
                       className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 cursor-pointer"
                     >
-                      Reject Payment
+                      {isWhatsapp ? 'Reject Order' : 'Reject Payment'}
                     </button>
                     <button
                       type="button"
@@ -5505,7 +5819,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       }}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl cursor-pointer shadow-xs"
                     >
-                      Reconcile &amp; Verify UTR
+                      {isWhatsapp ? 'Confirm & Mark Paid' : 'Reconcile & Verify UTR'}
                     </button>
                   </>
                 )}
@@ -5516,185 +5830,211 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       })()}
 
       {/* --------------------------------------------------------------------- */}
-      {/* MODAL 2B: MANUAL UPI VERIFICATION MODAL */}
+      {/* MODAL 2B: MANUAL ORDER CONFIRMATION & PAYMENT VERIFICATION MODAL */}
       {/* --------------------------------------------------------------------- */}
-      {verifyingOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                <QrCode className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-slate-900">Manual UPI Payment Verification</h3>
-                <p className="text-xs text-slate-500">Order #{verifyingOrder.order_number || verifyingOrder.id}</p>
-              </div>
-            </div>
+      {verifyingOrder && (() => {
+        const pay = verifyingOrder.payment_records?.[0] || {};
+        const rawMethod = (verifyingOrder.paymentMethod || pay.payment_method || '').toLowerCase();
+        const ref = pay.transaction_reference || verifyingOrder.transactionReference || '';
+        const isWhatsapp = rawMethod.includes('whatsapp') || (!rawMethod && !ref);
 
-            {/* Strict Anti-Fraud Rule */}
-            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-rose-700">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>Strict Security Protocol</span>
-              </div>
-              <p className="text-[11px] leading-relaxed">
-                Confirm that this 12-digit UTR reference appears in your merchant bank account statement before approving. Never approve solely based on customer claims.
-              </p>
-            </div>
-
-            {/* Data summary */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Amount Transferred:</span>
-                <strong className="text-[#0b5c37] font-extrabold text-sm tabular-nums">
-                  {formatPrice(Number(verifyingOrder.total_amount))}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Payment Gateway:</span>
-                <strong className="text-slate-900">
-                  {(verifyingOrder.paymentMethod || verifyingOrder.payment_records?.[0]?.payment_method || '').includes('phonepe')
-                    ? 'PhonePe (UPI)'
-                    : 'Google Pay (UPI)'}
-                </strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Customer:</span>
-                <strong className="text-slate-900">
-                  {verifyingOrder.shipping_address?.fullName || verifyingOrder.guest_email || 'Customer'}
-                </strong>
-              </div>
-              <div className="flex justify-between items-center pt-1 border-t border-slate-200">
-                <span className="text-slate-500">Submitted 12-Digit UTR:</span>
-                <div className="inline-flex items-center gap-1.5">
-                  <span className="font-mono font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                    {verifyingOrder.payment_records?.[0]?.transaction_reference ||
-                      verifyingOrder.transactionReference ||
-                      'N/A'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const ref = verifyingOrder.payment_records?.[0]?.transaction_reference || verifyingOrder.transactionReference;
-                      if (ref) {
-                        navigator.clipboard?.writeText(ref);
-                        showToast(`Copied UTR: ${ref}`, 'success');
-                      }
-                    }}
-                    className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
-                    title="Copy UTR"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+            <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  {isWhatsapp ? <MessageCircle className="w-6 h-6" /> : <QrCode className="w-6 h-6" />}
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">
+                    {isWhatsapp ? 'Confirm WhatsApp Order & Mark Paid' : 'Manual UPI Payment Verification'}
+                  </h3>
+                  <p className="text-xs text-slate-500">Order #{verifyingOrder.order_number || verifyingOrder.id}</p>
                 </div>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Admin Audit Notes / Bank Ledger Reference
-              </label>
-              <input
-                type="text"
-                value={adminNotes}
-                onChange={(e) => setAdminNotes(e.target.value)}
-                placeholder="e.g. Verified with Merchant UPI statement at 11:45 AM"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
-              />
-            </div>
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-1">
+                <div className="flex items-center gap-1.5 font-bold text-rose-700">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Manual Confirmation Required</span>
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {isWhatsapp
+                    ? 'Confirm that the customer WhatsApp order (+91 8547515968) is verified and payment has been received before marking this order Paid & Confirmed.'
+                    : 'Confirm that this 12-digit UTR reference appears in your merchant bank account statement before approving.'}
+                </p>
+              </div>
 
-            <div className="flex flex-col sm:flex-row gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setVerifyingOrder(null)}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = verifyingOrder;
-                  setVerifyingOrder(null);
-                  setRejectingOrder(target);
-                  setRejectionReason('');
-                }}
-                className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 cursor-pointer transition-colors"
-              >
-                Reject Payment
-              </button>
-              <button
-                type="button"
-                onClick={handleVerifyPendingPayment}
-                disabled={isProcessingVerify}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {isProcessingVerify ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Verifying...</span>
-                  </>
-                ) : (
-                  <>
-                    <Check className="w-4 h-4" />
-                    <span>Confirm Credit &amp; Mark Verified</span>
-                  </>
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Order Amount:</span>
+                  <strong className="text-[#0b5c37] font-extrabold text-sm tabular-nums">
+                    {formatPrice(Number(verifyingOrder.total_amount))}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Checkout Method:</span>
+                  <strong className="text-slate-900">
+                    {isWhatsapp
+                      ? 'WhatsApp Checkout'
+                      : rawMethod.includes('phonepe')
+                      ? 'PhonePe (UPI)'
+                      : 'Google Pay (UPI)'}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Customer:</span>
+                  <strong className="text-slate-900">
+                    {verifyingOrder.shipping_address?.fullName || verifyingOrder.guest_email || 'Customer'}
+                  </strong>
+                </div>
+                {!isWhatsapp && (
+                  <div className="flex justify-between items-center pt-1 border-t border-slate-200">
+                    <span className="text-slate-500">Submitted 12-Digit UTR:</span>
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                        {ref || 'N/A'}
+                      </span>
+                      {ref && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(ref);
+                            showToast(`Copied UTR: ${ref}`, 'success');
+                          }}
+                          className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                          title="Copy UTR"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
-              </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Admin Confirmation / Payment Notes
+                </label>
+                <input
+                  type="text"
+                  value={adminNotes}
+                  onChange={(e) => setAdminNotes(e.target.value)}
+                  placeholder={
+                    isWhatsapp
+                      ? 'e.g. Confirmed via WhatsApp & payment settled'
+                      : 'e.g. Verified with Merchant UPI statement at 11:45 AM'
+                  }
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVerifyingOrder(null)}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = verifyingOrder;
+                    setVerifyingOrder(null);
+                    setRejectingOrder(target);
+                    setRejectionReason('');
+                  }}
+                  className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 cursor-pointer transition-colors"
+                >
+                  {isWhatsapp ? 'Reject Order' : 'Reject Payment'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleVerifyPendingPayment}
+                  disabled={isProcessingVerify}
+                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {isProcessingVerify ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Confirming...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>{isWhatsapp ? 'Confirm & Mark Paid' : 'Confirm Credit & Mark Verified'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* --------------------------------------------------------------------- */}
-      {/* MODAL 2C: REJECT PAYMENT MODAL */}
+      {/* MODAL 2C: REJECT ORDER / PAYMENT MODAL */}
       {/* --------------------------------------------------------------------- */}
-      {rejectingOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
-                <AlertCircle className="w-6 h-6" />
+      {rejectingOrder && (() => {
+        const pay = rejectingOrder.payment_records?.[0] || {};
+        const rawMethod = (rejectingOrder.paymentMethod || pay.payment_method || '').toLowerCase();
+        const ref = pay.transaction_reference || rejectingOrder.transactionReference || '';
+        const isWhatsapp = rawMethod.includes('whatsapp') || (!rawMethod && !ref);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+            <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">
+                    {isWhatsapp ? 'Reject WhatsApp Order' : 'Reject Payment Reference'}
+                  </h3>
+                  <p className="text-xs text-slate-500">Order #{rejectingOrder.order_number || rejectingOrder.id}</p>
+                </div>
               </div>
+
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-1">
+                <p className="font-bold">Order Rejection Warning</p>
+                <p className="text-[11px] leading-relaxed">
+                  Rejecting will mark payment status as <strong>Rejected</strong> and cancel the associated order.
+                </p>
+              </div>
+
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Order Amount:</span>
+                  <strong className="text-slate-900 font-bold">{formatPrice(Number(rejectingOrder.total_amount))}</strong>
+                </div>
+                {!isWhatsapp && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Submitted UTR:</span>
+                    <span className="font-mono font-bold text-rose-700">{ref || 'N/A'}</span>
+                  </div>
+                )}
+              </div>
+
               <div>
-                <h3 className="font-bold text-base text-slate-900">Reject Payment Reference</h3>
-                <p className="text-xs text-slate-500">Order #{rejectingOrder.order_number || rejectingOrder.id}</p>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Rejection Reason (Required)
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  placeholder={
+                    isWhatsapp
+                      ? 'e.g. Customer cancelled on WhatsApp / no response received'
+                      : 'e.g. 12-digit UTR not found in merchant bank ledger / amount mismatch'
+                  }
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white resize-none"
+                />
               </div>
-            </div>
-
-            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-1">
-              <p className="font-bold">Transaction Rejection Warning</p>
-              <p className="text-[11px] leading-relaxed">
-                Rejecting this transaction will mark the payment as <strong>Rejected</strong> and cancel the associated order. The customer will be informed that the UTR could not be reconciled.
-              </p>
-            </div>
-
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Order Amount:</span>
-                <strong className="text-slate-900 font-bold">{formatPrice(Number(rejectingOrder.total_amount))}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Submitted UTR:</span>
-                <span className="font-mono font-bold text-rose-700">
-                  {rejectingOrder.payment_records?.[0]?.transaction_reference || rejectingOrder.transactionReference || 'N/A'}
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Rejection Reason (Required)
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={rejectionReason}
-                onChange={(e) => setRejectionReason(e.target.value)}
-                placeholder="e.g. 12-digit UTR not found in merchant bank ledger / amount mismatch"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white resize-none"
-              />
-            </div>
 
             <div className="flex flex-col sm:flex-row gap-2 pt-2">
               <button
@@ -5723,152 +6063,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* --------------------------------------------------------------------- */}
-      {/* MODAL 2D: MERCHANT UPI SETTINGS CONFIGURATION MODAL */}
-      {/* --------------------------------------------------------------------- */}
-      {isMerchantSettingsOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#0b5c37] flex items-center justify-center shrink-0">
-                  <Settings className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base text-slate-900">Merchant UPI Configuration</h3>
-                  <p className="text-xs text-slate-500">Update verified store UPI ID, QR, and dynamic checkout settings</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMerchantSettingsOpen(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveMerchantSettings} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Merchant UPI ID <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={merchantSettingsForm.merchant_upi_id}
-                  onChange={(e) => setMerchantSettingsForm({ ...merchantSettingsForm, merchant_upi_id: e.target.value })}
-                  placeholder="e.g. shopcart.merchant@okaxis"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-emerald-500 focus:bg-white"
-                />
-                <p className="text-[10px] text-slate-500 mt-0.5">
-                  The verified VPA handle displayed to customers on checkout.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Merchant Business Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={merchantSettingsForm.merchant_name}
-                  onChange={(e) => setMerchantSettingsForm({ ...merchantSettingsForm, merchant_name: e.target.value })}
-                  placeholder="e.g. Shop Cart Online Store"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Merchant UPI Registered Phone Number
-                </label>
-                <input
-                  type="text"
-                  value={merchantSettingsForm.merchant_upi_number}
-                  onChange={(e) => setMerchantSettingsForm({ ...merchantSettingsForm, merchant_upi_number: e.target.value })}
-                  placeholder="e.g. +91 98765 43210"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-emerald-500 focus:bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Merchant QR Code Image URL
-                </label>
-                <input
-                  type="text"
-                  value={merchantSettingsForm.qr_image_url}
-                  onChange={(e) => setMerchantSettingsForm({ ...merchantSettingsForm, qr_image_url: e.target.value })}
-                  placeholder="e.g. /assets/aistudio/qr_eeef5752.jpeg"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-emerald-500 focus:bg-white"
-                />
-              </div>
-
-              <div className="flex items-center gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                <input
-                  type="checkbox"
-                  id="enable_dynamic_qr"
-                  checked={merchantSettingsForm.enable_dynamic_qr}
-                  onChange={(e) => setMerchantSettingsForm({ ...merchantSettingsForm, enable_dynamic_qr: e.target.checked })}
-                  className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
-                />
-                <label htmlFor="enable_dynamic_qr" className="cursor-pointer font-bold text-slate-800 text-xs">
-                  Enable Dynamic Order-Linked QR Codes
-                  <span className="block text-[11px] font-normal text-slate-500">
-                    Automatically encodes the exact payable order amount and order reference into the QR code for seamless scanning.
-                  </span>
-                </label>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Custom Payment Instructions for Customers
-                </label>
-                <textarea
-                  rows={2}
-                  value={merchantSettingsForm.instructions || ''}
-                  onChange={(e) => setMerchantSettingsForm({ ...merchantSettingsForm, instructions: e.target.value })}
-                  placeholder="Instructions displayed to customers during checkout..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsMerchantSettingsOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingMerchantSettings}
-                  className="px-5 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {isSavingMerchantSettings ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving Settings...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-3.5 h-3.5" />
-                      <span>Save Configuration</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* Online payment gateway configuration removed — WhatsApp commerce mode active */}
 
       {/* --------------------------------------------------------------------- */}
       {/* MODAL 2E: REQUEST REPLACEMENT RECEIPT MODAL */}
@@ -6085,26 +6285,69 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </select>
                 </div>
 
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">
+                    GST Rate / Slab (%) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[0, 3, 5, 12, 18, 28].map((slab) => {
+                        const isSelected = prodForm.gstRate !== '' && Number(prodForm.gstRate) === slab;
+                        return (
+                          <button
+                            key={slab}
+                            type="button"
+                            onClick={() => setProdForm({ ...prodForm, gstRate: slab })}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#0b5c37] text-white border-[#0b5c37]'
+                                : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-[#0b5c37]'
+                            }`}
+                          >
+                            {slab}%{slab === 0 ? ' (Exempt)' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      required
+                      placeholder="Select a slab above or enter exact GST % (0–100)"
+                      value={prodForm.gstRate === '' || prodForm.gstRate === null ? '' : prodForm.gstRate}
+                      onChange={(e) =>
+                        setProdForm({
+                          ...prodForm,
+                          gstRate: e.target.value === '' ? '' : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">GST Slab (%) *</label>
-                  <select
-                    required
-                    value={prodForm.gstRate === '' || prodForm.gstRate === null ? '' : String(prodForm.gstRate)}
-                    onChange={(e) =>
-                      setProdForm({
-                        ...prodForm,
-                        gstRate: e.target.value === '' ? '' : Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
-                  >
-                    <option value="">Select GST Slab (Required)</option>
-                    <option value="0">0% (Exempt / Essential)</option>
-                    <option value="5">5% GST</option>
-                    <option value="12">12% GST</option>
-                    <option value="18">18% GST</option>
-                    <option value="28">28% GST</option>
-                  </select>
+                  <label className="block text-slate-700 font-bold mb-1">SKU (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. SC-HEAD-001"
+                    value={prodForm.sku}
+                    onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Badge (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. New, Best Seller, Limited"
+                    value={prodForm.badge}
+                    onChange={(e) => setProdForm({ ...prodForm, badge: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
                 </div>
 
                 <div className="sm:col-span-2">
@@ -6116,6 +6359,91 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) => setProdForm({ ...prodForm, shortDescription: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">Full Description</label>
+                  <textarea
+                    rows={3}
+                    placeholder="Detailed product overview, materials, box contents, and warranty details..."
+                    value={prodForm.fullDescription}
+                    onChange={(e) => setProdForm({ ...prodForm, fullDescription: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Color Variants (comma-separated)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Black, Silver, Emerald"
+                    value={prodForm.colorsText}
+                    onChange={(e) => setProdForm({ ...prodForm, colorsText: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Size Variants (comma-separated, optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. S, M, L, XL or 128GB, 256GB"
+                    value={prodForm.sizesText}
+                    onChange={(e) => setProdForm({ ...prodForm, sizesText: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">
+                    Specifications (one &quot;Key: Value&quot; per line)
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder={"Warranty: 1 Year\nConnectivity: Bluetooth 5.3\nBattery Life: 40 Hours"}
+                    value={prodForm.specsText}
+                    onChange={(e) => setProdForm({ ...prodForm, specsText: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap gap-4 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={prodForm.isActive}
+                      onChange={(e) => setProdForm({ ...prodForm, isActive: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Active on Storefront</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={prodForm.isFeatured}
+                      onChange={(e) => setProdForm({ ...prodForm, isFeatured: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Featured</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={prodForm.isBestSeller}
+                      onChange={(e) => setProdForm({ ...prodForm, isBestSeller: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Best Seller</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={prodForm.isSpecialOffer}
+                      onChange={(e) => setProdForm({ ...prodForm, isSpecialOffer: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Today&apos;s Deal / Special Offer</span>
+                  </label>
                 </div>
               </div>
 
@@ -6252,30 +6580,180 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
 
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">
+                    GST Rate / Slab (%) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[0, 3, 5, 12, 18, 28].map((slab) => {
+                        const isSelected =
+                          editingProduct.gstRate !== undefined &&
+                          editingProduct.gstRate !== null &&
+                          Number(editingProduct.gstRate) === slab;
+                        return (
+                          <button
+                            key={slab}
+                            type="button"
+                            onClick={() => setEditingProduct({ ...editingProduct, gstRate: slab })}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#0b5c37] text-white border-[#0b5c37]'
+                                : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-[#0b5c37]'
+                            }`}
+                          >
+                            {slab}%{slab === 0 ? ' (Exempt)' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      required
+                      placeholder="Select a slab above or enter exact GST % (0–100)"
+                      value={
+                        editingProduct.gstRate === undefined || editingProduct.gstRate === null
+                          ? ''
+                          : editingProduct.gstRate
+                      }
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          gstRate: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      className={`w-full px-3 py-2 border rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white ${
+                        editingProduct.gstRate === undefined || editingProduct.gstRate === null
+                          ? 'bg-rose-50/40 border-rose-300'
+                          : 'bg-slate-50 border-slate-300'
+                      }`}
+                    />
+                    {(editingProduct.gstRate === undefined || editingProduct.gstRate === null) && (
+                      <p className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>GST rate is not configured for this product in Supabase. Choose or enter a GST slab if applicable.</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">GST Slab (%) *</label>
-                  <select
-                    required
-                    value={
-                      editingProduct.gstRate === undefined || editingProduct.gstRate === null
-                        ? ''
-                        : String(editingProduct.gstRate)
-                    }
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        gstRate: e.target.value === '' ? null : Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
-                  >
-                    <option value="">Select GST Slab (Required)</option>
-                    <option value="0">0% (Exempt / Essential)</option>
-                    <option value="5">5% GST</option>
-                    <option value="12">12% GST</option>
-                    <option value="18">18% GST</option>
-                    <option value="28">28% GST</option>
-                  </select>
+                  <label className="block text-slate-700 font-bold mb-1">SKU (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. SC-HEAD-001"
+                    value={editingProduct.sku || ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, sku: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Badge (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. New, Best Seller"
+                    value={editingProduct.badge || ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, badge: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">Short Description</label>
+                  <input
+                    type="text"
+                    value={editingProduct.shortDescription || ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, shortDescription: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">Full Description</label>
+                  <textarea
+                    rows={3}
+                    value={editingProduct.fullDescription || ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, fullDescription: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Color Variants (comma-separated)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Black, Silver, Emerald"
+                    value={editColorsText}
+                    onChange={(e) => setEditColorsText(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Size Variants (comma-separated, optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. S, M, L, XL"
+                    value={editSizesText}
+                    onChange={(e) => setEditSizesText(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">
+                    Specifications (one &quot;Key: Value&quot; per line)
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder={"Warranty: 1 Year\nConnectivity: Bluetooth 5.3"}
+                    value={editSpecsText}
+                    onChange={(e) => setEditSpecsText(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap gap-4 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={editingProduct.isActive !== false}
+                      onChange={(e) => setEditingProduct({ ...editingProduct, isActive: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Active on Storefront</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isFeatured)}
+                      onChange={(e) => setEditingProduct({ ...editingProduct, isFeatured: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Featured</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isBestSeller)}
+                      onChange={(e) => setEditingProduct({ ...editingProduct, isBestSeller: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Best Seller</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isSpecialOffer)}
+                      onChange={(e) => setEditingProduct({ ...editingProduct, isSpecialOffer: e.target.checked })}
+                      className="accent-[#0b5c37] w-4 h-4 cursor-pointer"
+                    />
+                    <span>Today&apos;s Deal / Special Offer</span>
+                  </label>
                 </div>
               </div>
 

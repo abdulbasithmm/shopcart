@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   User as UserIcon,
   Package,
@@ -33,9 +33,9 @@ import {
   Building,
   Home,
   Briefcase,
+  MessageCircle,
 } from 'lucide-react';
 import { PageView, Order, OrderItem, Product, SavedAddress } from '../types';
-import { PRODUCTS } from '../data/mockData';
 import { fetchProducts } from '../services/productService';
 import { formatPrice } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
@@ -43,7 +43,10 @@ import { useToast } from '../context/ToastContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
-  fetchUserOrders,
+  ORDERS_STORAGE_KEY,
+  readLocalOrdersCache,
+  syncUserOrderHistory,
+  subscribeToUserOrderUpdates,
   requestCustomerCancellation,
   hideCustomerOrder,
 } from '../services/orderService';
@@ -60,6 +63,7 @@ import {
   formatEstimatedDelivery,
   AMAZON_TRACKING_MILESTONES,
 } from '../utils/orderTracking';
+import { buildWhatsAppOrderUrl } from '../utils/whatsapp';
 
 interface AccountPageProps {
   onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string; tab?: string }) => void;
@@ -101,17 +105,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
   const [zipCode, setZipCode] = useState(user?.address?.zipCode || '');
   const [country, setCountry] = useState(user?.address?.country || 'India');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>(PRODUCTS);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
 
   useEffect(() => {
     let mounted = true;
     fetchProducts()
       .then((res) => {
-        if (mounted && res.products && res.products.length > 0) {
-          setCatalogProducts(res.products);
+        if (mounted) {
+          setCatalogProducts(res.products || []);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) setCatalogProducts([]);
+      });
     return () => {
       mounted = false;
     };
@@ -122,9 +128,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
-  // Orders state
-  const [orders, setOrders] = useState<Order[]>([]);
+  // Orders state (hydrated immediately from local cache, then synchronized with Supabase)
+  const [orders, setOrders] = useState<Order[]>(() => readLocalOrdersCache(user?.id));
   const [isLoadingOrders, setIsLoadingOrders] = useState(true);
+  const [isSyncingOrders, setIsSyncingOrders] = useState(false);
+  const syncRequestIdRef = useRef(0);
   const [trackingModalOrder, setTrackingModalOrder] = useState<Order | null>(null);
   const [orderFilterTab, setOrderFilterTab] = useState<'all' | 'in_progress' | 'delivered' | 'cancelled'>('all');
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
@@ -368,6 +376,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
         );
         setCancellingOrder(null);
         setCustomCancellationNotes('');
+        if (user?.id) {
+          void syncUserOrderHistory(user.id, { setOrders });
+        }
       } else {
         showToast(res.message || 'Unable to cancel order. Please contact support.', 'error');
       }
@@ -387,6 +398,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
         showToast(`Order #${hidingOrder.order_number} hidden from your history.`, 'info');
         setOrders((prev) => prev.filter((o) => o.id !== hidingOrder.id));
         setHidingOrder(null);
+        if (user?.id) {
+          void syncUserOrderHistory(user.id, { setOrders });
+        }
       } else {
         showToast(res.message || 'Failed to hide order', 'error');
       }
@@ -413,43 +427,80 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
     }
   }, [user]);
 
-  // Realtime orders update listener
-  useEffect(() => {
-    const handleOrdersUpdated = () => {
-      if (user) {
-        fetchUserOrders(user.id).then((data) => setOrders(data || []));
+  // Synchronize user's Supabase order history with local 'orders' state & persistent storage
+  const synchronizeOrders = useCallback(
+    async (options?: { showInitialLoader?: boolean }) => {
+      const requestId = ++syncRequestIdRef.current;
+      if (!isAuthenticated || !user?.id) {
+        setOrders([]);
+        setIsLoadingOrders(false);
+        return;
       }
-    };
-    window.addEventListener('shopcart-orders-updated', handleOrdersUpdated);
-    return () => window.removeEventListener('shopcart-orders-updated', handleOrdersUpdated);
-  }, [user]);
-
-  // Load orders
-  useEffect(() => {
-    let isMounted = true;
-    const loadOrders = async () => {
-      if (!user) return;
-      setIsLoadingOrders(true);
+      if (options?.showInitialLoader) {
+        setIsLoadingOrders(true);
+      } else {
+        setIsSyncingOrders(true);
+      }
       try {
-        const data = await fetchUserOrders(user.id);
-        if (isMounted) {
-          setOrders(data || []);
-        }
+        await syncUserOrderHistory(user.id, {
+          setOrders: (nextOrders) => {
+            if (syncRequestIdRef.current === requestId) {
+              setOrders(nextOrders);
+            }
+          },
+        });
       } catch (err) {
-        console.warn('Error loading orders:', err);
+        console.warn('Error synchronizing orders from Supabase:', err);
       } finally {
-        if (isMounted) setIsLoadingOrders(false);
+        if (syncRequestIdRef.current === requestId) {
+          setIsLoadingOrders(false);
+          setIsSyncingOrders(false);
+        }
+      }
+    },
+    [isAuthenticated, user?.id]
+  );
+
+  // Initial sync on mount/auth change + live listeners (local events, cross-tab storage, Supabase Realtime)
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      setOrders([]);
+      setIsLoadingOrders(false);
+      return;
+    }
+
+    // Hydrate immediately from persisted cache for instant UI continuity, then reconcile with Supabase
+    const cached = readLocalOrdersCache(user.id);
+    if (cached.length > 0) {
+      setOrders(cached);
+    }
+    void synchronizeOrders({ showInitialLoader: cached.length === 0 });
+
+    const handleOrdersUpdated = () => {
+      void synchronizeOrders();
+    };
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === ORDERS_STORAGE_KEY) {
+        void synchronizeOrders();
       }
     };
 
-    if (isAuthenticated) {
-      loadOrders();
-    }
-  }, [user, isAuthenticated]);
+    window.addEventListener('shopcart-orders-updated', handleOrdersUpdated);
+    window.addEventListener('storage', handleStorageChange);
+    const unsubscribeRealtime = subscribeToUserOrderUpdates(user.id, () => {
+      void synchronizeOrders();
+    });
+
+    return () => {
+      window.removeEventListener('shopcart-orders-updated', handleOrdersUpdated);
+      window.removeEventListener('storage', handleStorageChange);
+      unsubscribeRealtime();
+    };
+  }, [isAuthenticated, user?.id, synchronizeOrders]);
 
   if (!isAuthenticated || !user) {
     return (
-      <div className="flex items-center justify-center px-2.5 sm:px-4 py-6 sm:py-16 w-full">
+      <div className="flex items-center justify-center px-2.5 sm:px-4 py-6 sm:py-16 w-full max-w-full overflow-x-hidden">
         <div className="w-full sm:max-w-md bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 border border-slate-200/90 shadow-xl text-center space-y-5">
           <div className="w-16 h-16 bg-emerald-50 border border-emerald-200 text-[#0b5c37] rounded-2xl flex items-center justify-center mx-auto">
             <Lock className="w-8 h-8" />
@@ -547,7 +598,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-10 space-y-5 sm:space-y-8 w-full">
+    <div className="w-full max-w-full overflow-x-hidden">
+      <div className="max-w-6xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-10 space-y-5 sm:space-y-8 w-full">
       {/* 1. Header Profile Banner */}
       <div className="bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-8 text-white shadow-xl relative overflow-hidden">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-[#0b5c37]/20 to-transparent pointer-events-none" />
@@ -916,7 +968,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           <p className="text-slate-500 text-[11px]">Landmark: {addr.landmark}</p>
                         )}
                         <p className="text-slate-600">
-                          {addr.city}, {addr.state} - <span className="font-mono font-semibold">{addr.pinCode}</span>
+                          {addr.city}
+                          {addr.district ? `, ${addr.district}` : ''}, {addr.state} -{' '}
+                          <span className="font-mono font-semibold">{addr.pinCode}</span>
                         </p>
                         <p className="text-slate-500 text-[11px]">{addr.country || 'India'}</p>
                         <p className="text-slate-700 font-mono text-[11px] pt-1">
@@ -956,35 +1010,47 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               </p>
             </div>
 
-            {/* Filter Tabs */}
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs overflow-x-auto">
-              {[
-                { id: 'all', label: `All (${orders.length})` },
-                {
-                  id: 'in_progress',
-                  label: `In Progress (${orders.filter((o) => ['order_placed', 'confirmed', 'processing', 'shipped', 'out_for_delivery'].includes(o.status)).length})`,
-                },
-                {
-                  id: 'delivered',
-                  label: `Delivered (${orders.filter((o) => o.status === 'delivered').length})`,
-                },
-                {
-                  id: 'cancelled',
-                  label: `Cancelled (${orders.filter((o) => o.status === 'cancelled' || o.status === 'refunded').length})`,
-                },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setOrderFilterTab(tab.id as any)}
-                  className={`px-3 py-1.5 font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap text-xs ${
-                    orderFilterTab === tab.id
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+            {/* Filter Tabs & Manual Sync */}
+            <div className="flex items-center gap-2 overflow-x-auto">
+              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs overflow-x-auto">
+                {[
+                  { id: 'all', label: `All (${orders.length})` },
+                  {
+                    id: 'in_progress',
+                    label: `In Progress (${orders.filter((o) => ['order_placed', 'confirmed', 'processing', 'shipped', 'out_for_delivery'].includes(o.status)).length})`,
+                  },
+                  {
+                    id: 'delivered',
+                    label: `Delivered (${orders.filter((o) => o.status === 'delivered').length})`,
+                  },
+                  {
+                    id: 'cancelled',
+                    label: `Cancelled (${orders.filter((o) => o.status === 'cancelled' || o.status === 'refunded').length})`,
+                  },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setOrderFilterTab(tab.id as any)}
+                    className={`px-3 py-1.5 font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap text-xs ${
+                      orderFilterTab === tab.id
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => void synchronizeOrders()}
+                disabled={isLoadingOrders || isSyncingOrders}
+                className="p-2 bg-white border border-slate-200 hover:border-[#0b5c37] text-slate-600 hover:text-[#0b5c37] rounded-xl transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                title="Refresh order history from Supabase"
+                aria-label="Refresh order history"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncingOrders ? 'animate-spin' : ''}`} />
+              </button>
             </div>
           </div>
 
@@ -1100,7 +1166,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           >
                             {(() => {
                               const pm = (ord.paymentMethod || '').toLowerCase();
-                              const pmLabel = pm.includes('phonepe')
+                              const isWhatsapp = pm.includes('whatsapp') || (!pm && !ord.transactionReference);
+                              const pmLabel = isWhatsapp
+                                ? 'WhatsApp Order'
+                                : pm.includes('phonepe')
                                 ? 'PhonePe'
                                 : pm.includes('paytm')
                                 ? 'Paytm'
@@ -1111,9 +1180,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                 : 'UPI';
                               const statusLabel =
                                 ord.paymentStatus === 'verified'
-                                  ? 'Verified & Paid'
+                                  ? 'Paid & Verified'
                                   : ord.paymentStatus === 'rejected'
                                   ? 'Rejected'
+                                  : isWhatsapp
+                                  ? 'Pending Confirmation'
                                   : 'Waiting for Verification';
                               return `${pmLabel}: ${statusLabel}`;
                             })()}
@@ -1172,6 +1243,58 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                            {/* WhatsApp Order confirmation link for pending WhatsApp orders */}
+                            {(() => {
+                              const pm = (ord.paymentMethod || '').toLowerCase();
+                              const isWhatsapp = pm.includes('whatsapp') || (!pm && !ord.transactionReference);
+                              if (!isWhatsapp || ord.paymentStatus === 'verified' || isCancelled || isRefunded) {
+                                return null;
+                              }
+                              const ship = ord.shipping_address;
+                              const houseBuilding =
+                                [ship?.flatHouseNumber, ship?.buildingApartment].filter(Boolean).join(', ') ||
+                                ship?.houseBuilding ||
+                                ship?.apartment ||
+                                ship?.street ||
+                                'N/A';
+                              const waUrl = buildWhatsAppOrderUrl({
+                                orderNumber: ord.order_number,
+                                items: (ord.order_items || []).map((it) => ({
+                                  name: it.product_name,
+                                  quantity: Number(it.quantity || 1),
+                                  unitPrice: Number(it.unit_price || 0),
+                                  selectedColor: it.selected_color,
+                                  selectedSize: it.selected_size,
+                                })),
+                                subtotal: Number(ord.subtotal || ord.total_amount || 0),
+                                deliveryCharge: Number(ord.shipping_fee || 0),
+                                taxAmount: Number(ord.tax_amount || 0),
+                                discountAmount: Number(ord.discount_amount || 0),
+                                grandTotal: Number(ord.total_amount || 0),
+                                customerName: ship?.fullName || ord.customer_name || user.name || 'Customer',
+                                customerEmail: ship?.email || ord.guest_email || user.email || '',
+                                customerPhone: ship?.phone || ord.customer_phone || user.phone || '',
+                                houseBuilding,
+                                street: ship?.streetArea || ship?.street || 'N/A',
+                                landmark: ship?.landmark || '',
+                                city: ship?.city || 'N/A',
+                                district: ship?.district || ship?.city || 'N/A',
+                                state: ship?.state || 'N/A',
+                                pinCode: ship?.pinCode || ship?.postalCode || 'N/A',
+                              });
+                              return (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-[#08482b] border border-emerald-200 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>WhatsApp Order</span>
+                                </a>
+                              );
+                            })()}
+
                             {/* Eligible Customer Cancellation Button */}
                             {['order_placed', 'pending', 'confirmed', 'processing'].includes(ord.status?.toLowerCase()) && (
                               <button
@@ -1599,7 +1722,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                   <option value="Item delivery time is too long">Item delivery time is too long</option>
                   <option value="Need to change delivery address or phone">Need to change delivery address or phone</option>
                   <option value="Found a better price elsewhere">Found a better price elsewhere</option>
-                  <option value="Payment / UPI transaction issue">Payment / UPI transaction issue</option>
+                  <option value="Order confirmation / payment question">Order confirmation / payment question</option>
                   <option value="Changed mind / No longer needed">Changed mind / No longer needed</option>
                   <option value="Other reason">Other reason</option>
                 </select>
@@ -1624,7 +1747,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                   <span>Cancellation Policy:</span>
                 </span>
                 <p>
-                  Orders that have not yet been dispatched can be cancelled immediately. If you have already transferred UPI payment, our merchant team will verify and initiate your refund.
+                  Orders that have not yet been dispatched can be cancelled immediately. If payment has already been settled, our team will coordinate and initiate your refund.
                 </p>
               </div>
 
@@ -1860,6 +1983,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
+                    {t.checkout.districtLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={addressForm.district || ''}
+                    onChange={(e) => setAddressForm({ ...addressForm, district: e.target.value })}
+                    placeholder={t.checkout.districtPlaceholder}
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0b5c37]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
                     {t.checkout.stateLabel} <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -1933,6 +2069,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };
