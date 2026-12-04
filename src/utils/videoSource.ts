@@ -36,6 +36,7 @@ export interface ParsedCleanVideoSuccess {
   valid: true;
   kind: CleanVideoKind;
   embedSupported: boolean;
+  allowDownload?: boolean;
   canonicalUrl: string;
   playUrl: string;
   providerLabel: string;
@@ -419,6 +420,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       valid: true,
       kind: 'direct',
       embedSupported: true,
+      allowDownload: true,
       canonicalUrl: parsed.toString(),
       playUrl: parsed.toString(),
       providerLabel: 'Direct Video',
@@ -440,6 +442,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       valid: true,
       kind: 'direct',
       embedSupported: true,
+      allowDownload: true,
       canonicalUrl: parsed.toString(),
       playUrl: parsed.toString(),
       providerLabel: 'Direct Video Stream',
