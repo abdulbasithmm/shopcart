@@ -375,6 +375,70 @@ export interface Database {
           created_at?: string;
         };
       };
+      videos: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          video_url: string;
+          thumbnail_url: string | null;
+          product_id: string | null;
+          display_order: number;
+          likes_count: number;
+          is_active: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          description?: string;
+          video_url: string;
+          thumbnail_url?: string | null;
+          product_id?: string | null;
+          display_order?: number;
+          likes_count?: number;
+          is_active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          video_url?: string;
+          thumbnail_url?: string | null;
+          product_id?: string | null;
+          display_order?: number;
+          likes_count?: number;
+          is_active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      video_likes: {
+        Row: {
+          id: string;
+          video_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          video_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          video_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+      };
     };
     Functions: {
       deduct_product_inventory: {

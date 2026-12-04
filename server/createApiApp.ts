@@ -5399,25 +5399,29 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       const productMap = new Map<string, any>();
 
       if (productIds.length > 0) {
-        const { data: prodRows } = await db
+        const { data: prodRows, error: prodErr } = await db
           .from('products')
-          .select('id, name, brand, category, price, original_price, short_description, image, images, visual_type, accent_color, in_stock')
+          .select('id, name, brand, category_name, price, original_price, short_description, image_url, images, visual_type, accent_color, is_active')
           .in('id', productIds);
+        if (prodErr) {
+          console.warn('[GET /api/videos] Product association lookup error:', prodErr.message);
+        }
         if (Array.isArray(prodRows)) {
           for (const p of prodRows) {
+            const imgs = Array.isArray(p.images) ? p.images : p.image_url ? [p.image_url] : [];
             productMap.set(p.id, {
               id: p.id,
               name: p.name,
               brand: p.brand,
-              category: p.category,
+              category: p.category_name || '',
               price: Number(p.price || 0),
               originalPrice: Number(p.original_price || p.price || 0),
               shortDescription: p.short_description || '',
-              image: p.image || p.images?.[0] || null,
-              images: Array.isArray(p.images) ? p.images : p.image ? [p.image] : [],
+              image: p.image_url || imgs[0] || null,
+              images: imgs,
               visualType: p.visual_type || 'headphones',
               accentColor: p.accent_color || '#0b5c37',
-              inStock: p.in_stock !== false,
+              inStock: p.is_active !== false,
             });
           }
         }
@@ -5556,17 +5560,21 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       const productMap = new Map<string, any>();
 
       if (productIds.length > 0) {
-        const { data: prodRows } = await db
+        const { data: prodRows, error: prodErr } = await db
           .from('products')
-          .select('id, name, price, image, images')
+          .select('id, name, price, image_url, images')
           .in('id', productIds);
+        if (prodErr) {
+          console.warn('[GET /api/admin/videos] Product association lookup error:', prodErr.message);
+        }
         if (Array.isArray(prodRows)) {
           for (const p of prodRows) {
+            const imgs = Array.isArray(p.images) ? p.images : p.image_url ? [p.image_url] : [];
             productMap.set(p.id, {
               id: p.id,
               name: p.name,
               price: Number(p.price || 0),
-              image: p.image || p.images?.[0] || null,
+              image: p.image_url || imgs[0] || null,
             });
           }
         }
@@ -5654,7 +5662,35 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
 
       if (error) {
+        const errCode = String(error.code || '');
+        const errMsg = String(error.message || '').toLowerCase();
+        if (errCode === '42P01' || errCode === 'PGRST205' || errMsg.includes('schema cache')) {
+          return res.status(503).json({
+            code: 'VIDEOS_MIGRATION_REQUIRED',
+            migrationPending: true,
+            error:
+              "Database table 'public.videos' is not initialized yet. Run supabase/instagram_reels_migration.sql in Supabase SQL Editor and retry.",
+          });
+        }
         return res.status(400).json({ error: error.message });
+      }
+
+      let linkedProduct: any = null;
+      if (data.product_id) {
+        const { data: prodRow } = await db
+          .from('products')
+          .select('id, name, price, image_url, images')
+          .eq('id', data.product_id)
+          .maybeSingle();
+        if (prodRow) {
+          const imgs = Array.isArray(prodRow.images) ? prodRow.images : prodRow.image_url ? [prodRow.image_url] : [];
+          linkedProduct = {
+            id: prodRow.id,
+            name: prodRow.name,
+            price: Number(prodRow.price || 0),
+            image: prodRow.image_url || imgs[0] || null,
+          };
+        }
       }
 
       return res.status(201).json({
@@ -5671,6 +5707,8 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           userHasLiked: false,
           isActive: data.is_active !== false,
           createdAt: data.created_at,
+          updatedAt: data.updated_at,
+          product: linkedProduct,
         },
       });
     } catch (err: any) {
@@ -5733,7 +5771,19 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         error = retry.error;
       }
 
-      if (error) return res.status(400).json({ error: error.message });
+      if (error) {
+        const errCode = String(error.code || '');
+        const errMsg = String(error.message || '').toLowerCase();
+        if (errCode === '42P01' || errCode === 'PGRST205' || errMsg.includes('schema cache')) {
+          return res.status(503).json({
+            code: 'VIDEOS_MIGRATION_REQUIRED',
+            migrationPending: true,
+            error:
+              "Database table 'public.videos' is not initialized yet. Run supabase/instagram_reels_migration.sql in Supabase SQL Editor and retry.",
+          });
+        }
+        return res.status(400).json({ error: error.message });
+      }
 
       return res.json({
         success: true,
@@ -5749,6 +5799,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           userHasLiked: false,
           isActive: data.is_active !== false,
           createdAt: data.created_at,
+          updatedAt: data.updated_at,
         },
       });
     } catch (err: any) {
