@@ -16,9 +16,8 @@ interface ProductVideoPlayerProps {
   thumbnailUrl?: string | null;
   productImageUrl?: string | null;
   /**
-   * When true, mounts the player as soon as it scrolls into view (ideal for the active
-   * showcase video on PlayPage). When false (recommended for multi-card grids), shows
-   * a lightweight lazy preview poster until the shopper taps Play.
+   * When true, loads the video player automatically once scrolled near the viewport
+   * via IntersectionObserver (gives 1-tap playback for Instagram Reels without hurting initial load).
    */
   autoLoadWhenVisible?: boolean;
   className?: string;
@@ -37,7 +36,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   title,
   thumbnailUrl,
   productImageUrl,
-  autoLoadWhenVisible = false,
+  autoLoadWhenVisible = true,
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -93,7 +92,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           }
         }
       },
-      { rootMargin: '160px 0px', threshold: 0.1 }
+      { rootMargin: '160px 0px', threshold: 0.05 }
     );
 
     observer.observe(el);
@@ -110,7 +109,6 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         video.pause();
       }
     } catch {
-      // Fallback: if unmuted autoplay is blocked by browser, retry muted
       try {
         video.muted = true;
         setIsMuted(true);
@@ -151,56 +149,53 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     }
   };
 
-  // 1. Unsupported / legacy URL or media playback failure:
-  //    NEVER render an Instagram iframe, logo, username, or external redirect link.
+  // 1. Invalid URL or media load failure (clean white fallback, no external redirect)
   if (!parsed.valid || mediaError) {
     return (
       <div
         ref={containerRef}
-        className={`relative w-full aspect-[9/16] bg-slate-100 overflow-hidden flex flex-col items-center justify-center text-center p-6 ${className}`}
+        className={`relative w-full aspect-[9/16] bg-white overflow-hidden flex flex-col items-center justify-center text-center p-6 ${className}`}
       >
         {posterImage && (
           <img
             src={posterImage}
             alt={title}
             loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover opacity-30"
+            className="absolute inset-0 w-full h-full object-cover opacity-20"
           />
         )}
-        <div className="relative z-10 max-w-[240px] space-y-2.5 bg-white/90 backdrop-blur-xs border border-slate-200 rounded-xl p-4">
-          <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto text-slate-500">
+        <div className="relative z-10 max-w-[240px] space-y-2.5 bg-white/95 border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="w-10 h-10 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto text-slate-500">
             <Film className="w-5 h-5" />
           </div>
           <p className="text-xs font-bold text-slate-900 line-clamp-2">{title}</p>
           <p className="text-[11px] text-slate-600 leading-relaxed">
-            Video stream unavailable. View the featured product below to order.
+            Video preview unavailable. Check the featured product below to order.
           </p>
         </div>
       </div>
     );
   }
 
-  // 2. Lightweight lazy poster facade before activation (fast scrolling in grids)
+  // 2. Lightweight white-framed poster before activation (only when autoLoadWhenVisible=false or offscreen)
   if (!isActivated || !isVisible) {
     return (
       <div
         ref={containerRef}
-        className={`relative w-full aspect-[9/16] bg-slate-100 overflow-hidden group ${className}`}
+        className={`relative w-full aspect-[9/16] bg-white overflow-hidden group ${className}`}
       >
         {posterImage ? (
           <img
             src={posterImage}
             alt={title}
             loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-b from-slate-100 via-slate-200/75 to-slate-200 flex items-center justify-center">
-            <Film className="w-12 h-12 text-slate-400" />
+          <div className="absolute inset-0 bg-slate-50 flex items-center justify-center">
+            <Film className="w-12 h-12 text-slate-300" />
           </div>
         )}
-
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/35 via-transparent to-transparent" />
 
         <button
           type="button"
@@ -216,14 +211,48 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  // 3. Direct HTML5 Video Player (100% clean, vertical 9:16, standard playback controls only)
+  // 3. Official Instagram Reel / Post Embed (?hidecaption=1)
+  //    Uses a clean white 9:16 clipped viewport that gently trims Instagram's top profile
+  //    header (~54px) and bottom footer chrome while keeping the video and its native play
+  //    and audio controls 100% uncovered, clickable, and unobstructed (zero deceptive overlays).
+  if (parsed.kind === 'instagram') {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative w-full aspect-[9/16] bg-white overflow-hidden ${className}`}
+      >
+        {!iframeLoaded && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+            <span className="text-xs font-medium">Loading video...</span>
+          </div>
+        )}
+
+        <iframe
+          key={parsed.playUrl}
+          src={parsed.playUrl}
+          title={title}
+          loading="lazy"
+          scrolling="no"
+          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => setIframeLoaded(true)}
+          onError={() => setMediaError(true)}
+          className="w-full h-[calc(100%+172px)] -mt-[54px] border-0 block bg-white"
+        />
+      </div>
+    );
+  }
+
+  // 4. Direct HTML5 Video Player (clean white 9:16 frame, standard playback controls)
   if (parsed.kind === 'direct') {
     const progressMax = duration > 0 ? duration : 100;
 
     return (
       <div
         ref={containerRef}
-        className={`relative w-full aspect-[9/16] bg-slate-100 overflow-hidden group select-none ${className}`}
+        className={`relative w-full aspect-[9/16] bg-white overflow-hidden group select-none ${className}`}
       >
         <video
           ref={videoRef}
@@ -246,23 +275,21 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
           onError={() => setMediaError(true)}
-          className="w-full h-full object-cover block cursor-pointer"
+          className="w-full h-full object-cover block cursor-pointer bg-white"
         />
 
-        {/* Buffering indicator */}
         {isBuffering && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/15">
-            <Loader2 className="w-7 h-7 animate-spin text-white drop-shadow-xs" />
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/30">
+            <Loader2 className="w-7 h-7 animate-spin text-[#0b5c37]" />
           </div>
         )}
 
-        {/* Center play trigger when paused */}
         {!isPlaying && !isBuffering && (
           <button
             type="button"
             onClick={handleTogglePlay}
             aria-label={`Play ${title}`}
-            className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/15 cursor-pointer focus:outline-none"
+            className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/10 cursor-pointer focus:outline-none"
           >
             <span className="w-14 h-14 rounded-full bg-[#0b5c37]/95 hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105">
               <Play className="w-6 h-6 fill-white ml-0.5" />
@@ -270,7 +297,6 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           </button>
         )}
 
-        {/* Standard minimal bottom playback bar */}
         <div
           onClick={(e) => e.stopPropagation()}
           className={`absolute inset-x-0 bottom-0 z-20 px-3 pb-2.5 pt-6 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent transition-opacity duration-200 ${
@@ -326,14 +352,14 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  // 4. Clean Hosted Video Embed (Cloudflare Stream, Mux, Bunny Stream, Vimeo clean, YouTube nocookie)
+  // 5. Hosted Clean Video Embed (Cloudflare Stream, Mux, Bunny Stream, Vimeo, YouTube)
   return (
     <div
       ref={containerRef}
-      className={`relative w-full aspect-[9/16] bg-slate-100 overflow-hidden ${className}`}
+      className={`relative w-full aspect-[9/16] bg-white overflow-hidden ${className}`}
     >
       {!iframeLoaded && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-100 text-slate-600">
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
           <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
           <span className="text-xs font-medium">Loading video...</span>
         </div>
@@ -349,7 +375,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         referrerPolicy="strict-origin-when-cross-origin"
         onLoad={() => setIframeLoaded(true)}
         onError={() => setMediaError(true)}
-        className="w-full h-full border-0 block"
+        className="w-full h-full border-0 block bg-white"
       />
     </div>
   );

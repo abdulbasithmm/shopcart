@@ -1028,27 +1028,29 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 return (
                   <article
                     key={video.id}
-                    className="bg-white rounded-2xl border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors flex flex-col"
+                    className="w-full max-w-[390px] sm:max-w-none mx-auto bg-white rounded-2xl border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors flex flex-col"
                   >
-                    {/* Clean 9:16 Video-Only Player */}
-                    <ProductVideoPlayer
-                      url={video.videoUrl}
-                      title={video.title}
-                      thumbnailUrl={video.thumbnailUrl}
-                      productImageUrl={linkedProductImage}
-                      autoLoadWhenVisible={false}
-                    />
+                    {/* Clean White 9:16 Video Container */}
+                    <div className="bg-white">
+                      <ProductVideoPlayer
+                        url={video.videoUrl}
+                        title={video.title}
+                        thumbnailUrl={video.thumbnailUrl}
+                        productImageUrl={linkedProductImage}
+                        autoLoadWhenVisible={true}
+                      />
+                    </div>
 
-                    {/* Shopcart-Native Interactions: Like, Comment, Save, Share */}
-                    <div className="px-3 py-2.5 border-t border-slate-200 grid grid-cols-4 gap-1.5">
+                    {/* Shopcart-Native Interactions: Like, Comment, Share + Save */}
+                    <div className="px-3 py-2.5 bg-white border-t border-slate-200 flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleLikeVideo(video)}
                         aria-pressed={video.userHasLiked}
-                        className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`flex-1 min-h-[38px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                           video.userHasLiked
                             ? 'bg-rose-50 border-rose-300 text-rose-700'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         <Heart
@@ -1056,21 +1058,32 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                             video.userHasLiked ? 'fill-rose-500 text-rose-600' : 'text-slate-600'
                           }`}
                         />
-                        <span className="tabular-nums">{video.likesCount}</span>
+                        <span>{video.userHasLiked ? 'Liked' : 'Like'}</span>
+                        <span className="tabular-nums text-[11px] opacity-80">{video.likesCount}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleToggleHomeComments(video.id)}
                         aria-expanded={isCommentsOpen}
-                        className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`flex-1 min-h-[38px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                           isCommentsOpen
                             ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                        <span className="tabular-nums">{commentsCount}</span>
+                        <span>Comment</span>
+                        <span className="tabular-nums text-[11px] opacity-80">{commentsCount}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleShareVideo(video, linkedProduct || null)}
+                        className="flex-1 min-h-[38px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Share2 className="w-3.5 h-3.5 shrink-0 text-[#0b5c37]" />
+                        <span>{t.common.share}</span>
                       </button>
 
                       <button
@@ -1078,27 +1091,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                         onClick={() => handleSaveVideo(video)}
                         disabled={savingVideoId === video.id}
                         aria-pressed={Boolean(video.userHasSaved)}
-                        className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                        aria-label={video.userHasSaved ? 'Remove from saved videos' : 'Save video'}
+                        title={video.userHasSaved ? 'Saved' : 'Save video'}
+                        className={`w-9 min-h-[38px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
                           video.userHasSaved
                             ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                         }`}
                       >
                         <Bookmark
-                          className={`w-3.5 h-3.5 shrink-0 ${
-                            video.userHasSaved ? 'fill-[#0b5c37] text-[#0b5c37]' : 'text-slate-600'
+                          className={`w-3.5 h-3.5 ${
+                            video.userHasSaved ? 'fill-[#0b5c37] text-[#0b5c37]' : ''
                           }`}
                         />
-                        <span>{video.userHasSaved ? 'Saved' : 'Save'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleShareVideo(video, linkedProduct || null)}
-                        className="min-h-[36px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <Share2 className="w-3.5 h-3.5 shrink-0 text-[#0b5c37]" />
-                        <span>{t.common.share}</span>
                       </button>
                     </div>
 

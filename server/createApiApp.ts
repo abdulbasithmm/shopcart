@@ -5233,21 +5233,21 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
   });
 
   // ===========================================================================
-  // PRODUCT VIDEOS (CLEAN VIDEO-ONLY PLAYER) + LIKES, COMMENTS & SAVED VIDEOS API
+  // PRODUCT VIDEOS (INSTAGRAM REELS & DIRECT VIDEOS) + LIKES, COMMENTS & SAVES
   // ===========================================================================
-  const BLOCKED_INSTAGRAM_HOSTS = new Set([
+  const ALLOWED_INSTAGRAM_HOSTS = new Set([
     'instagram.com',
     'www.instagram.com',
     'm.instagram.com',
-    'instagr.am',
-    'www.instagr.am',
   ]);
+  const INSTAGRAM_PATH_REGEX =
+    /^(?:\/[A-Za-z0-9._-]+)?\/(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,32})(?:\/|$)/i;
   const DIRECT_VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i;
 
   const parseServerCleanVideoUrl = (
     rawUrl: string
   ):
-    | { valid: true; kind: 'direct' | 'embed'; canonicalUrl: string }
+    | { valid: true; kind: 'instagram' | 'direct' | 'embed'; canonicalUrl: string }
     | { valid: false; code?: string; error: string } => {
     const trimmed = String(rawUrl || '').trim();
     if (!trimmed) {
@@ -5262,7 +5262,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     ) {
       return {
         valid: false,
-        error: 'Direct file uploads and data/blob URLs are not allowed. Use a hosted HTTPS video URL.',
+        error: 'Direct file uploads and data/blob URLs are not allowed. Paste a public Instagram Reel URL or hosted HTTPS video URL.',
       };
     }
 
@@ -5273,7 +5273,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     } catch {
       return {
         valid: false,
-        error: 'Enter a valid HTTPS direct video URL (.mp4, .webm, .mov) or supported clean embed URL.',
+        error: 'Enter a valid Instagram Reel URL (e.g. https://www.instagram.com/reel/SHORTCODE/) or hosted video URL.',
       };
     }
 
@@ -5284,12 +5284,23 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     const host = parsed.hostname.toLowerCase();
     const pathname = parsed.pathname || '';
 
-    if (BLOCKED_INSTAGRAM_HOSTS.has(host) || host.endsWith('.instagram.com')) {
+    // 1. Official Instagram Reel / Post / TV URLs
+    if (ALLOWED_INSTAGRAM_HOSTS.has(host)) {
+      const match = pathname.match(INSTAGRAM_PATH_REGEX);
+      if (!match || !match[1] || !match[2]) {
+        return {
+          valid: false,
+          error:
+            'Could not find a valid Instagram Reel or Post ID in this link. Use a public URL like https://www.instagram.com/reel/SHORTCODE/.',
+        };
+      }
+      const rawType = match[1].toLowerCase();
+      const mediaType = rawType === 'reels' ? 'reel' : rawType;
+      const shortcode = match[2];
       return {
-        valid: false,
-        code: 'INSTAGRAM_EMBED_UNSUPPORTED',
-        error:
-          'Instagram Reel URLs cannot be displayed as a completely clean video-only player because Instagram embeds include Instagram logos, profile headers, and links that cannot be removed. Please use a direct video URL (.mp4, .webm, .mov) or a clean video host (Cloudflare Stream, Mux, Bunny Stream, or Vimeo).',
+        valid: true,
+        kind: 'instagram',
+        canonicalUrl: `https://www.instagram.com/${mediaType}/${shortcode}/`,
       };
     }
 
@@ -5369,7 +5380,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     return {
       valid: false,
       error:
-        'Unsupported video URL. Paste a direct video URL (.mp4, .webm, .mov) or a clean embed link from Cloudflare Stream, Mux, Bunny Stream, Vimeo, or YouTube.',
+        'Unsupported video URL. Paste a public Instagram Reel URL (https://www.instagram.com/reel/SHORTCODE/) or a direct video URL (.mp4, .webm, .mov).',
     };
   };
 

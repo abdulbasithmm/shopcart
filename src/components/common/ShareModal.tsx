@@ -62,11 +62,28 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
 
   const handleCopyFallback = async () => {
     try {
-      await navigator.clipboard.writeText(copyContent);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(copyContent);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Ignore clipboard failure in restricted context
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = copyContent;
+        textarea.setAttribute('readonly', '');
+        textarea.className = 'fixed opacity-0 pointer-events-none';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      } catch {
+        // Ignore clipboard failure in strictly blocked environments
+      }
     }
   };
 
