@@ -34,9 +34,15 @@ import {
   Home,
   Briefcase,
   MessageCircle,
+  Bookmark,
+  Film,
+  Play,
+  ArrowRight,
 } from 'lucide-react';
-import { PageView, Order, OrderItem, Product, SavedAddress } from '../types';
+import { PageView, Order, OrderItem, Product, SavedAddress, VideoItem, CartItem } from '../types';
 import { fetchProducts } from '../services/productService';
+import { fetchSavedVideos, toggleVideoSave } from '../services/videoService';
+import { ProductVideoPlayer } from '../components/common/ProductVideoPlayer';
 import { formatPrice } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -67,8 +73,18 @@ import { buildWhatsAppOrderUrl } from '../utils/whatsapp';
 import { ENABLE_ORDER_TRACKING } from '../config/commerce';
 
 interface AccountPageProps {
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string; tab?: string }) => void;
-  initialTab?: 'profile' | 'orders' | 'wishlist' | 'security';
+  onNavigate: (
+    page: PageView,
+    params?: {
+      productId?: string;
+      category?: string;
+      query?: string;
+      tab?: string;
+      videoId?: string;
+      buyNowItem?: CartItem | null;
+    }
+  ) => void;
+  initialTab?: 'profile' | 'orders' | 'wishlist' | 'saved-videos' | 'security';
 }
 
 export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab }) => {
@@ -87,9 +103,46 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
   const { addToCart, wishlist, toggleWishlist } = useCart();
   const { t } = useLanguage();
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'orders' | 'wishlist' | 'security'>(
+  const [activeTab, setActiveTab] = useState<'profile' | 'orders' | 'wishlist' | 'saved-videos' | 'security'>(
     !ENABLE_ORDER_TRACKING && initialTab === 'orders' ? 'profile' : initialTab || 'profile'
   );
+
+  // Saved Videos state (persisted in Supabase public.saved_videos)
+  const [savedVideos, setSavedVideos] = useState<VideoItem[]>([]);
+  const [isLoadingSavedVideos, setIsLoadingSavedVideos] = useState(false);
+  const [savedVideosMigrationPending, setSavedVideosMigrationPending] = useState(false);
+  const [removingSavedVideoId, setRemovingSavedVideoId] = useState<string | null>(null);
+
+  const loadSavedVideos = useCallback(async () => {
+    if (!isAuthenticated) {
+      setSavedVideos([]);
+      return;
+    }
+    setIsLoadingSavedVideos(true);
+    try {
+      const res = await fetchSavedVideos();
+      setSavedVideos(res.videos || []);
+      setSavedVideosMigrationPending(Boolean(res.migrationPending));
+    } finally {
+      setIsLoadingSavedVideos(false);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    loadSavedVideos();
+  }, [loadSavedVideos, user?.id]);
+
+  const handleRemoveSavedVideo = async (videoId: string) => {
+    setRemovingSavedVideoId(videoId);
+    const res = await toggleVideoSave(videoId);
+    setRemovingSavedVideoId(null);
+    if (!res.success) {
+      showToast(res.error || 'Could not remove saved video.', 'error');
+      return;
+    }
+    setSavedVideos((prev) => prev.filter((v) => v.id !== videoId));
+    showToast('Removed from Saved Videos.', 'success');
+  };
 
   useEffect(() => {
     if (initialTab) {
@@ -711,6 +764,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
         >
           <Heart className="w-4 h-4 text-rose-600" />
           <span>{t.account.wishlistTab} ({wishlist.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('saved-videos')}
+          className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
+            activeTab === 'saved-videos'
+              ? 'border-[#0b5c37] text-[#0b5c37]'
+              : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Bookmark className="w-4 h-4 text-[#0b5c37]" />
+          <span>Saved Videos ({savedVideos.length})</span>
         </button>
 
         <button
@@ -1612,6 +1677,191 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       </div>
                     </div>
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3B: Saved Videos */}
+      {activeTab === 'saved-videos' && (
+        <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 border border-slate-200 shadow-sm space-y-5 sm:space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+            <div>
+              <div className="flex items-center gap-2">
+                <Bookmark className="w-5 h-5 text-[#0b5c37]" />
+                <h2 className="text-base font-bold text-slate-900">Saved Product Videos</h2>
+                <span className="text-xs font-bold text-slate-500 tabular-nums">
+                  ({savedVideos.length})
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                Product videos you bookmarked inside Shopcart are synced to your account.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={loadSavedVideos}
+              className="self-start sm:self-auto px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingSavedVideos ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {isLoadingSavedVideos ? (
+            <div className="py-12 text-center text-xs text-slate-500">
+              Loading your saved videos...
+            </div>
+          ) : savedVideosMigrationPending ? (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+              Saved Videos storage is being enabled. Once the database migration is applied, all videos you bookmark will appear here.
+            </div>
+          ) : savedVideos.length === 0 ? (
+            <div className="text-center py-14 space-y-4 max-w-md mx-auto">
+              <div className="w-14 h-14 bg-slate-100 border border-slate-200 text-[#0b5c37] rounded-full flex items-center justify-center mx-auto">
+                <Film className="w-7 h-7" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">No Saved Videos Yet</h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Tap Save on any Shopcart product video to bookmark it here so you can watch and order anytime.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('play')}
+                className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center gap-2"
+              >
+                <Play className="w-4 h-4" />
+                <span>Explore Product Videos</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
+              {savedVideos.map((vid) => {
+                const linkedProduct =
+                  vid.product ||
+                  (vid.productId ? catalogProducts.find((p) => p.id === vid.productId) : undefined);
+                const linkedProductImage =
+                  linkedProduct?.image || linkedProduct?.images?.[0] || null;
+                const discountPct =
+                  linkedProduct &&
+                  linkedProduct.originalPrice > linkedProduct.price &&
+                  linkedProduct.originalPrice > 0
+                    ? Math.round(
+                        ((linkedProduct.originalPrice - linkedProduct.price) /
+                          linkedProduct.originalPrice) *
+                          100
+                      )
+                    : 0;
+
+                return (
+                  <article
+                    key={vid.id}
+                    className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col"
+                  >
+                    <ProductVideoPlayer
+                      url={vid.videoUrl}
+                      title={vid.title}
+                      thumbnailUrl={vid.thumbnailUrl}
+                      productImageUrl={linkedProductImage}
+                      autoLoadWhenVisible={false}
+                    />
+
+                    <div className="p-3.5 space-y-3">
+                      <div className="space-y-0.5">
+                        <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
+                          {vid.title}
+                        </h3>
+                        {vid.description && (
+                          <p className="text-xs text-slate-600 line-clamp-2">{vid.description}</p>
+                        )}
+                      </div>
+
+                      {linkedProduct && (
+                        <div
+                          onClick={() => onNavigate('product', { productId: linkedProduct.id })}
+                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-[#0b5c37] transition-colors flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                            <ProductImage
+                              product={linkedProduct}
+                              size="sm"
+                              showBadge={false}
+                              className="max-h-full max-w-full !bg-transparent !p-0"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {linkedProduct.name}
+                            </p>
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-900 tabular-nums">
+                                {formatPrice(linkedProduct.price)}
+                              </span>
+                              {linkedProduct.originalPrice > linkedProduct.price && (
+                                <span className="text-[11px] text-slate-500 line-through tabular-nums">
+                                  {formatPrice(linkedProduct.originalPrice)}
+                                </span>
+                              )}
+                              {discountPct > 0 && (
+                                <span className="text-[11px] font-bold text-[#0b5c37] tabular-nums">
+                                  {discountPct}% off
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!linkedProduct) {
+                            onNavigate('play', { videoId: vid.id });
+                          } else if (linkedProduct.inStock) {
+                            onNavigate('checkout', {
+                              buyNowItem: {
+                                product: linkedProduct,
+                                quantity: 1,
+                                selectedColor: linkedProduct.colors?.[0]?.name,
+                                selectedSize: linkedProduct.sizes?.[0],
+                              },
+                            });
+                          } else {
+                            onNavigate('product', { productId: linkedProduct.id });
+                          }
+                        }}
+                        className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>ORDER NOW</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('play', { videoId: vid.id })}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 text-[#0b5c37]" />
+                          <span>Open in Play</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={removingSavedVideoId === vid.id}
+                          onClick={() => handleRemoveSavedVideo(vid.id)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-xs font-semibold text-slate-600 hover:text-rose-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
                 );
               })}
             </div>

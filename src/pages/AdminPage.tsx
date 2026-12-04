@@ -121,7 +121,7 @@ import {
   updateAdminVideo,
   deleteAdminVideo,
 } from '../services/videoService';
-import { parseInstagramReelUrl } from '../utils/instagram';
+import { parseCleanVideoUrl } from '../utils/videoSource';
 import {
   fetchAdminReviews,
   moderateAdminReview,
@@ -1878,9 +1878,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       showToast('Video title is required.', 'error');
       return;
     }
-    const parsedIg = parseInstagramReelUrl(videoForm.videoUrl);
-    if ('error' in parsedIg) {
-      showToast(parsedIg.error, 'error');
+    const parsedVideo = parseCleanVideoUrl(videoForm.videoUrl);
+    if ('error' in parsedVideo) {
+      showToast(parsedVideo.error, 'error');
       return;
     }
 
@@ -1889,7 +1889,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const payload = {
         title: videoForm.title.trim(),
         description: videoForm.description.trim(),
-        videoUrl: parsedIg.canonicalUrl,
+        videoUrl: parsedVideo.canonicalUrl,
         thumbnailUrl: videoForm.thumbnailUrl.trim() || null,
         productId: videoForm.productId.trim() || null,
         displayOrder: Math.max(0, Math.floor(Number(videoForm.displayOrder) || 0)),
@@ -1900,12 +1900,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         : await createAdminVideo(payload);
 
       if (res.success) {
-        showToast(editingVideo ? 'Instagram Reel updated.' : 'Instagram Reel published!', 'success');
+        showToast(editingVideo ? 'Product video updated.' : 'Product video published!', 'success');
         setIsVideoModalOpen(false);
         setEditingVideo(null);
         loadAdminVideos();
       } else {
-        showToast(res.error || 'Failed to save Instagram Reel', 'error');
+        showToast(res.error || 'Failed to save product video', 'error');
       }
     } finally {
       setIsSavingVideo(false);
@@ -4515,7 +4515,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         )}
 
         {/* ===================================================================== */}
-        {/* 10. PRODUCT VIDEOS MANAGEMENT (INSTAGRAM REELS)                       */}
+        {/* 10. PRODUCT VIDEOS MANAGEMENT (CLEAN VIDEO-ONLY PLAYER)                */}
         {/* ===================================================================== */}
         {activeSection === 'videos' && (
           <div className="space-y-5">
@@ -4525,9 +4525,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <Video className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">Product Videos · Instagram Reels</h3>
+                  <h3 className="font-bold text-sm text-slate-900">Product Videos</h3>
                   <p className="text-xs text-slate-500">
-                    Embed public Instagram Reel URLs linked to Shopcart products — zero video files stored in Supabase Storage
+                    Link hosted direct video URLs (.mp4, .webm) or clean embed URLs (Cloudflare Stream, Mux, Bunny Stream, Vimeo) to Shopcart products — zero video files stored in Supabase Storage
                   </p>
                 </div>
               </div>
@@ -4546,14 +4546,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add Instagram Reel</span>
+                  <span>Add Product Video</span>
                 </button>
               </div>
             </div>
 
             {videoMigrationPending && (
               <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800">
-                <strong>Database Migration Notice:</strong> Run <code>supabase/instagram_reels_migration.sql</code> in Supabase SQL Editor to create <code>public.videos</code> (with <code>display_order</code>) and <code>public.video_likes</code> while keeping RLS enabled.
+                <strong>Database Migration Notice:</strong> Run <code>supabase/product_videos_complete_migration.sql</code> in Supabase SQL Editor to create <code>public.videos</code>, <code>public.video_likes</code>, <code>public.video_comments</code>, and <code>public.saved_videos</code> while keeping RLS enabled.
               </div>
             )}
 
@@ -4563,7 +4563,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
                     <tr>
                       <th className="py-3 px-4">Order</th>
-                      <th className="py-3 px-4">Title &amp; Instagram Reel URL</th>
+                      <th className="py-3 px-4">Title &amp; Video URL</th>
                       <th className="py-3 px-4">Associated Product</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4 text-right">Actions</th>
@@ -4573,18 +4573,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {isLoadingVideos ? (
                       <tr>
                         <td colSpan={5} className="py-10 text-center text-slate-400">
-                          Loading Instagram Reels...
+                          Loading product videos...
                         </td>
                       </tr>
                     ) : adminVideos.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-10 text-center text-slate-400">
-                          No Instagram Reels added yet. Click &ldquo;Add Instagram Reel&rdquo; to embed your first product video.
+                          No product videos added yet. Click &ldquo;Add Product Video&rdquo; to publish your first showcase video.
                         </td>
                       </tr>
                     ) : (
                       adminVideos.map((vid) => {
-                        const igInfo = parseInstagramReelUrl(vid.videoUrl);
+                        const sourceInfo = parseCleanVideoUrl(vid.videoUrl);
                         const matchedProduct =
                           vid.product || products.find((p) => p.id === vid.productId);
                         return (
@@ -4621,24 +4621,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   {vid.description}
                                 </div>
                               )}
-                              <div className="flex items-center gap-2 mt-1">
+                              <div className="flex items-center gap-2 mt-1 flex-wrap">
                                 <span
                                   className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                                    igInfo.valid
+                                    sourceInfo.valid
                                       ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
                                       : 'bg-amber-50 text-amber-800 border-amber-200'
                                   }`}
                                 >
-                                  {igInfo.valid ? 'Instagram Embed Ready' : 'Fallback Mode'}
+                                  {sourceInfo.valid
+                                    ? sourceInfo.providerLabel
+                                    : 'isInstagramUrl' in sourceInfo && sourceInfo.isInstagramUrl
+                                      ? 'Needs Direct Video URL'
+                                      : 'Unsupported URL'}
                                 </span>
-                                <a
-                                  href={igInfo.valid ? igInfo.canonicalUrl : vid.videoUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-[10px] font-mono text-[#0b5c37] hover:underline truncate max-w-[220px]"
-                                >
+                                <span className="text-[10px] font-mono text-slate-600 truncate max-w-[240px]">
                                   {vid.videoUrl}
-                                </a>
+                                </span>
                               </div>
                             </td>
                             <td className="py-3.5 px-4 text-slate-700 font-medium">
@@ -7770,11 +7769,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* ADD / EDIT INSTAGRAM REEL MODAL                                       */}
+      {/* ADD / EDIT PRODUCT VIDEO MODAL                                        */}
       {/* ===================================================================== */}
       {isVideoModalOpen && (() => {
-        const liveIgCheck = videoForm.videoUrl.trim()
-          ? parseInstagramReelUrl(videoForm.videoUrl)
+        const liveVideoCheck = videoForm.videoUrl.trim()
+          ? parseCleanVideoUrl(videoForm.videoUrl)
           : null;
 
         return (
@@ -7784,7 +7783,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="flex items-center gap-2.5">
                   <Video className="w-5 h-5 text-[#0b5c37]" />
                   <h3 className="font-bold text-base text-slate-900">
-                    {editingVideo ? 'Edit Product Video (Instagram Reel)' : 'Add Instagram Reel'}
+                    {editingVideo ? 'Edit Product Video' : 'Add Product Video'}
                   </h3>
                 </div>
                 <button
@@ -7810,28 +7809,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Instagram Reel URL *</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Direct Video URL or Clean Embed URL *
+                  </label>
                   <input
                     type="url"
                     required
                     value={videoForm.videoUrl}
                     onChange={(e) => setVideoForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
-                    placeholder="https://www.instagram.com/reel/SHORTCODE/"
+                    placeholder="https://cdn.example.com/product-demo.mp4"
                     className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   />
-                  {liveIgCheck ? (
-                    'error' in liveIgCheck ? (
-                      <p className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
-                        {liveIgCheck.error}
-                      </p>
+                  {liveVideoCheck ? (
+                    'error' in liveVideoCheck ? (
+                      <div className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                        {liveVideoCheck.error}
+                      </div>
                     ) : (
                       <p className="mt-1.5 text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                        Valid Instagram Reel/Post link · Embed URL: {liveIgCheck.canonicalUrl}
+                        {liveVideoCheck.providerLabel} ready · Clean 9:16 video-only playback
                       </p>
                     )
                   ) : (
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Paste a public Instagram Reel or Post link. Video files are never uploaded to storage.
+                    <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                      Paste a direct video link (.mp4, .webm, .mov) or a clean embed URL (Cloudflare Stream, Mux, Bunny Stream, Vimeo). Video files are never uploaded to Supabase Storage.
                     </p>
                   )}
                 </div>
@@ -7845,7 +7846,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) => setVideoForm((prev) => ({ ...prev, productId: e.target.value }))}
                     className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   >
-                    <option value="">None (General Storefront Reel)</option>
+                    <option value="">None (General Storefront Video)</option>
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} — {formatPrice(p.price)}
@@ -7862,7 +7863,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     rows={2}
                     value={videoForm.description}
                     onChange={(e) => setVideoForm((prev) => ({ ...prev, description: e.target.value }))}
-                    placeholder="Brief product highlight displayed beneath the Instagram Reel..."
+                    placeholder="Brief product highlight displayed beneath the video..."
                     className="w-full px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   />
                 </div>
@@ -7887,7 +7888,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">
-                      Fallback Thumbnail URL (Optional)
+                      Thumbnail URL (Optional)
                     </label>
                     <input
                       type="url"
@@ -7921,10 +7922,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSavingVideo || Boolean(liveIgCheck && !liveIgCheck.valid)}
+                    disabled={isSavingVideo || Boolean(liveVideoCheck && !liveVideoCheck.valid)}
                     className="px-5 py-2 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
                   >
-                    {isSavingVideo ? 'Saving...' : editingVideo ? 'Save Changes' : 'Publish Reel'}
+                    {isSavingVideo ? 'Saving...' : editingVideo ? 'Save Changes' : 'Publish Video'}
                   </button>
                 </div>
               </form>

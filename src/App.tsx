@@ -207,7 +207,7 @@ function AppContent() {
   const [shopCategory, setShopCategory] = useState<string>(initialRoute.category || 'all');
   const [shopSearchQuery, setShopSearchQuery] = useState<string>(initialRoute.searchQuery || '');
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
-  const [accountTab, setAccountTab] = useState<'profile' | 'orders' | 'wishlist' | 'security'>('profile');
+  const [accountTab, setAccountTab] = useState<'profile' | 'orders' | 'wishlist' | 'saved-videos' | 'security'>('profile');
   const [accessDeniedReason, setAccessDeniedReason] = useState<string | null>(null);
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
 
@@ -399,7 +399,7 @@ function AppContent() {
 
   const handleNavigate = useCallback((
     page: PageView,
-    params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null }
+    params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null; videoId?: string }
   ) => {
     if (params?.tab) {
       setAccountTab(params.tab as any);
@@ -471,6 +471,9 @@ function AppContent() {
     } else if (page === 'access-denied') {
       targetPath = '/access-denied';
       targetHash = '/access-denied';
+    } else if (page === 'play') {
+      targetPath = params?.videoId ? `/play?video=${encodeURIComponent(params.videoId)}` : '/play';
+      targetHash = 'play';
     } else if (page === 'home') {
       targetPath = '/';
       targetHash = '';

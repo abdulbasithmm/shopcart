@@ -141,7 +141,9 @@ export interface VideoItem {
   displayOrder: number;
   likesCount: number;
   commentsCount?: number;
+  savesCount?: number;
   userHasLiked: boolean;
+  userHasSaved?: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt?: string;

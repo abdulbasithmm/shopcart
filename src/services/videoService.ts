@@ -1,6 +1,6 @@
 import { VideoComment, VideoItem } from '../types';
 import { getAuthHeaders } from '../lib/supabase';
-import { parseInstagramReelUrl, isSafeHttpUrl } from '../utils/instagram';
+import { parseCleanVideoUrl } from '../utils/videoSource';
 
 export async function fetchDemoVideos(): Promise<{ videos: VideoItem[]; migrationPending?: boolean }> {
   try {
@@ -17,6 +17,35 @@ export async function fetchDemoVideos(): Promise<{ videos: VideoItem[]; migratio
     console.warn('Could not load product videos from API:', err);
   }
   return { videos: [] };
+}
+
+export async function fetchSavedVideos(): Promise<{
+  videos: VideoItem[];
+  migrationPending?: boolean;
+  requiresAuth?: boolean;
+  error?: string;
+}> {
+  try {
+    const headers = await getAuthHeaders();
+    if (!headers.Authorization) {
+      return { videos: [], requiresAuth: true };
+    }
+    const res = await fetch('/api/videos/saved', { headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        videos: [],
+        requiresAuth: res.status === 401,
+        error: data.error || `HTTP ${res.status}`,
+      };
+    }
+    return {
+      videos: Array.isArray(data.videos) ? data.videos : [],
+      migrationPending: Boolean(data.migrationPending),
+    };
+  } catch (err: any) {
+    return { videos: [], error: err?.message || 'Could not load saved videos.' };
+  }
 }
 
 export async function toggleVideoLike(
@@ -47,6 +76,45 @@ export async function toggleVideoLike(
     };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Network error while updating like.' };
+  }
+}
+
+export async function toggleVideoSave(
+  videoId: string
+): Promise<{
+  success: boolean;
+  saved?: boolean;
+  savesCount?: number;
+  error?: string;
+  requiresAuth?: boolean;
+  migrationPending?: boolean;
+}> {
+  try {
+    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+    if (!headers.Authorization) {
+      return { success: false, requiresAuth: true, error: 'Please sign in to save product videos.' };
+    }
+
+    const res = await fetch(`/api/videos/${encodeURIComponent(videoId)}/save`, {
+      method: 'POST',
+      headers,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        requiresAuth: res.status === 401,
+        migrationPending: data.code === 'SAVED_VIDEOS_MIGRATION_REQUIRED',
+        error: data.error || 'Failed to update saved video.',
+      };
+    }
+    return {
+      success: true,
+      saved: Boolean(data.saved),
+      savesCount: typeof data.savesCount === 'number' ? data.savesCount : undefined,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error while saving video.' };
   }
 }
 
@@ -178,7 +246,7 @@ export async function createAdminVideo(input: {
   displayOrder?: number;
   isActive?: boolean;
 }): Promise<{ success: boolean; video?: VideoItem; error?: string }> {
-  const parsed = parseInstagramReelUrl(input.videoUrl);
+  const parsed = parseCleanVideoUrl(input.videoUrl);
   if ('error' in parsed) {
     return { success: false, error: parsed.error };
   }
@@ -199,7 +267,7 @@ export async function createAdminVideo(input: {
     }
     return { success: true, video: data.video };
   } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to save Instagram Reel.' };
+    return { success: false, error: err?.message || 'Failed to save product video.' };
   }
 }
 
@@ -217,7 +285,7 @@ export async function updateAdminVideo(
 ): Promise<{ success: boolean; video?: VideoItem; error?: string }> {
   const payload = { ...updates };
   if (payload.videoUrl !== undefined) {
-    const parsed = parseInstagramReelUrl(payload.videoUrl);
+    const parsed = parseCleanVideoUrl(payload.videoUrl);
     if ('error' in parsed) {
       return { success: false, error: parsed.error };
     }
@@ -256,43 +324,4 @@ export async function deleteAdminVideo(videoId: string): Promise<{ success: bool
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to delete product video.' };
   }
-}
-
-export function getEmbeddableVideoInfo(url: string): {
-  type: 'instagram' | 'youtube' | 'vimeo' | 'unavailable';
-  src: string;
-  canonicalUrl?: string;
-} {
-  const clean = String(url || '').trim();
-  const ig = parseInstagramReelUrl(clean);
-  if (ig.valid) {
-    return {
-      type: 'instagram',
-      src: ig.embedUrl,
-      canonicalUrl: ig.canonicalUrl,
-    };
-  }
-  const ytMatch = clean.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
-  );
-  if (ytMatch && ytMatch[1]) {
-    return {
-      type: 'youtube',
-      src: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`,
-      canonicalUrl: `https://www.youtube.com/watch?v=${ytMatch[1]}`,
-    };
-  }
-  const vimeoMatch = clean.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-  if (vimeoMatch && vimeoMatch[1]) {
-    return {
-      type: 'vimeo',
-      src: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
-      canonicalUrl: `https://vimeo.com/${vimeoMatch[1]}`,
-    };
-  }
-  return {
-    type: 'unavailable',
-    src: isSafeHttpUrl(clean) ? clean : '',
-    canonicalUrl: isSafeHttpUrl(clean) ? clean : undefined,
-  };
 }

@@ -21,11 +21,12 @@ import {
   Film,
   MessageCircle,
   MessageSquare,
+  Bookmark,
 } from 'lucide-react';
 import { Product, PageView, VideoItem, CartItem } from '../types';
 import { fetchProducts } from '../services/productService';
-import { fetchDemoVideos, toggleVideoLike } from '../services/videoService';
-import { InstagramReelEmbed } from '../components/common/InstagramReelEmbed';
+import { fetchDemoVideos, toggleVideoLike, toggleVideoSave } from '../services/videoService';
+import { ProductVideoPlayer } from '../components/common/ProductVideoPlayer';
 import { VideoCommentsPanel } from '../components/common/VideoCommentsPanel';
 import { ProductImage } from '../components/common/ProductImage';
 import { useCart } from '../context/CartContext';
@@ -65,6 +66,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [demoVideos, setDemoVideos] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
+  const [savingVideoId, setSavingVideoId] = useState<string | null>(null);
   const [openVideoComments, setOpenVideoComments] = useState<Record<string, boolean>>({});
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
 
@@ -231,6 +233,50 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const handleHomeCommentsCountChange = (videoId: string, nextCount: number) => {
     setDemoVideos((prev) =>
       prev.map((v) => (v.id === videoId ? { ...v, commentsCount: nextCount } : v))
+    );
+  };
+
+  const handleSaveVideo = async (video: VideoItem) => {
+    if (!isAuthenticated) {
+      showToast('Please sign in to save videos to your account.', 'info');
+      onNavigate('login');
+      return;
+    }
+
+    if (savingVideoId === video.id) return;
+    setSavingVideoId(video.id);
+
+    const res = await toggleVideoSave(video.id);
+    setSavingVideoId(null);
+
+    if (res.requiresAuth) {
+      showToast('Please sign in to save videos to your account.', 'info');
+      onNavigate('login');
+      return;
+    }
+
+    if (!res.success) {
+      showToast(res.error || 'Could not save video to your account.', 'error');
+      return;
+    }
+
+    setDemoVideos((prev) =>
+      prev.map((v) =>
+        v.id === video.id
+          ? {
+              ...v,
+              userHasSaved: Boolean(res.saved),
+              savesCount:
+                typeof res.savesCount === 'number'
+                  ? res.savesCount
+                  : Math.max(0, Number(v.savesCount || 0) + (res.saved ? 1 : -1)),
+            }
+          : v
+      )
+    );
+    showToast(
+      res.saved ? 'Saved to your account under Saved Videos.' : 'Removed from Saved Videos.',
+      'success'
     );
   };
 
@@ -984,8 +1030,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     key={video.id}
                     className="bg-white rounded-2xl border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors flex flex-col"
                   >
-                    {/* True 9:16 Vertical Video Display — Clean Surface Without Outer Black Frame */}
-                    <InstagramReelEmbed
+                    {/* Clean 9:16 Video-Only Player */}
+                    <ProductVideoPlayer
                       url={video.videoUrl}
                       title={video.title}
                       thumbnailUrl={video.thumbnailUrl}
@@ -993,48 +1039,65 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       autoLoadWhenVisible={false}
                     />
 
-                    {/* Local Like, Comment & Share Controls Directly Below Video */}
-                    <div className="px-3.5 py-2.5 border-t border-slate-200 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleLikeVideo(video)}
-                          aria-pressed={video.userHasLiked}
-                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                            video.userHasLiked
-                              ? 'bg-rose-50 border-rose-300 text-rose-700'
-                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    {/* Shopcart-Native Interactions: Like, Comment, Save, Share */}
+                    <div className="px-3 py-2.5 border-t border-slate-200 grid grid-cols-4 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleLikeVideo(video)}
+                        aria-pressed={video.userHasLiked}
+                        className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                          video.userHasLiked
+                            ? 'bg-rose-50 border-rose-300 text-rose-700'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Heart
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            video.userHasLiked ? 'fill-rose-500 text-rose-600' : 'text-slate-600'
                           }`}
-                        >
-                          <Heart
-                            className={`w-3.5 h-3.5 ${
-                              video.userHasLiked ? 'fill-rose-500 text-rose-600' : 'text-slate-600'
-                            }`}
-                          />
-                          <span className="tabular-nums">{video.likesCount}</span>
-                        </button>
+                        />
+                        <span className="tabular-nums">{video.likesCount}</span>
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleToggleHomeComments(video.id)}
-                          aria-expanded={isCommentsOpen}
-                          className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                            isCommentsOpen
-                              ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
-                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHomeComments(video.id)}
+                        aria-expanded={isCommentsOpen}
+                        className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                          isCommentsOpen
+                            ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                        <span className="tabular-nums">{commentsCount}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSaveVideo(video)}
+                        disabled={savingVideoId === video.id}
+                        aria-pressed={Boolean(video.userHasSaved)}
+                        className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                          video.userHasSaved
+                            ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Bookmark
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            video.userHasSaved ? 'fill-[#0b5c37] text-[#0b5c37]' : 'text-slate-600'
                           }`}
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span className="tabular-nums">{commentsCount}</span>
-                        </button>
-                      </div>
+                        />
+                        <span>{video.userHasSaved ? 'Saved' : 'Save'}</span>
+                      </button>
 
                       <button
                         type="button"
                         onClick={() => handleShareVideo(video, linkedProduct || null)}
-                        className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                        className="min-h-[36px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <Share2 className="w-3.5 h-3.5 text-[#0b5c37]" />
+                        <Share2 className="w-3.5 h-3.5 shrink-0 text-[#0b5c37]" />
                         <span>{t.common.share}</span>
                       </button>
                     </div>
@@ -1093,11 +1156,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
                       <button
                         type="button"
-                        onClick={() =>
-                          linkedProduct
-                            ? onNavigate('product', { productId: linkedProduct.id })
-                            : onNavigate('shop')
-                        }
+                        onClick={() => {
+                          if (!linkedProduct) {
+                            onNavigate('shop');
+                          } else if (linkedProduct.inStock) {
+                            onNavigate('checkout', {
+                              buyNowItem: {
+                                product: linkedProduct,
+                                quantity: 1,
+                                selectedColor: linkedProduct.colors?.[0]?.name,
+                                selectedSize: linkedProduct.sizes?.[0],
+                              },
+                            });
+                          } else {
+                            onNavigate('product', { productId: linkedProduct.id });
+                          }
+                        }}
                         className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <ShoppingBag className="w-4 h-4" />

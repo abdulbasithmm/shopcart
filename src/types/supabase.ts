@@ -386,6 +386,7 @@ export interface Database {
           display_order: number;
           likes_count: number;
           comments_count?: number;
+          saves_count?: number;
           is_active: boolean;
           created_by: string | null;
           created_at: string;
@@ -401,6 +402,7 @@ export interface Database {
           display_order?: number;
           likes_count?: number;
           comments_count?: number;
+          saves_count?: number;
           is_active?: boolean;
           created_by?: string | null;
           created_at?: string;
@@ -416,6 +418,7 @@ export interface Database {
           display_order?: number;
           likes_count?: number;
           comments_count?: number;
+          saves_count?: number;
           is_active?: boolean;
           created_by?: string | null;
           created_at?: string;
@@ -469,6 +472,26 @@ export interface Database {
           comment_text?: string;
           created_at?: string;
           updated_at?: string;
+        };
+      };
+      saved_videos: {
+        Row: {
+          id: string;
+          video_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          video_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          video_id?: string;
+          user_id?: string;
+          created_at?: string;
         };
       };
     };

@@ -1023,6 +1023,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/supabase') ||
       req.path.startsWith('/api/orders') ||
+      req.path === '/api/videos/saved' ||
       (req.method !== 'GET' && req.path.startsWith('/api/videos'));
 
     if (origin) {
@@ -5232,24 +5233,25 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
   });
 
   // ===========================================================================
-  // PRODUCT VIDEOS (INSTAGRAM REELS) + PERSISTENT LIKES API
+  // PRODUCT VIDEOS (CLEAN VIDEO-ONLY PLAYER) + LIKES, COMMENTS & SAVED VIDEOS API
   // ===========================================================================
-  const ALLOWED_INSTAGRAM_HOSTS = new Set([
+  const BLOCKED_INSTAGRAM_HOSTS = new Set([
     'instagram.com',
     'www.instagram.com',
     'm.instagram.com',
     'instagr.am',
     'www.instagr.am',
   ]);
-  const INSTAGRAM_PATH_REGEX =
-    /^\/(?:[A-Za-z0-9._]{1,64}\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,40})(?:\/.*)?$/i;
+  const DIRECT_VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i;
 
-  const parseServerInstagramUrl = (
+  const parseServerCleanVideoUrl = (
     rawUrl: string
-  ): { valid: true; canonicalUrl: string; embedUrl: string } | { valid: false; error: string } => {
+  ):
+    | { valid: true; kind: 'direct' | 'embed'; canonicalUrl: string }
+    | { valid: false; code?: string; error: string } => {
     const trimmed = String(rawUrl || '').trim();
     if (!trimmed) {
-      return { valid: false, error: 'Instagram Reel URL is required.' };
+      return { valid: false, error: 'Video URL is required.' };
     }
     const lower = trimmed.toLowerCase();
     if (
@@ -5260,41 +5262,126 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     ) {
       return {
         valid: false,
-        error: 'Video files and base64/data URLs are not allowed. Paste a public Instagram Reel URL.',
+        error: 'Direct file uploads and data/blob URLs are not allowed. Use a hosted HTTPS video URL.',
       };
     }
+
+    let parsed: URL;
     try {
       const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-      const parsed = new URL(withProto);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return { valid: false, error: 'Only HTTP(S) Instagram Reel URLs are supported.' };
-      }
-      if (!ALLOWED_INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) {
-        return {
-          valid: false,
-          error: 'Please enter a valid Instagram Reel or Post URL (instagram.com/reel/...).',
-        };
-      }
-      const match = parsed.pathname.match(INSTAGRAM_PATH_REGEX);
-      if (!match || !match[1] || !match[2]) {
-        return {
-          valid: false,
-          error: 'Invalid Instagram Reel URL format. Example: https://www.instagram.com/reel/SHORTCODE/',
-        };
-      }
-      const type = match[1].toLowerCase() === 'reels' ? 'reel' : match[1].toLowerCase();
-      const shortcode = match[2];
-      return {
-        valid: true,
-        canonicalUrl: `https://www.instagram.com/${type}/${shortcode}/`,
-        embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/`,
-      };
+      parsed = new URL(withProto);
     } catch {
       return {
         valid: false,
-        error: 'Invalid Instagram Reel URL format. Example: https://www.instagram.com/reel/SHORTCODE/',
+        error: 'Enter a valid HTTPS direct video URL (.mp4, .webm, .mov) or supported clean embed URL.',
       };
     }
+
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { valid: false, error: 'Only HTTP(S) video URLs are supported.' };
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname || '';
+
+    if (BLOCKED_INSTAGRAM_HOSTS.has(host) || host.endsWith('.instagram.com')) {
+      return {
+        valid: false,
+        code: 'INSTAGRAM_EMBED_UNSUPPORTED',
+        error:
+          'Instagram Reel URLs cannot be displayed as a completely clean video-only player because Instagram embeds include Instagram logos, profile headers, and links that cannot be removed. Please use a direct video URL (.mp4, .webm, .mov) or a clean video host (Cloudflare Stream, Mux, Bunny Stream, or Vimeo).',
+      };
+    }
+
+    if (DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
+      return { valid: true, kind: 'direct', canonicalUrl: parsed.toString() };
+    }
+
+    const isDirectVideoCdn =
+      (host === 'res.cloudinary.com' && pathname.includes('/video/upload/')) ||
+      host === 'videos.pexels.com' ||
+      (host === 'player.vimeo.com' && pathname.includes('/progressive_redirect/')) ||
+      (host.endsWith('.b-cdn.net') && !pathname.endsWith('/')) ||
+      (host.endsWith('.r2.dev') && !pathname.endsWith('/')) ||
+      (host === 'cdn.coverr.co' && pathname.includes('/videos/'));
+
+    if (isDirectVideoCdn) {
+      return { valid: true, kind: 'direct', canonicalUrl: parsed.toString() };
+    }
+
+    if (
+      host === 'iframe.cloudflarestream.com' ||
+      host === 'watch.cloudflarestream.com' ||
+      /^customer-[a-z0-9]+\.cloudflarestream\.com$/i.test(host)
+    ) {
+      const streamId = pathname.split('/').filter(Boolean)[0];
+      if (streamId) {
+        return { valid: true, kind: 'embed', canonicalUrl: parsed.toString() };
+      }
+    }
+
+    if (host === 'player.mux.com') {
+      const playbackId = pathname.split('/').filter(Boolean)[0];
+      if (playbackId) {
+        return { valid: true, kind: 'embed', canonicalUrl: `https://player.mux.com/${playbackId}` };
+      }
+    }
+
+    if (host === 'iframe.mediadelivery.net') {
+      const m = pathname.match(/^\/(?:embed|play)\/([^/]+)\/([^/]+)/i);
+      if (m && m[1] && m[2]) {
+        return {
+          valid: true,
+          kind: 'embed',
+          canonicalUrl: `https://iframe.mediadelivery.net/embed/${m[1]}/${m[2]}`,
+        };
+      }
+    }
+
+    if (host === 'vimeo.com' || host === 'www.vimeo.com' || host === 'player.vimeo.com') {
+      const m = pathname.match(/(?:\/video\/|\/)(\d{5,15})/);
+      if (m && m[1]) {
+        return { valid: true, kind: 'embed', canonicalUrl: `https://vimeo.com/${m[1]}` };
+      }
+    }
+
+    if (
+      host === 'youtube.com' ||
+      host === 'www.youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'youtu.be' ||
+      host === 'www.youtube-nocookie.com'
+    ) {
+      let ytId = '';
+      if (host === 'youtu.be') {
+        ytId = pathname.split('/').filter(Boolean)[0] || '';
+      } else if (pathname.startsWith('/watch')) {
+        ytId = parsed.searchParams.get('v') || '';
+      } else {
+        const m = pathname.match(/^\/(?:embed|shorts)\/([A-Za-z0-9_-]{11})/);
+        if (m && m[1]) ytId = m[1];
+      }
+      if (/^[A-Za-z0-9_-]{11}$/.test(ytId)) {
+        return { valid: true, kind: 'embed', canonicalUrl: `https://www.youtube.com/watch?v=${ytId}` };
+      }
+    }
+
+    return {
+      valid: false,
+      error:
+        'Unsupported video URL. Paste a direct video URL (.mp4, .webm, .mov) or a clean embed link from Cloudflare Stream, Mux, Bunny Stream, Vimeo, or YouTube.',
+    };
+  };
+
+  const isMissingSavedVideosTableError = (err: any): boolean => {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      (msg.includes('saved_videos') &&
+        (msg.includes('schema cache') || msg.includes('does not exist') || msg.includes('relation')))
+    );
   };
 
   const isSafeThumbnailUrl = (rawUrl: string): boolean => {
@@ -5351,10 +5438,12 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
 
       let viewerUserId: string | null = null;
+      let viewerDbClient: any = null;
       if (req.headers.authorization) {
         const authCheck = await verifyBearer(req);
         if (authCheck.user && !authCheck.errorStatus) {
           viewerUserId = authCheck.user.id;
+          viewerDbClient = activeSupabaseAdmin || authCheck.userClient;
         }
       }
 
@@ -5376,8 +5465,10 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       const videosList = sortVideoRows(videoRows || []);
       const videoIds = videosList.map((v: any) => v.id);
       const likedVideoIds = new Set<string>();
+      const savedVideoIds = new Set<string>();
       const likesCountMap = new Map<string, number>();
       const commentsCountMap = new Map<string, number>();
+      const savesCountMap = new Map<string, number>();
 
       if (videoIds.length > 0) {
         const { data: likesRows } = await db
@@ -5402,6 +5493,33 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         if (!commentCountErr && Array.isArray(commentRows)) {
           for (const cr of commentRows) {
             commentsCountMap.set(cr.video_id, (commentsCountMap.get(cr.video_id) || 0) + 1);
+          }
+        }
+
+        if (viewerUserId && viewerDbClient) {
+          const { data: savedRows, error: savedErr } = await viewerDbClient
+            .from('saved_videos')
+            .select('video_id, user_id')
+            .eq('user_id', viewerUserId)
+            .in('video_id', videoIds);
+
+          if (!savedErr && Array.isArray(savedRows)) {
+            for (const sr of savedRows) {
+              savedVideoIds.add(sr.video_id);
+            }
+          }
+        }
+
+        if (activeSupabaseAdmin) {
+          const { data: allSavedRows, error: allSavedErr } = await activeSupabaseAdmin
+            .from('saved_videos')
+            .select('video_id')
+            .in('video_id', videoIds);
+
+          if (!allSavedErr && Array.isArray(allSavedRows)) {
+            for (const sr of allSavedRows) {
+              savesCountMap.set(sr.video_id, (savesCountMap.get(sr.video_id) || 0) + 1);
+            }
           }
         }
       }
@@ -5452,7 +5570,9 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         commentsCount: commentsCountMap.has(v.id)
           ? commentsCountMap.get(v.id)!
           : Number(v.comments_count || 0),
+        savesCount: savesCountMap.has(v.id) ? savesCountMap.get(v.id)! : Number(v.saves_count || 0),
         userHasLiked: likedVideoIds.has(v.id),
+        userHasSaved: savedVideoIds.has(v.id),
         isActive: v.is_active !== false,
         createdAt: v.created_at,
         updatedAt: v.updated_at,
@@ -5462,6 +5582,113 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       return res.json({ videos: formatted });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to load videos' });
+    }
+  });
+
+  app.get('/api/videos/saved', async (req: Request, res: Response) => {
+    try {
+      const verification = await verifyBearer(req);
+      if (verification.errorStatus || !verification.user) {
+        return res.status(verification.errorStatus || 401).json({
+          error: 'Sign in required to view your saved videos.',
+        });
+      }
+
+      const db = activeSupabaseAdmin || verification.userClient;
+      if (!db) {
+        return res.status(503).json({ error: 'Database client unavailable.' });
+      }
+
+      const { data: savedRows, error: savedErr } = await db
+        .from('saved_videos')
+        .select('video_id, created_at')
+        .eq('user_id', verification.user.id)
+        .order('created_at', { ascending: false });
+
+      if (savedErr) {
+        if (isMissingSavedVideosTableError(savedErr)) {
+          return res.json({ videos: [], migrationPending: true });
+        }
+        return res.status(400).json({ error: savedErr.message });
+      }
+
+      const orderedIds = (savedRows || []).map((r: any) => r.video_id).filter(Boolean);
+      if (orderedIds.length === 0) {
+        return res.json({ videos: [] });
+      }
+
+      const { data: videoRows, error: vidErr } = await db
+        .from('videos')
+        .select('*')
+        .in('id', orderedIds)
+        .eq('is_active', true);
+
+      if (vidErr) {
+        return res.status(400).json({ error: vidErr.message });
+      }
+
+      const videoById = new Map<string, any>();
+      for (const v of videoRows || []) {
+        videoById.set(v.id, v);
+      }
+
+      const orderedVideos = orderedIds
+        .map((id: string) => videoById.get(id))
+        .filter(Boolean);
+
+      const productIds = Array.from(
+        new Set(orderedVideos.map((v: any) => v.product_id).filter(Boolean))
+      ) as string[];
+      const productMap = new Map<string, any>();
+
+      if (productIds.length > 0) {
+        const { data: prodRows } = await db
+          .from('products')
+          .select('id, name, brand, category_name, price, original_price, short_description, image_url, images, visual_type, accent_color, is_active')
+          .in('id', productIds);
+        if (Array.isArray(prodRows)) {
+          for (const p of prodRows) {
+            const imgs = Array.isArray(p.images) ? p.images : p.image_url ? [p.image_url] : [];
+            productMap.set(p.id, {
+              id: p.id,
+              name: p.name,
+              brand: p.brand,
+              category: p.category_name || '',
+              price: Number(p.price || 0),
+              originalPrice: Number(p.original_price || p.price || 0),
+              shortDescription: p.short_description || '',
+              image: p.image_url || imgs[0] || null,
+              images: imgs,
+              visualType: p.visual_type || 'headphones',
+              accentColor: p.accent_color || '#0b5c37',
+              inStock: p.is_active !== false,
+            });
+          }
+        }
+      }
+
+      const formatted = orderedVideos.map((v: any) => ({
+        id: v.id,
+        title: v.title,
+        description: v.description || '',
+        videoUrl: v.video_url,
+        thumbnailUrl: v.thumbnail_url || null,
+        productId: v.product_id || null,
+        displayOrder: Number.isFinite(Number(v.display_order)) ? Number(v.display_order) : 0,
+        likesCount: Number(v.likes_count || 0),
+        commentsCount: Number(v.comments_count || 0),
+        savesCount: Number(v.saves_count || 0),
+        userHasLiked: false,
+        userHasSaved: true,
+        isActive: v.is_active !== false,
+        createdAt: v.created_at,
+        updatedAt: v.updated_at,
+        product: v.product_id ? productMap.get(v.product_id) || null : null,
+      }));
+
+      return res.json({ videos: formatted });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to load saved videos' });
     }
   });
 
@@ -5547,6 +5774,111 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to update video like' });
+    }
+  });
+
+  app.post('/api/videos/:id/save', async (req: Request, res: Response) => {
+    try {
+      const verification = await verifyBearer(req);
+      if (verification.errorStatus || !verification.user) {
+        return res.status(verification.errorStatus || 401).json({
+          error: 'Sign in required to save product videos.',
+        });
+      }
+
+      const db = activeSupabaseAdmin || verification.userClient;
+      if (!db) {
+        return res.status(503).json({ error: 'Database client unavailable.' });
+      }
+
+      const videoId = String(req.params.id || '').trim();
+      if (!UUID_REGEX.test(videoId)) {
+        return res.status(400).json({ error: 'Invalid video ID.' });
+      }
+
+      const { data: videoRow, error: videoCheckErr } = await db
+        .from('videos')
+        .select('id, is_active')
+        .eq('id', videoId)
+        .maybeSingle();
+
+      if (videoCheckErr) {
+        return res.status(400).json({ error: videoCheckErr.message });
+      }
+      if (!videoRow || videoRow.is_active === false) {
+        return res.status(404).json({ error: 'Video not found.' });
+      }
+
+      const userId = verification.user.id;
+      const { data: existingSave, error: lookupErr } = await db
+        .from('saved_videos')
+        .select('id')
+        .eq('video_id', videoId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (lookupErr) {
+        if (isMissingSavedVideosTableError(lookupErr)) {
+          return res.status(503).json({
+            code: 'SAVED_VIDEOS_MIGRATION_REQUIRED',
+            error:
+              'Saved Videos table is not initialized yet. Run supabase/product_videos_complete_migration.sql in your Supabase SQL Editor.',
+          });
+        }
+        return res.status(400).json({ error: lookupErr.message });
+      }
+
+      let saved = false;
+      if (existingSave?.id) {
+        const { error: delErr } = await db
+          .from('saved_videos')
+          .delete()
+          .eq('video_id', videoId)
+          .eq('user_id', userId);
+        if (delErr) {
+          return res.status(400).json({ error: delErr.message });
+        }
+        saved = false;
+      } else {
+        const { error: insErr } = await db
+          .from('saved_videos')
+          .upsert({ video_id: videoId, user_id: userId }, { onConflict: 'video_id,user_id', ignoreDuplicates: true });
+        if (insErr) {
+          if (isMissingSavedVideosTableError(insErr)) {
+            return res.status(503).json({
+              code: 'SAVED_VIDEOS_MIGRATION_REQUIRED',
+              error:
+                'Saved Videos table is not initialized yet. Run supabase/product_videos_complete_migration.sql in your Supabase SQL Editor.',
+            });
+          }
+          return res.status(400).json({ error: insErr.message });
+        }
+        saved = true;
+      }
+
+      let finalCount: number | undefined = undefined;
+      if (activeSupabaseAdmin) {
+        const { count: realCount } = await activeSupabaseAdmin
+          .from('saved_videos')
+          .select('*', { count: 'exact', head: true })
+          .eq('video_id', videoId);
+        if (typeof realCount === 'number') {
+          finalCount = realCount;
+          await activeSupabaseAdmin
+            .from('videos')
+            .update({ saves_count: finalCount, updated_at: new Date().toISOString() })
+            .eq('id', videoId);
+        }
+      }
+
+      return res.json({
+        success: true,
+        videoId,
+        saved,
+        savesCount: finalCount,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to update saved video' });
     }
   });
 
@@ -5906,9 +6238,12 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         return res.status(400).json({ error: 'Video title is required.' });
       }
 
-      const parsedIg = parseServerInstagramUrl(typeof videoUrl === 'string' ? videoUrl : '');
-      if ('error' in parsedIg) {
-        return res.status(400).json({ error: parsedIg.error });
+      const parsedVideo = parseServerCleanVideoUrl(typeof videoUrl === 'string' ? videoUrl : '');
+      if ('error' in parsedVideo) {
+        return res.status(400).json({
+          code: parsedVideo.code || 'INVALID_VIDEO_URL',
+          error: parsedVideo.error,
+        });
       }
 
       if (cleanThumbUrl && !isSafeThumbnailUrl(cleanThumbUrl)) {
@@ -5918,7 +6253,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       const insertPayload: Record<string, any> = {
         title: cleanTitle,
         description: typeof description === 'string' ? description.trim() : '',
-        video_url: parsedIg.canonicalUrl,
+        video_url: parsedVideo.canonicalUrl,
         thumbnail_url: cleanThumbUrl,
         product_id: cleanProductId,
         display_order: cleanDisplayOrder,
@@ -5949,7 +6284,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
             code: 'VIDEOS_MIGRATION_REQUIRED',
             migrationPending: true,
             error:
-              "Database table 'public.videos' is not initialized yet. Run supabase/instagram_reels_migration.sql in Supabase SQL Editor and retry.",
+              "Database table 'public.videos' is not initialized yet. Run supabase/product_videos_complete_migration.sql in Supabase SQL Editor and retry.",
           });
         }
         return res.status(400).json({ error: error.message });
@@ -5984,7 +6319,10 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           productId: data.product_id || null,
           displayOrder: Number.isFinite(Number(data.display_order)) ? Number(data.display_order) : cleanDisplayOrder,
           likesCount: Number(data.likes_count || 0),
+          commentsCount: Number(data.comments_count || 0),
+          savesCount: Number(data.saves_count || 0),
           userHasLiked: false,
+          userHasSaved: false,
           isActive: data.is_active !== false,
           createdAt: data.created_at,
           updatedAt: data.updated_at,
@@ -5992,7 +6330,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         },
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Failed to save Instagram Reel' });
+      return res.status(500).json({ error: err?.message || 'Failed to save product video' });
     }
   });
 
@@ -6016,9 +6354,14 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
       if (description !== undefined) updates.description = String(description || '').trim();
       if (videoUrl !== undefined) {
-        const parsedIg = parseServerInstagramUrl(String(videoUrl));
-        if ('error' in parsedIg) return res.status(400).json({ error: parsedIg.error });
-        updates.video_url = parsedIg.canonicalUrl;
+        const parsedVideo = parseServerCleanVideoUrl(String(videoUrl));
+        if ('error' in parsedVideo) {
+          return res.status(400).json({
+            code: parsedVideo.code || 'INVALID_VIDEO_URL',
+            error: parsedVideo.error,
+          });
+        }
+        updates.video_url = parsedVideo.canonicalUrl;
       }
       if (thumbnailUrl !== undefined) {
         const cleanThumb = thumbnailUrl ? String(thumbnailUrl).trim() : null;
@@ -6059,7 +6402,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
             code: 'VIDEOS_MIGRATION_REQUIRED',
             migrationPending: true,
             error:
-              "Database table 'public.videos' is not initialized yet. Run supabase/instagram_reels_migration.sql in Supabase SQL Editor and retry.",
+              "Database table 'public.videos' is not initialized yet. Run supabase/product_videos_complete_migration.sql in Supabase SQL Editor and retry.",
           });
         }
         return res.status(400).json({ error: error.message });
@@ -6076,7 +6419,10 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           productId: data.product_id || null,
           displayOrder: Number.isFinite(Number(data.display_order)) ? Number(data.display_order) : 0,
           likesCount: Number(data.likes_count || 0),
+          commentsCount: Number(data.comments_count || 0),
+          savesCount: Number(data.saves_count || 0),
           userHasLiked: false,
+          userHasSaved: false,
           isActive: data.is_active !== false,
           createdAt: data.created_at,
           updatedAt: data.updated_at,
@@ -6106,10 +6452,10 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     }
   });
 
-  // Video file uploads are intentionally disabled — Shopcart embeds public Instagram Reel URLs only.
+  // Video file uploads are intentionally disabled — store only hosted video URLs and metadata.
   app.post('/api/admin/videos/upload', async (_req: Request, res: Response) => {
     return res.status(410).json({
-      error: 'Direct video file uploads are disabled. Please paste a public Instagram Reel URL instead.',
+      error: 'Direct video file uploads to storage are disabled. Please paste a hosted direct video URL (.mp4, .webm) or supported clean embed URL.',
       code: 'VIDEO_UPLOAD_DISABLED',
     });
   });
