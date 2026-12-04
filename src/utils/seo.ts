@@ -3,7 +3,6 @@ import {
   CANONICAL_SITE_ORIGIN,
   SITE_BRAND,
   buildCanonicalUrl,
-  getGoogleSiteVerificationToken,
 } from '../config/seo';
 
 export interface PageSeoInput {
@@ -44,34 +43,6 @@ function upsertCanonicalLink(href: string): void {
     document.head.appendChild(link);
   }
   link.setAttribute('href', href);
-}
-
-function upsertGoogleVerificationMeta(): void {
-  if (typeof document === 'undefined') return;
-  const token = getGoogleSiteVerificationToken();
-  const existing = document.head.querySelector<HTMLMetaElement>(
-    'meta[name="google-site-verification"]'
-  );
-  if (!token) {
-    // Only clean up an unreplaced build placeholder; never remove a valid static token
-    if (existing) {
-      const currentVal = (existing.getAttribute('content') || '').trim();
-      if (!currentVal || currentVal === '%VITE_GOOGLE_SITE_VERIFICATION%') {
-        existing.remove();
-      }
-    }
-    return;
-  }
-  if (existing) {
-    if (existing.getAttribute('content') !== token) {
-      existing.setAttribute('content', token);
-    }
-  } else {
-    const meta = document.createElement('meta');
-    meta.setAttribute('name', 'google-site-verification');
-    meta.setAttribute('content', token);
-    document.head.appendChild(meta);
-  }
 }
 
 export function buildOrganizationJsonLd(): Record<string, unknown> {
@@ -181,7 +152,6 @@ export function applyPageSeo(input: PageSeoInput): void {
   upsertMetaTag('name', 'description', description);
   upsertMetaTag('name', 'robots', robotsValue);
   upsertCanonicalLink(canonicalUrl);
-  upsertGoogleVerificationMeta();
 
   // Open Graph
   upsertMetaTag('property', 'og:site_name', SITE_BRAND.name);

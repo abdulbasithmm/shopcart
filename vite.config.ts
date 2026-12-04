@@ -2,104 +2,62 @@ import fs from 'fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-const VERIFICATION_PLACEHOLDER = '%VITE_GOOGLE_SITE_VERIFICATION%';
+const EXPECTED_GOOGLE_SITE_VERIFICATION = 'rZWNskvFO_vW4fSBecl95DtRLwd00TXLOgX1g05bLh0';
+const EXPECTED_GOOGLE_VERIFICATION_META = `<meta name="google-site-verification" content="${EXPECTED_GOOGLE_SITE_VERIFICATION}" />`;
 
-function extractGoogleVerificationToken(raw: string): string {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) return '';
-  const metaContentMatch = trimmed.match(/content\s*=\s*["']([^"']+)["']/i);
-  const extracted =
-    metaContentMatch && metaContentMatch[1]
-      ? metaContentMatch[1].trim()
-      : trimmed.replace(/^["']|["']$/g, '').trim();
-
-  if (!extracted || extracted.includes(VERIFICATION_PLACEHOLDER) || /^%.*%$/.test(extracted)) {
-    return '';
-  }
-  return extracted;
-}
-
-function escapeHtmlAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-export default defineConfig(({command, mode}) => {
+export default defineConfig(({command}) => {
   const rootDir = path.resolve(import.meta.dirname);
-  const rootEnv = loadEnv(mode, rootDir, '');
-  const cwdEnv = loadEnv(mode, process.cwd(), '');
-
-  const rawVerification =
-    rootEnv.VITE_GOOGLE_SITE_VERIFICATION ||
-    cwdEnv.VITE_GOOGLE_SITE_VERIFICATION ||
-    process.env.VITE_GOOGLE_SITE_VERIFICATION ||
-    rootEnv.GOOGLE_SITE_VERIFICATION ||
-    cwdEnv.GOOGLE_SITE_VERIFICATION ||
-    process.env.GOOGLE_SITE_VERIFICATION ||
-    '';
-
-  const googleSiteVerification = extractGoogleVerificationToken(rawVerification);
 
   return {
-    define: {
-      'import.meta.env.VITE_GOOGLE_SITE_VERIFICATION': JSON.stringify(googleSiteVerification),
-    },
     plugins: [
       {
-        name: 'shopcart-google-site-verification',
-        buildStart() {
-          if (command === 'build' && !googleSiteVerification) {
-            this.error(
-              '[SEO Build Error] VITE_GOOGLE_SITE_VERIFICATION is missing or unresolved. ' +
-                'Configure VITE_GOOGLE_SITE_VERIFICATION in your Production environment variables ' +
-                'before building so %VITE_GOOGLE_SITE_VERIFICATION% is never emitted into dist/index.html.'
-            );
-          }
-        },
-        transformIndexHtml: {
-          order: 'pre',
-          handler(html) {
-            if (!googleSiteVerification) {
-              if (command === 'build') {
-                throw new Error(
-                  '[SEO Build Error] VITE_GOOGLE_SITE_VERIFICATION is missing or unresolved during HTML transform.'
-                );
-              }
-              return html.replace(
-                /\s*<meta\s+name=["']google-site-verification["']\s+content=["']%VITE_GOOGLE_SITE_VERIFICATION%["']\s*\/?>/gi,
-                ''
-              );
-            }
-            const safeToken = escapeHtmlAttr(googleSiteVerification);
-            return html.replace(/%VITE_GOOGLE_SITE_VERIFICATION%/g, safeToken);
-          },
-        },
+        name: 'shopcart-google-site-verification-check',
         closeBundle() {
-          if (command !== 'build' || !googleSiteVerification) return;
+          if (command !== 'build') return;
           const distHtmlPath = path.resolve(rootDir, 'dist', 'index.html');
           if (!fs.existsSync(distHtmlPath)) {
-            this.error(`[SEO Build Error] Expected generated HTML file at ${distHtmlPath}, but it was not found.`);
+            this.error(
+              `[SEO Build Error] Expected generated HTML file at ${distHtmlPath}, but it was not found.`
+            );
             return;
           }
           const builtHtml = fs.readFileSync(distHtmlPath, 'utf8');
-          if (builtHtml.includes(VERIFICATION_PLACEHOLDER)) {
+          if (builtHtml.includes('%VITE_GOOGLE_SITE_VERIFICATION%')) {
             this.error(
               '[SEO Build Error] Unresolved placeholder %VITE_GOOGLE_SITE_VERIFICATION% detected in dist/index.html.'
             );
             return;
           }
-          const tagMatch = builtHtml.match(
-            /<meta\s+name=["']google-site-verification["']\s+content=["']([^"']+)["']\s*\/?>/i
+          const headMatch = builtHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+          if (!headMatch) {
+            this.error('[SEO Build Error] Missing <head> section in dist/index.html.');
+            return;
+          }
+          const headHtml = headMatch[1];
+          const metaMatches = Array.from(
+            headHtml.matchAll(
+              /<meta\s+name=["']google-site-verification["']\s+content=["']([^"']+)["']\s*\/?>/gi
+            )
           );
-          if (!tagMatch || !tagMatch[1] || tagMatch[1].trim() !== googleSiteVerification) {
+          if (metaMatches.length !== 1) {
             this.error(
-              '[SEO Build Error] Valid <meta name="google-site-verification" content="..." /> tag is missing or mismatched in dist/index.html.'
+              `[SEO Build Error] Expected exactly 1 google-site-verification meta tag in dist/index.html <head>, found ${metaMatches.length}.`
+            );
+            return;
+          }
+          const actualToken = (metaMatches[0][1] || '').trim();
+          if (actualToken !== EXPECTED_GOOGLE_SITE_VERIFICATION) {
+            this.error(
+              `[SEO Build Error] google-site-verification token mismatch in dist/index.html. Expected "${EXPECTED_GOOGLE_SITE_VERIFICATION}", found "${actualToken}".`
+            );
+            return;
+          }
+          if (!headHtml.includes(EXPECTED_GOOGLE_VERIFICATION_META)) {
+            this.error(
+              `[SEO Build Error] Exact static meta tag ${EXPECTED_GOOGLE_VERIFICATION_META} was not preserved in dist/index.html.`
             );
           }
         },
