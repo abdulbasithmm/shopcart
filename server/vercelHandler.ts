@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { buildJsonErrorPayload, getApiApp, safeJsonStringify } from './createApiApp';
+import { buildJsonErrorPayload, getApiApp, safeJsonStringify } from './createApiApp.js';
 
 export type VercelNodeRequest = IncomingMessage & {
   query?: Record<string, string | string[] | undefined>;
@@ -123,25 +123,61 @@ export default function handleVercelApiRequest(
     (req as any).originalUrl = nextUrl;
 
     const app = getApiApp();
-    // Custom 3rd done callback prevents Express finalhandler from ever emitting HTML/text errors
-    return (app as any)(req, res, (err?: any) => {
-      if (res.writableEnded) return;
-      if (err) {
-        console.error('[VERCEL_HANDLER_EXPRESS_FALLTHROUGH_ERROR]', err);
-        const { status, payload } = buildJsonErrorPayload(err, 'VERCEL_UNHANDLED_API_ERROR');
-        return writeJsonResponse(res, status, payload);
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+
+      res.once('finish', done);
+      res.once('close', done);
+
+      try {
+        // Custom 3rd done callback prevents Express finalhandler from ever emitting HTML/text errors
+        (app as any)(req, res, (err?: any) => {
+          if (res.writableEnded) {
+            done();
+            return;
+          }
+          if (err) {
+            console.error('[VERCEL_HANDLER_EXPRESS_FALLTHROUGH_ERROR]', {
+              method: req.method,
+              path: nextUrl,
+              message: err?.message || 'Unknown Express error',
+            });
+            const { status, payload } = buildJsonErrorPayload(err, 'VERCEL_UNHANDLED_API_ERROR');
+            writeJsonResponse(res, status, payload);
+            done();
+            return;
+          }
+          writeJsonResponse(res, 404, {
+            success: false,
+            code: 'API_NOT_FOUND',
+            error: 'API endpoint not found.',
+            method: req.method,
+            path: nextUrl,
+          });
+          done();
+        });
+      } catch (invokeErr: any) {
+        console.error('[VERCEL_HANDLER_EXPRESS_INVOKE_ERROR]', {
+          method: req.method,
+          path: nextUrl,
+          message: invokeErr?.message || 'Unknown Express invoke error',
+        });
+        const { status, payload } = buildJsonErrorPayload(invokeErr, 'VERCEL_HANDLER_ERROR');
+        writeJsonResponse(res, status, payload);
+        done();
       }
-      return writeJsonResponse(res, 404, {
-        success: false,
-        code: 'API_NOT_FOUND',
-        error: 'API endpoint not found.',
-        method: req.method,
-        path: nextUrl,
-      });
     });
   } catch (err: any) {
-    console.error('[VERCEL_HANDLER_FATAL_ERROR]', err);
+    console.error('[VERCEL_HANDLER_FATAL_ERROR]', {
+      message: err?.message || 'Unknown fatal handler error',
+    });
     const { status, payload } = buildJsonErrorPayload(err, 'VERCEL_HANDLER_ERROR');
-    return writeJsonResponse(res, status, payload);
+    writeJsonResponse(res, status, payload);
+    return Promise.resolve();
   }
 }

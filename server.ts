@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { buildJsonErrorPayload, getApiApp, safeJsonStringify } from './server/createApiApp';
+import { buildJsonErrorPayload, getApiApp, safeJsonStringify } from './server/createApiApp.js';
 
 dotenv.config();
 

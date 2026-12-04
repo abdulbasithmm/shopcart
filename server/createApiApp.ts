@@ -6,9 +6,16 @@ import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { GoogleGenAI } from '@google/genai';
 import nodemailer from 'nodemailer';
-import { registerDebugRoutes } from './routes/debug';
+import { registerDebugRoutes } from './routes/debug.js';
+import {
+  createUserSupabaseClientFromEnv,
+  getServerSupabaseClients,
+  verifySupabaseBearerHeader,
+} from './adminAuth.js';
 
-dotenv.config();
+if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+  dotenv.config();
+}
 
 const isServerlessRuntime = Boolean(
   process.env.VERCEL ||
@@ -48,36 +55,15 @@ function canWriteLocalDisk(): boolean {
 // Supabase client initialization for server-side operations:
 // - supabaseAnon uses ONLY the public anon key (safe for public queries & auth.getUser verification).
 // - supabaseAdmin uses the private server-only SUPABASE_SERVICE_ROLE_KEY (never exposed to browser/VITE_*).
-const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://kciglyawyagwtgkwsxau.supabase.co').trim();
-const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_9KTWhKGnHHGRmtmkaYz1eg_ib2A0bUp').trim();
-const supabaseServiceRoleKey = (
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_SERVICE_KEY ||
-  ''
-).trim();
-
-const supabaseAnon = (supabaseUrl && supabaseAnonKey)
-  ? createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-  : null;
-
-const supabaseAdmin = (supabaseUrl && supabaseServiceRoleKey)
-  ? createClient(supabaseUrl, supabaseServiceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-  : null;
+const initialServerSupabase = getServerSupabaseClients();
+const supabaseUrl = initialServerSupabase.supabaseUrl;
+const supabaseAnonKey = initialServerSupabase.supabaseAnonKey;
+const supabaseServiceRoleKey = initialServerSupabase.supabaseServiceRoleKey;
+const supabaseAnon = initialServerSupabase.supabaseAnon;
+const supabaseAdmin = initialServerSupabase.supabaseAdmin;
 
 function createUserSupabaseClient(accessToken: string) {
-  if (!supabaseUrl || !supabaseAnonKey || !accessToken) return null;
-  return createClient(supabaseUrl, supabaseAnonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    },
-  });
+  return createUserSupabaseClientFromEnv(accessToken);
 }
 
 // Public alias strictly bound to anon client (never service_role)
@@ -655,120 +641,13 @@ export async function verifySupabaseBearerToken(
   profile: { id: string; email: string; full_name?: string | null; role: string } | null;
   token: string | null;
   userClient: any | null;
+  effectiveAdminClient?: any | null;
+  verificationSource?: 'service_role' | 'user_rls';
   errorStatus?: number;
+  errorCode?: string;
   errorMessage?: string;
 }> {
-  const activeAdmin = deps && 'supabaseAdmin' in deps ? deps.supabaseAdmin : supabaseAdmin;
-  const activeAnon = deps && 'supabaseAnon' in deps ? deps.supabaseAnon : supabaseAnon;
-  const activeUserClientFactory = deps?.createUserSupabaseClient || createUserSupabaseClient;
-
-  const authHeader = req.headers.authorization;
-  const bearerMatch = typeof authHeader === 'string' ? authHeader.match(/^Bearer\s+(.+)$/i) : null;
-  if (!bearerMatch) {
-    return {
-      user: null,
-      profile: null,
-      token: null,
-      userClient: null,
-      errorStatus: 401,
-      errorMessage: 'Unauthorized: Missing authentication token.',
-    };
-  }
-
-  const token = bearerMatch[1].trim();
-  if (!token) {
-    return {
-      user: null,
-      profile: null,
-      token: null,
-      userClient: null,
-      errorStatus: 401,
-      errorMessage: 'Unauthorized: Empty authentication token.',
-    };
-  }
-
-  const authClient = activeAdmin || activeAnon;
-  if (!authClient) {
-    return {
-      user: null,
-      profile: null,
-      token: null,
-      userClient: null,
-      errorStatus: 500,
-      errorMessage: 'Authentication service is temporarily unavailable.',
-    };
-  }
-
-  try {
-    const { data: { user: authUser }, error: authError } = await authClient.auth.getUser(token);
-    if (authError || !authUser) {
-      return {
-        user: null,
-        profile: null,
-        token: null,
-        userClient: null,
-        errorStatus: 401,
-        errorMessage: 'Unauthorized: Invalid or expired access token.',
-      };
-    }
-
-    const userClient = activeUserClientFactory(token);
-    const dbForProfile = activeAdmin || userClient || activeAnon;
-    if (!dbForProfile) {
-      return {
-        user: authUser,
-        profile: null,
-        token,
-        userClient,
-        errorStatus: 500,
-        errorMessage: 'Database client configuration error while verifying profile.',
-      };
-    }
-
-    const { data: profile, error: profError } = await dbForProfile
-      .from('profiles')
-      .select('id, email, full_name, role')
-      .eq('id', authUser.id)
-      .maybeSingle();
-
-    if (profError) {
-      return {
-        user: authUser,
-        profile: null,
-        token,
-        userClient,
-        errorStatus: 500,
-        errorMessage: `Unable to verify account profile: ${profError.message}`,
-      };
-    }
-
-    if (!profile) {
-      return {
-        user: authUser,
-        profile: null,
-        token,
-        userClient,
-        errorStatus: 403,
-        errorMessage: 'Forbidden: No authoritative account profile found.',
-      };
-    }
-
-    return {
-      user: authUser,
-      profile,
-      token,
-      userClient,
-    };
-  } catch {
-    return {
-      user: null,
-      profile: null,
-      token: null,
-      userClient: null,
-      errorStatus: 401,
-      errorMessage: 'Unauthorized: Token verification failed.',
-    };
-  }
+  return verifySupabaseBearerHeader(req.headers.authorization, deps);
 }
 
 // Strict Admin API Guard factory: rejects unauthenticated (401) and non-admin (403) callers.
@@ -777,28 +656,47 @@ function createRequireAdminAuth(deps?: ApiAppDeps) {
   return async function requireAdminAuth(req: Request, res: Response, next: express.NextFunction) {
     if (req.method === 'OPTIONS') return next();
 
-    const verification = await verifySupabaseBearerToken(req, deps);
-    if (verification.errorStatus) {
-      return res.status(verification.errorStatus).json({
-        authorized: false,
-        error: verification.errorMessage,
-      });
-    }
+    try {
+      const verification = await verifySupabaseBearerToken(req, deps);
+      if (verification.errorStatus) {
+        return res.status(verification.errorStatus).json({
+          authorized: false,
+          code: verification.errorCode || 'VERIFICATION_FAILED',
+          error: verification.errorMessage,
+        });
+      }
 
-    const normalizedRole = String(verification.profile?.role || '').trim().toLowerCase();
-    if (normalizedRole !== 'admin') {
-      return res.status(403).json({
-        authorized: false,
-        role: normalizedRole || 'customer',
-        error: 'Forbidden: Only authenticated administrator accounts may access administrative endpoints.',
-      });
-    }
+      const normalizedRole = String(verification.profile?.role || '').trim().toLowerCase();
+      if (normalizedRole !== 'admin') {
+        return res.status(403).json({
+          authorized: false,
+          code: 'ADMIN_ROLE_REQUIRED',
+          role: normalizedRole || 'customer',
+          error: 'Forbidden: Only authenticated administrator accounts may access administrative endpoints.',
+        });
+      }
 
-    (req as any).adminUser = verification.user;
-    (req as any).adminProfile = verification.profile;
-    (req as any).adminToken = verification.token;
-    (req as any).adminSupabase = activeAdmin || verification.userClient;
-    return next();
+      (req as any).adminUser = verification.user;
+      (req as any).adminProfile = verification.profile;
+      (req as any).adminToken = verification.token;
+      (req as any).adminVerificationSource = verification.verificationSource || 'user_rls';
+      (req as any).adminSupabase =
+        verification.effectiveAdminClient || activeAdmin || verification.userClient;
+      return next();
+    } catch (err: any) {
+      console.error('[REQUIRE_ADMIN_AUTH] Unhandled error in admin guard:', {
+        path: req.originalUrl || req.url,
+        message: err?.message || 'Unknown error',
+      });
+      if (!res.headersSent) {
+        return res.status(500).json({
+          authorized: false,
+          code: 'ADMIN_GUARD_ERROR',
+          error: 'Internal server error while verifying administrative clearance.',
+        });
+      }
+      return undefined;
+    }
   };
 }
 
@@ -1117,24 +1015,41 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     })
   );
 
-  // CORS configuration supporting shopcart.com, vercel.app, localhost and cloud environments
+  // CORS configuration supporting shopcart domains, Vercel previews, localhost, and cloud preview hosts
   app.use(function corsMiddleware(req: Request, res: Response, next: express.NextFunction) {
     const origin = req.headers.origin;
+    const isAuthenticatedApiPath =
+      req.path.startsWith('/api/admin') ||
+      req.path.startsWith('/api/auth') ||
+      req.path.startsWith('/api/supabase') ||
+      req.path.startsWith('/api/orders');
+
     if (origin) {
-      if (
-        origin.includes('shopcart.com') ||
-        origin.includes('.vercel.app') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1') ||
-        origin.includes('.run.app') ||
-        origin.includes('webcontainer')
-      ) {
+      let allowedOrigin = false;
+      try {
+        const parsedOrigin = new URL(origin);
+        const host = parsedOrigin.hostname.toLowerCase();
+        allowedOrigin =
+          (parsedOrigin.protocol === 'https:' || parsedOrigin.protocol === 'http:') &&
+          (host === 'shopcart.com' ||
+            host.endsWith('.shopcart.com') ||
+            host === 'shopcart-olive.vercel.app' ||
+            host.endsWith('.vercel.app') ||
+            host === 'localhost' ||
+            host === '127.0.0.1' ||
+            host.endsWith('.run.app'));
+      } catch {
+        allowedOrigin = false;
+      }
+
+      if (allowedOrigin) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-      } else {
+        res.setHeader('Vary', 'Origin');
+      } else if (!isAuthenticatedApiPath) {
         res.setHeader('Access-Control-Allow-Origin', '*');
       }
-    } else {
+    } else if (!isAuthenticatedApiPath) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
 
@@ -4440,16 +4355,35 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
   });
 
   app.get('/api/admin/verify-clearance', async (req: Request, res: Response) => {
-    const adminUser = (req as any).adminUser;
-    const adminProfile = (req as any).adminProfile;
-    return res.json({
-      authorized: true,
-      role: 'admin',
-      userId: adminUser.id,
-      email: adminUser.email,
-      name: adminProfile?.full_name || null,
-      verifiedAt: new Date().toISOString(),
-    });
+    try {
+      const adminUser = (req as any).adminUser;
+      const adminProfile = (req as any).adminProfile;
+      if (!adminUser?.id) {
+        return res.status(401).json({
+          authorized: false,
+          code: 'MISSING_VERIFIED_ADMIN',
+          error: 'Unauthorized: Verified administrator context is missing.',
+        });
+      }
+      return res.status(200).json({
+        authorized: true,
+        role: 'admin',
+        userId: adminUser.id,
+        email: adminUser.email || adminProfile?.email || null,
+        name: adminProfile?.full_name || null,
+        verifiedVia: (req as any).adminVerificationSource || 'user_rls',
+        verifiedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.error('[VERIFY_CLEARANCE_ROUTE] Unexpected error:', {
+        message: err?.message || 'Unknown error',
+      });
+      return res.status(500).json({
+        authorized: false,
+        code: 'VERIFY_CLEARANCE_ERROR',
+        error: 'Internal server error while completing admin verification.',
+      });
+    }
   });
 
   app.post('/api/admin/merchant-settings', async (req: Request, res: Response) => {

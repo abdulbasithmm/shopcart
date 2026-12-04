@@ -148,7 +148,11 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children, onNavigate }) 
                 serverErrorDetail = json?.error || 'Server clearance response did not confirm admin authorization.';
               }
             } else {
-              serverErrorDetail = `Server verification endpoint returned HTTP ${res.status}.`;
+              const json = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
+              serverErrorDetail =
+                (json && typeof json.error === 'string' && json.error.trim())
+                  ? `Server verification endpoint returned HTTP ${res.status}: ${json.error.trim()}`
+                  : `Server verification endpoint returned HTTP ${res.status}.`;
             }
           } catch (apiErr: any) {
             console.warn('Server clearance check error:', apiErr);
