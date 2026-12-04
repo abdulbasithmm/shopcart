@@ -242,7 +242,90 @@ CREATE POLICY "Authenticated users can unlike own likes" ON public.video_likes
     FOR DELETE TO authenticated
     USING (auth.uid() = user_id OR public.is_admin());
 
--- 8. Table grants (RLS remains strictly enforced for anon & authenticated roles)
+-- 8. Local Video Comments table (public.video_comments) & comments_count sync
+ALTER TABLE public.videos
+    ADD COLUMN IF NOT EXISTS comments_count INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS public.video_comments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    video_id UUID NOT NULL REFERENCES public.videos(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    author_name TEXT NOT NULL CHECK (char_length(trim(author_name)) BETWEEN 1 AND 120),
+    comment_text TEXT NOT NULL CHECK (char_length(trim(comment_text)) BETWEEN 1 AND 500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_video_comments_video_id_created_at
+    ON public.video_comments(video_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_video_comments_user_id
+    ON public.video_comments(user_id);
+
+CREATE OR REPLACE FUNCTION public.sync_video_comments_count()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_target_video_id UUID;
+BEGIN
+    v_target_video_id := COALESCE(NEW.video_id, OLD.video_id);
+    IF v_target_video_id IS NOT NULL THEN
+        UPDATE public.videos
+        SET comments_count = (
+            SELECT COUNT(*)::INTEGER
+            FROM public.video_comments vc
+            WHERE vc.video_id = v_target_video_id
+        ),
+        updated_at = timezone('utc'::text, now())
+        WHERE id = v_target_video_id;
+    END IF;
+    RETURN COALESCE(NEW, OLD);
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_video_comments_count ON public.video_comments;
+CREATE TRIGGER trg_sync_video_comments_count
+    AFTER INSERT OR DELETE ON public.video_comments
+    FOR EACH ROW
+    EXECUTE FUNCTION public.sync_video_comments_count();
+
+ALTER TABLE public.video_comments ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public can read comments on active videos" ON public.video_comments;
+DROP POLICY IF EXISTS "Authenticated users can comment on active videos" ON public.video_comments;
+DROP POLICY IF EXISTS "Users or admins can delete comments" ON public.video_comments;
+
+CREATE POLICY "Public can read comments on active videos" ON public.video_comments
+    FOR SELECT
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM public.videos v
+            WHERE v.id = video_id
+              AND (v.is_active = true OR public.is_admin())
+        )
+    );
+
+CREATE POLICY "Authenticated users can comment on active videos" ON public.video_comments
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        auth.uid() = user_id
+        AND char_length(trim(comment_text)) BETWEEN 1 AND 500
+        AND EXISTS (
+            SELECT 1
+            FROM public.videos v
+            WHERE v.id = video_id
+              AND v.is_active = true
+        )
+    );
+
+CREATE POLICY "Users or admins can delete comments" ON public.video_comments
+    FOR DELETE TO authenticated
+    USING (auth.uid() = user_id OR public.is_admin());
+
+-- 9. Table grants (RLS remains strictly enforced for anon & authenticated roles)
 GRANT SELECT ON public.videos TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.videos TO authenticated;
 GRANT ALL ON public.videos TO service_role;
@@ -251,5 +334,9 @@ GRANT SELECT ON public.video_likes TO anon, authenticated;
 GRANT INSERT, DELETE ON public.video_likes TO authenticated;
 GRANT ALL ON public.video_likes TO service_role;
 
--- 9. Reload Supabase PostgREST schema cache immediately
+GRANT SELECT ON public.video_comments TO anon, authenticated;
+GRANT INSERT, DELETE ON public.video_comments TO authenticated;
+GRANT ALL ON public.video_comments TO service_role;
+
+-- 10. Reload Supabase PostgREST schema cache immediately
 NOTIFY pgrst, 'reload schema';

@@ -140,11 +140,22 @@ export interface VideoItem {
   productId?: string | null;
   displayOrder: number;
   likesCount: number;
+  commentsCount?: number;
   userHasLiked: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt?: string;
   product?: Product | null;
+}
+
+export interface VideoComment {
+  id: string;
+  videoId: string;
+  userId: string;
+  authorName: string;
+  commentText: string;
+  createdAt: string;
+  isOwner?: boolean;
 }
 
 export type OrderStatus =

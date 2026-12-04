@@ -56,9 +56,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
     },
   ];
 
+  const copyContent = payload.productUrl
+    ? `${payload.title}\nVideo: ${payload.url}\nProduct: ${payload.productUrl}`
+    : payload.url;
+
   const handleCopyFallback = async () => {
     try {
-      await navigator.clipboard.writeText(payload.url);
+      await navigator.clipboard.writeText(copyContent);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -106,16 +110,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
           ))}
         </div>
 
-        <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">
-          <span className="text-[11px] text-slate-500 truncate font-mono">{payload.url}</span>
-          <button
-            type="button"
-            onClick={handleCopyFallback}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-[#0b5c37]" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? t.share.linkCopied : t.share.copyLink}</span>
-          </button>
+        <div className="pt-3 border-t border-slate-200 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <span className="text-[11px] text-slate-600 truncate font-mono block">{payload.url}</span>
+              {payload.productUrl && (
+                <span className="text-[11px] text-[#0b5c37] truncate font-mono block">
+                  {payload.productUrl}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyFallback}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-[#0b5c37]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? t.share.linkCopied : t.share.copyLink}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

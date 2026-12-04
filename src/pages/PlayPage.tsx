@@ -1,102 +1,104 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Play,
-  Heart,
-  Share2,
-  ShoppingBag,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Video,
-  ArrowRight,
-  Loader2,
-  ExternalLink,
   Film,
+  Heart,
+  Loader2,
+  MessageSquare,
+  Play,
+  Share2,
+  ShoppingBag,
 } from 'lucide-react';
 import { PageView, Product, VideoItem } from '../types';
-import { fetchDemoVideos, toggleVideoLike, getEmbeddableVideoInfo } from '../services/videoService';
+import {
+  fetchDemoVideos,
+  getEmbeddableVideoInfo,
+  toggleVideoLike,
+} from '../services/videoService';
 import { fetchProducts } from '../services/productService';
 import { ProductImage } from '../components/common/ProductImage';
 import { InstagramReelEmbed } from '../components/common/InstagramReelEmbed';
+import { VideoCommentsPanel } from '../components/common/VideoCommentsPanel';
 import { ShareModal } from '../components/common/ShareModal';
-import { formatPrice } from '../utils/format';
-import { buildVideoShareUrl, triggerNativeShare, SharePayload } from '../utils/share';
-import { parseInstagramReelUrl } from '../utils/instagram';
-import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
+import { formatPrice } from '../utils/format';
+import {
+  SharePayload,
+  buildVideoSharePayload,
+  triggerNativeShare,
+} from '../utils/share';
 
 interface PlayPageProps {
-  onNavigate: (page: PageView, params?: { productId?: string }) => void;
+  onNavigate: (page: PageView, params?: { productId?: string; category?: string }) => void;
+}
+
+function getDiscountPercent(price: number, originalPrice: number): number {
+  if (!Number.isFinite(price) || !Number.isFinite(originalPrice) || originalPrice <= price || originalPrice <= 0) {
+    return 0;
+  }
+  return Math.round(((originalPrice - price) / originalPrice) * 100);
 }
 
 export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
-  const { showToast } = useToast();
   const { isAuthenticated } = useAuth();
+  const { showToast } = useToast();
   const { t } = useLanguage();
 
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIdx, setActiveIdx] = useState(0);
   const [likingId, setLikingId] = useState<string | null>(null);
+  const [openCommentsIds, setOpenCommentsIds] = useState<Record<string, boolean>>({});
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
 
   useEffect(() => {
-    let mounted = true;
-    setIsLoading(true);
+    let active = true;
+    const load = async () => {
+      setIsLoading(true);
+      const [vidRes, prodRes] = await Promise.all([
+        fetchDemoVideos(),
+        fetchProducts().catch(() => ({ products: [] as Product[], isFromSupabase: false })),
+      ]);
+      if (!active) return;
 
-    Promise.all([fetchDemoVideos(), fetchProducts().catch(() => ({ products: [] }))])
-      .then(([vidRes, prodRes]) => {
-        if (!mounted) return;
-        const loadedVideos = vidRes.videos || [];
-        setVideos(loadedVideos);
-        if (prodRes?.products) {
-          setProducts(prodRes.products);
-        }
+      setVideos(vidRes.videos);
+      setProducts(Array.isArray(prodRes.products) ? prodRes.products : []);
 
-        // Support deep linking via ?video=<id>
-        try {
-          const urlParams = new URLSearchParams(window.location.search);
-          const targetVideoId = urlParams.get('video');
-          if (targetVideoId && loadedVideos.length > 0) {
-            const foundIndex = loadedVideos.findIndex((v) => v.id === targetVideoId);
-            if (foundIndex >= 0) {
-              setActiveIndex(foundIndex);
-            }
+      if (typeof window !== 'undefined' && vidRes.videos.length > 0) {
+        const params = new URLSearchParams(window.location.search);
+        const targetVideoId = params.get('video');
+        const shouldOpenComments = params.get('comments') === '1';
+        let resolvedIdx = 0;
+
+        if (targetVideoId) {
+          const foundIdx = vidRes.videos.findIndex((v) => v.id === targetVideoId);
+          if (foundIdx >= 0) {
+            resolvedIdx = foundIdx;
           }
-        } catch {
-          // Ignore URL parse issues
         }
-      })
-      .finally(() => {
-        if (mounted) setIsLoading(false);
-      });
+        setActiveIdx(resolvedIdx);
+        if (shouldOpenComments && vidRes.videos[resolvedIdx]) {
+          setOpenCommentsIds({ [vidRes.videos[resolvedIdx].id]: true });
+        }
+      }
 
+      setIsLoading(false);
+    };
+    load();
     return () => {
-      mounted = false;
+      active = false;
     };
   }, []);
 
-  const currentVideo = videos[activeIndex] || null;
-
-  const resolveLinkedProduct = (video: VideoItem | null): Product | null => {
-    if (!video) return null;
-    if (video.product) return video.product;
-    if (video.productId) {
-      return products.find((p) => p.id === video.productId) || null;
-    }
-    return null;
-  };
-
-  const linkedProduct = useMemo(
-    () => resolveLinkedProduct(currentVideo),
-    [currentVideo, products]
-  );
-
-  const currentEmbedInfo = useMemo(() => {
-    if (!currentVideo) return null;
-    return getEmbeddableVideoInfo(currentVideo.videoUrl);
-  }, [currentVideo]);
+  const currentVideo = videos[activeIdx] || null;
+  const linkedProduct: Product | null =
+    currentVideo?.product ||
+    (currentVideo?.productId ? products.find((p) => p.id === currentVideo.productId) || null : null);
 
   const handleToggleLike = async (video: VideoItem) => {
     if (!isAuthenticated) {
@@ -104,194 +106,281 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
       onNavigate('login');
       return;
     }
-    if (likingId === video.id) return;
 
+    if (likingId === video.id) return;
     setLikingId(video.id);
-    try {
-      const res = await toggleVideoLike(video.id);
-      if (res.requiresAuth) {
-        showToast(t.videos.signInToLike, 'info');
-        onNavigate('login');
-        return;
-      }
-      if (!res.success) {
-        showToast(res.error || 'Could not update like.', 'error');
-        return;
-      }
+
+    // Immediate optimistic feedback
+    const prevLiked = video.userHasLiked;
+    const prevCount = video.likesCount;
+    setVideos((prev) =>
+      prev.map((v) =>
+        v.id === video.id
+          ? {
+              ...v,
+              userHasLiked: !prevLiked,
+              likesCount: Math.max(0, prevCount + (prevLiked ? -1 : 1)),
+            }
+          : v
+      )
+    );
+
+    const res = await toggleVideoLike(video.id);
+    setLikingId(null);
+
+    if (res.requiresAuth) {
       setVideos((prev) =>
         prev.map((v) =>
-          v.id === video.id
-            ? {
-                ...v,
-                userHasLiked: Boolean(res.liked),
-                likesCount: Number(res.likesCount ?? v.likesCount),
-              }
-            : v
+          v.id === video.id ? { ...v, userHasLiked: prevLiked, likesCount: prevCount } : v
         )
       );
-    } finally {
-      setLikingId(null);
+      showToast(t.videos.signInToLike, 'info');
+      onNavigate('login');
+      return;
     }
+
+    if (!res.success) {
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id ? { ...v, userHasLiked: prevLiked, likesCount: prevCount } : v
+        )
+      );
+      showToast(res.error || 'Could not update like', 'error');
+      return;
+    }
+
+    setVideos((prev) =>
+      prev.map((v) =>
+        v.id === video.id
+          ? {
+              ...v,
+              userHasLiked: Boolean(res.liked),
+              likesCount: Number(res.likesCount ?? v.likesCount),
+            }
+          : v
+      )
+    );
   };
 
-  const handleShareVideo = async (video: VideoItem) => {
-    const payload: SharePayload = {
+  const handleToggleComments = (videoId: string) => {
+    setOpenCommentsIds((prev) => ({
+      ...prev,
+      [videoId]: !prev[videoId],
+    }));
+  };
+
+  const handleCommentsCountChange = (videoId: string, nextCount: number) => {
+    setVideos((prev) =>
+      prev.map((v) => (v.id === videoId ? { ...v, commentsCount: nextCount } : v))
+    );
+  };
+
+  const handleShareVideo = async (video: VideoItem, product?: Product | null) => {
+    const payload = buildVideoSharePayload({
+      videoId: video.id,
       title: video.title,
-      text: video.description || t.videos.pageSubtitle,
-      url: buildVideoShareUrl(video.id),
-    };
+      description: video.description,
+      productId: product?.id || video.productId,
+      productName: product?.name,
+    });
     const outcome = await triggerNativeShare(payload);
     if (outcome === 'fallback') {
       setSharePayload(payload);
-    } else if (outcome === 'shared') {
-      showToast(t.share.linkCopied, 'success');
     }
   };
 
   const handleOrderNow = (product: Product | null) => {
-    if (product?.id) {
+    if (product) {
       onNavigate('product', { productId: product.id });
     } else {
       onNavigate('shop');
     }
   };
 
-  const nextVideo = () => {
-    if (videos.length === 0) return;
-    setActiveIndex((prev) => (prev + 1) % videos.length);
+  const handleSelectVideo = (index: number) => {
+    setActiveIdx(index);
+    if (typeof window !== 'undefined' && videos[index]) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('video', videos[index].id);
+      window.history.replaceState({}, '', url.toString());
+    }
   };
 
-  const prevVideo = () => {
-    if (videos.length === 0) return;
-    setActiveIndex((prev) => (prev - 1 + videos.length) % videos.length);
-  };
+  if (isLoading) {
+    return (
+      <div className="min-h-[65vh] bg-slate-50 flex flex-col items-center justify-center gap-3 px-4">
+        <Loader2 className="w-7 h-7 animate-spin text-[#0b5c37]" />
+        <p className="text-sm text-slate-600 font-medium">{t.common.loading}</p>
+      </div>
+    );
+  }
 
-  return (
-    <div className="bg-slate-50 text-slate-900 pb-8 sm:pb-12 w-full max-w-full overflow-x-hidden">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 space-y-6">
-        {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0b5c37]">
-              <Film className="w-3.5 h-3.5" />
-              <span>ShopCart Play · Instagram Reels</span>
-            </span>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">{t.videos.pageTitle}</h1>
-            <p className="text-xs text-slate-600 mt-0.5">{t.videos.pageSubtitle}</p>
+  if (videos.length === 0 || !currentVideo) {
+    return (
+      <div className="min-h-[65vh] bg-slate-50 py-14 px-4">
+        <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-4">
+          <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0b5c37] flex items-center justify-center mx-auto">
+            <Film className="w-6 h-6" />
           </div>
+          <h1 className="text-xl font-bold text-slate-900">{t.videos.emptyTitle}</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">{t.videos.emptySubtitle}</p>
           <button
             type="button"
             onClick={() => onNavigate('shop')}
-            className="self-start sm:self-auto px-4 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-900 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-sm font-bold rounded-lg transition-colors cursor-pointer"
           >
-            <span>{t.common.exploreCatalog}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ShoppingBag className="w-4 h-4" />
+            <span>{t.common.shopNow}</span>
           </button>
         </div>
+      </div>
+    );
+  }
 
-        {isLoading ? (
-          <div className="min-h-[280px] sm:min-h-[380px] flex flex-col items-center justify-center gap-3 bg-slate-50 rounded-xl border border-slate-200">
-            <Loader2 className="w-7 h-7 animate-spin text-[#0b5c37]" />
-            <span className="text-xs text-slate-600">{t.common.loading}</span>
-          </div>
-        ) : !currentVideo ? (
-          <div className="min-h-[280px] sm:min-h-[380px] flex flex-col items-center justify-center text-center p-6 sm:p-10 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
-            <div className="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0b5c37]">
-              <Video className="w-8 h-8" />
-            </div>
-            <div className="max-w-md space-y-1.5">
-              <h2 className="text-lg font-bold text-slate-900">{t.videos.emptyTitle}</h2>
-              <p className="text-xs text-slate-600 leading-relaxed">{t.videos.emptySubtitle}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('shop')}
-              className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-2"
-            >
-              <span>{t.common.exploreCatalog}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Active Featured Reel Card */}
-            <div className="lg:col-span-6 flex flex-col items-center w-full">
-              <div className="w-full max-w-md bg-white rounded-xl overflow-hidden shadow-2xl border border-slate-200">
-                {/* Top Strip */}
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider bg-[#0b5c37] text-white px-2.5 py-1 rounded shrink-0">
-                      Featured Reel
-                    </span>
-                    <span className="text-xs text-slate-600 font-mono">
-                      {activeIndex + 1} / {videos.length}
-                    </span>
-                  </div>
+  const embedInfo = getEmbeddableVideoInfo(currentVideo.videoUrl);
+  const linkedProductImage = linkedProduct?.image || linkedProduct?.images?.[0] || null;
+  const discountPct = linkedProduct
+    ? getDiscountPercent(linkedProduct.price, linkedProduct.originalPrice)
+    : 0;
+  const isCommentsOpen = Boolean(openCommentsIds[currentVideo.id]);
+  const commentsCount = Number(currentVideo.commentsCount ?? 0);
 
-                  {videos.length > 1 && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={prevVideo}
-                        aria-label="Previous video"
-                        className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-900 cursor-pointer"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={nextVideo}
-                        aria-label="Next video"
-                        className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-900 cursor-pointer"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
+  return (
+    <div className="min-h-screen bg-slate-50 py-5 sm:py-8">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-5">
+        {/* Clean Editorial Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#0b5c37]">
+              Shopcart Showcase
+            </p>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+              {t.videos.pageTitle}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600">{t.videos.pageSubtitle}</p>
+          </div>
+
+          {videos.length > 1 && (
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => handleSelectVideo((activeIdx - 1 + videos.length) % videos.length)}
+                aria-label="Previous video"
+                className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-bold text-slate-700 tabular-nums min-w-[44px] text-center">
+                {activeIdx + 1} / {videos.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSelectVideo((activeIdx + 1) % videos.length)}
+                aria-label="Next video"
+                className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Main Responsive Layout: Focused 9:16 Video Card + Side Showcase List on Desktop */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Primary 9:16 Vertical Product Video Advertising Card */}
+          <div className={videos.length > 1 ? 'lg:col-span-7 flex justify-center' : 'lg:col-span-12 flex justify-center'}>
+            <article className="w-full max-w-[420px] bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+              {/* Natural 9:16 Vertical Video Viewport — No Outer Black Frame */}
+              {embedInfo.type === 'youtube' || embedInfo.type === 'vimeo' ? (
+                <div className="w-full aspect-[9/16] bg-slate-100 overflow-hidden">
+                  <iframe
+                    key={currentVideo.id}
+                    src={embedInfo.src}
+                    title={currentVideo.title}
+                    className="w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    loading="lazy"
+                  />
+                </div>
+              ) : (
+                <InstagramReelEmbed
+                  url={currentVideo.videoUrl}
+                  title={currentVideo.title}
+                  thumbnailUrl={currentVideo.thumbnailUrl}
+                  productImageUrl={linkedProductImage}
+                  autoLoadWhenVisible={true}
+                />
+              )}
+
+              {/* Local Engagement Bar Directly Below Video */}
+              <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleLike(currentVideo)}
+                    disabled={likingId === currentVideo.id}
+                    aria-pressed={currentVideo.userHasLiked}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      currentVideo.userHasLiked
+                        ? 'bg-rose-50 border-rose-300 text-rose-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-4 h-4 ${
+                        currentVideo.userHasLiked ? 'fill-rose-500 text-rose-600' : 'text-slate-600'
+                      }`}
+                    />
+                    <span className="tabular-nums">{currentVideo.likesCount}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleComments(currentVideo.id)}
+                    aria-expanded={isCommentsOpen}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      isCommentsOpen
+                        ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    <span>Comment</span>
+                    <span className="tabular-nums text-slate-500">({commentsCount})</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleShareVideo(currentVideo, linkedProduct)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Share2 className="w-4 h-4 text-[#0b5c37]" />
+                  <span>{t.common.share}</span>
+                </button>
+              </div>
+
+              {/* Video Caption & Linked Shopcart Product Block Directly Below */}
+              <div className="px-4 pb-4 space-y-3.5">
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-slate-900 leading-snug">
+                    {currentVideo.title}
+                  </h2>
+                  {currentVideo.description && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-3">
+                      {currentVideo.description}
+                    </p>
                   )}
                 </div>
 
-                {/* Lazy-loaded Official Instagram Reel Embed (or legacy YT/Vimeo if present) */}
-                {currentEmbedInfo?.type === 'youtube' || currentEmbedInfo?.type === 'vimeo' ? (
-                  <div className="aspect-[9/14] max-h-[520px] w-full bg-black">
-                    <iframe
-                      src={currentEmbedInfo.src}
-                      title={currentVideo.title}
-                      loading="lazy"
-                      className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  </div>
-                ) : (
-                  <InstagramReelEmbed
-                    url={currentVideo.videoUrl}
-                    title={currentVideo.title}
-                    thumbnailUrl={currentVideo.thumbnailUrl}
-                    productImageUrl={linkedProduct?.image || linkedProduct?.images?.[0] || null}
-                    autoLoadWhenVisible={true}
-                    theme="dark"
-                  />
-                )}
-
-                {/* Details, Linked Product & Prominent ORDER NOW */}
-                <div className="p-4 sm:p-5 space-y-4">
-                  <div className="space-y-1.5">
-                    <h2 className="text-base font-bold text-slate-900 leading-snug">
-                      {currentVideo.title}
-                    </h2>
-                    {currentVideo.description && (
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {currentVideo.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {linkedProduct && (
+                {linkedProduct ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
                     <div
-                      onClick={() => handleOrderNow(linkedProduct)}
-                      className="p-3 bg-slate-50 hover:bg-slate-100 rounded-xl border border-slate-200 flex items-center gap-3 cursor-pointer transition-colors"
+                      onClick={() => onNavigate('product', { productId: linkedProduct.id })}
+                      className="flex items-center gap-3 cursor-pointer group"
                     >
-                      <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                      <div className="w-16 h-16 rounded-lg bg-white border border-slate-200 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
                         <ProductImage
                           product={linkedProduct}
                           size="sm"
@@ -299,160 +388,160 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
                           className="max-h-full max-w-full !bg-transparent !p-0"
                         />
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] uppercase font-mono text-[#0b5c37] tracking-wider block">
+
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#0b5c37] block">
                           {t.videos.featuredProduct}
                         </span>
-                        <h4 className="text-sm font-bold text-slate-900 truncate">{linkedProduct.name}</h4>
-                        <div className="flex items-baseline gap-2 mt-0.5">
-                          <span className="text-sm font-black text-amber-400">
+                        <h3 className="text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] transition-colors line-clamp-1">
+                          {linkedProduct.name}
+                        </h3>
+                        <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5 pt-0.5">
+                          <span className="text-base font-extrabold text-slate-900 tabular-nums">
                             {formatPrice(linkedProduct.price)}
                           </span>
                           {linkedProduct.originalPrice > linkedProduct.price && (
-                            <span className="text-xs text-slate-500 line-through">
+                            <span className="text-xs text-slate-500 line-through tabular-nums">
                               {formatPrice(linkedProduct.originalPrice)}
+                            </span>
+                          )}
+                          {discountPct > 0 && (
+                            <span className="text-xs font-bold text-[#0b5c37] tabular-nums">
+                              {discountPct}% off
                             </span>
                           )}
                         </div>
                       </div>
                     </div>
-                  )}
 
+                    <button
+                      type="button"
+                      onClick={() => handleOrderNow(linkedProduct)}
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>ORDER NOW</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => handleOrderNow(linkedProduct)}
-                    className="w-full min-h-[46px] px-4 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-lg text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    onClick={() => handleOrderNow(null)}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <ShoppingBag className="w-4 h-4" />
                     <span>ORDER NOW</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
-
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleLike(currentVideo)}
-                        disabled={likingId === currentVideo.id}
-                        aria-label={currentVideo.userHasLiked ? t.videos.liked : t.videos.like}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                          currentVideo.userHasLiked
-                            ? 'bg-rose-50 border-rose-300 text-rose-700'
-                            : 'bg-slate-100 border-slate-200 text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Heart className={`w-3.5 h-3.5 ${currentVideo.userHasLiked ? 'fill-current' : ''}`} />
-                        <span>{currentVideo.likesCount}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleShareVideo(currentVideo)}
-                        aria-label={t.videos.shareVideo}
-                        className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span>{t.common.share}</span>
-                      </button>
-                    </div>
-
-                    {(() => {
-                      const ig = parseInstagramReelUrl(currentVideo.videoUrl);
-                      if (!ig.valid) return null;
-                      return (
-                        <a
-                          href={ig.canonicalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-semibold text-[#0b5c37] hover:text-[#08482b] inline-flex items-center gap-1"
-                        >
-                          <span>Instagram</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      );
-                    })()}
-                  </div>
-                </div>
+                )}
               </div>
-            </div>
 
-            {/* All Product Reels Selector & Quick Order Rail */}
-            <div className="lg:col-span-6 space-y-3">
+              {/* Local Comments Section Directly Below Video */}
+              <VideoCommentsPanel
+                videoId={currentVideo.id}
+                isOpen={isCommentsOpen}
+                onRequireSignIn={() => onNavigate('login')}
+                onCommentsCountChange={handleCommentsCountChange}
+              />
+            </article>
+          </div>
+
+          {/* Secondary Playlist Rail (Desktop Right Column / Mobile Below) */}
+          {videos.length > 1 && (
+            <aside className="lg:col-span-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900">All Product Reels</h3>
-                <span className="text-xs text-slate-500 font-mono">{videos.length} videos</span>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  More Product Videos
+                </h2>
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                  {videos.length} videos
+                </span>
               </div>
 
-              <div className="space-y-3 max-h-[760px] overflow-y-auto pr-1">
-                {videos.map((vid, idx) => {
-                  const isActive = idx === activeIndex;
-                  const vidProduct = resolveLinkedProduct(vid);
+              <div className="space-y-2.5">
+                {videos.map((v, idx) => {
+                  const isActive = idx === activeIdx;
+                  const itemProduct =
+                    v.product || (v.productId ? products.find((p) => p.id === v.productId) : null);
                   const previewThumb =
-                    vid.thumbnailUrl || vidProduct?.image || vidProduct?.images?.[0] || null;
+                    v.thumbnailUrl || itemProduct?.image || itemProduct?.images?.[0] || null;
+                  const itemDiscount = itemProduct
+                    ? getDiscountPercent(itemProduct.price, itemProduct.originalPrice)
+                    : 0;
 
                   return (
-                    <div
-                      key={vid.id}
-                      onClick={() => setActiveIndex(idx)}
-                      className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center gap-3.5 ${
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => handleSelectVideo(idx)}
+                      className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
                         isActive
-                          ? 'bg-slate-100 border-[#0b5c37]'
+                          ? 'bg-white border-[#0b5c37] ring-1 ring-[#0b5c37]/20 shadow-xs'
                           : 'bg-white border-slate-200 hover:border-slate-300'
                       }`}
                     >
-                      <div className="w-16 h-20 rounded-lg bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center relative">
+                      <div className="relative w-14 aspect-[9/16] rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center">
                         {previewThumb ? (
                           <img
                             src={previewThumb}
-                            alt={vid.title}
+                            alt={v.title}
                             loading="lazy"
-                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <Film className="w-5 h-5 text-slate-500" />
+                          <Film className="w-5 h-5 text-slate-400" />
                         )}
-                        <span className="absolute inset-0 bg-black/35 flex items-center justify-center">
-                          <Play className="w-4 h-4 text-slate-900 fill-white/85" />
+                        <span className="absolute inset-0 bg-slate-950/20 flex items-center justify-center">
+                          <Play
+                            className={`w-4 h-4 ${
+                              isActive ? 'text-white fill-white' : 'text-white/90 fill-white/80'
+                            }`}
+                          />
                         </span>
                       </div>
 
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-1">
-                          {vid.title}
-                        </h4>
-                        {vid.description && (
-                          <p className="text-[11px] text-slate-600 line-clamp-2">{vid.description}</p>
-                        )}
-                        {vidProduct && (
-                          <div className="flex items-center gap-2 text-[11px] pt-0.5">
-                            <span className="text-[#0b5c37] font-semibold truncate max-w-[160px]">
-                              {vidProduct.name}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
+                          {v.title}
+                        </p>
+
+                        {itemProduct && (
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="text-xs font-extrabold text-slate-900 tabular-nums">
+                              {formatPrice(itemProduct.price)}
                             </span>
-                            <span className="text-amber-400 font-bold shrink-0">
-                              {formatPrice(vidProduct.price)}
-                            </span>
+                            {itemProduct.originalPrice > itemProduct.price && (
+                              <span className="text-[11px] text-slate-500 line-through tabular-nums">
+                                {formatPrice(itemProduct.originalPrice)}
+                              </span>
+                            )}
+                            {itemDiscount > 0 && (
+                              <span className="text-[11px] font-bold text-[#0b5c37] tabular-nums">
+                                {itemDiscount}% off
+                              </span>
+                            )}
                           </div>
                         )}
-                      </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOrderNow(vidProduct);
-                        }}
-                        className="shrink-0 px-3 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-[11px] font-extrabold uppercase tracking-wide cursor-pointer transition-colors"
-                      >
-                        Order Now
-                      </button>
-                    </div>
+                        <div className="flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Heart className="w-3 h-3" />
+                            {v.likesCount}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquare className="w-3 h-3" />
+                            {Number(v.commentsCount ?? 0)}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
-        )}
+            </aside>
+          )}
+        </div>
       </div>
 
       <ShareModal payload={sharePayload} onClose={() => setSharePayload(null)} />

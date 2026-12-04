@@ -1022,7 +1022,8 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       req.path.startsWith('/api/admin') ||
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/supabase') ||
-      req.path.startsWith('/api/orders');
+      req.path.startsWith('/api/orders') ||
+      (req.method !== 'GET' && req.path.startsWith('/api/videos'));
 
     if (origin) {
       let allowedOrigin = false;
@@ -5376,6 +5377,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       const videoIds = videosList.map((v: any) => v.id);
       const likedVideoIds = new Set<string>();
       const likesCountMap = new Map<string, number>();
+      const commentsCountMap = new Map<string, number>();
 
       if (videoIds.length > 0) {
         const { data: likesRows } = await db
@@ -5389,6 +5391,17 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
             if (viewerUserId && lr.user_id === viewerUserId) {
               likedVideoIds.add(lr.video_id);
             }
+          }
+        }
+
+        const { data: commentRows, error: commentCountErr } = await db
+          .from('video_comments')
+          .select('video_id')
+          .in('video_id', videoIds);
+
+        if (!commentCountErr && Array.isArray(commentRows)) {
+          for (const cr of commentRows) {
+            commentsCountMap.set(cr.video_id, (commentsCountMap.get(cr.video_id) || 0) + 1);
           }
         }
       }
@@ -5436,6 +5449,9 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         productId: v.product_id || null,
         displayOrder: Number.isFinite(Number(v.display_order)) ? Number(v.display_order) : 0,
         likesCount: likesCountMap.has(v.id) ? likesCountMap.get(v.id)! : Number(v.likes_count || 0),
+        commentsCount: commentsCountMap.has(v.id)
+          ? commentsCountMap.get(v.id)!
+          : Number(v.comments_count || 0),
         userHasLiked: likedVideoIds.has(v.id),
         isActive: v.is_active !== false,
         createdAt: v.created_at,
@@ -5531,6 +5547,270 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to update video like' });
+    }
+  });
+
+  const isMissingCommentsTableError = (err: any): boolean => {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      msg.includes('video_comments') && (msg.includes('schema cache') || msg.includes('does not exist') || msg.includes('relation'))
+    );
+  };
+
+  const sanitizeCommentText = (raw: unknown): string => {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  };
+
+  app.get('/api/videos/:id/comments', async (req: Request, res: Response) => {
+    try {
+      const db = activeSupabaseAdmin || activeSupabaseAnon;
+      if (!db) {
+        return res.json({ comments: [] });
+      }
+
+      const videoId = String(req.params.id || '').trim();
+      if (!UUID_REGEX.test(videoId)) {
+        return res.status(400).json({ error: 'Invalid video ID.' });
+      }
+
+      let viewerUserId: string | null = null;
+      let viewerIsAdmin = false;
+      if (req.headers.authorization) {
+        const authCheck = await verifyBearer(req);
+        if (authCheck.user && !authCheck.errorStatus) {
+          viewerUserId = authCheck.user.id;
+          viewerIsAdmin = String(authCheck.profile?.role || '').trim().toLowerCase() === 'admin';
+        }
+      }
+
+      const { data: videoRow, error: videoErr } = await db
+        .from('videos')
+        .select('id, is_active')
+        .eq('id', videoId)
+        .maybeSingle();
+
+      if (videoErr) {
+        return res.status(400).json({ error: videoErr.message });
+      }
+      if (!videoRow || (videoRow.is_active === false && !viewerIsAdmin)) {
+        return res.status(404).json({ error: 'Video not found.' });
+      }
+
+      const { data: rows, error: commentsErr } = await db
+        .from('video_comments')
+        .select('id, video_id, user_id, author_name, comment_text, created_at')
+        .eq('video_id', videoId)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (commentsErr) {
+        if (isMissingCommentsTableError(commentsErr)) {
+          return res.json({ comments: [], migrationPending: true });
+        }
+        return res.status(400).json({ error: commentsErr.message });
+      }
+
+      const formatted = (rows || []).map((c: any) => ({
+        id: c.id,
+        videoId: c.video_id,
+        userId: c.user_id,
+        authorName: c.author_name || 'Shopcart Customer',
+        commentText: c.comment_text || '',
+        createdAt: c.created_at,
+        isOwner: Boolean(viewerUserId && (c.user_id === viewerUserId || viewerIsAdmin)),
+      }));
+
+      return res.json({ comments: formatted });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to load comments' });
+    }
+  });
+
+  app.post('/api/videos/:id/comments', async (req: Request, res: Response) => {
+    try {
+      const verification = await verifyBearer(req);
+      if (verification.errorStatus || !verification.user) {
+        return res.status(verification.errorStatus || 401).json({
+          error: 'Sign in required to comment on product videos.',
+        });
+      }
+
+      const db = activeSupabaseAdmin || verification.userClient;
+      if (!db) {
+        return res.status(503).json({ error: 'Database client unavailable.' });
+      }
+
+      const videoId = String(req.params.id || '').trim();
+      if (!UUID_REGEX.test(videoId)) {
+        return res.status(400).json({ error: 'Invalid video ID.' });
+      }
+
+      const cleanComment = sanitizeCommentText(req.body?.commentText ?? req.body?.comment);
+      if (!cleanComment) {
+        return res.status(400).json({ error: 'Please enter a comment before submitting.' });
+      }
+      if (cleanComment.length > 500) {
+        return res.status(400).json({ error: 'Comments must be 500 characters or fewer.' });
+      }
+
+      const { data: videoRow, error: videoCheckErr } = await db
+        .from('videos')
+        .select('id, is_active')
+        .eq('id', videoId)
+        .maybeSingle();
+
+      if (videoCheckErr) {
+        return res.status(400).json({ error: videoCheckErr.message });
+      }
+      if (!videoRow || videoRow.is_active === false) {
+        return res.status(404).json({ error: 'Video not found.' });
+      }
+
+      const rawAuthor = String(
+        verification.profile?.full_name ||
+          verification.user.user_metadata?.full_name ||
+          verification.user.user_metadata?.name ||
+          (verification.user.email ? verification.user.email.split('@')[0] : '') ||
+          'Shopcart Customer'
+      ).trim();
+      const safeAuthorName = rawAuthor.slice(0, 120) || 'Shopcart Customer';
+
+      const { data: inserted, error: insErr } = await db
+        .from('video_comments')
+        .insert({
+          video_id: videoId,
+          user_id: verification.user.id,
+          author_name: safeAuthorName,
+          comment_text: cleanComment,
+        })
+        .select('id, video_id, user_id, author_name, comment_text, created_at')
+        .single();
+
+      if (insErr) {
+        if (isMissingCommentsTableError(insErr)) {
+          return res.status(503).json({
+            code: 'COMMENTS_MIGRATION_REQUIRED',
+            error:
+              'Comments storage is not initialized yet. Please run supabase/video_comments_migration.sql in your Supabase SQL Editor.',
+          });
+        }
+        return res.status(400).json({ error: insErr.message });
+      }
+
+      const { count: realCount } = await db
+        .from('video_comments')
+        .select('*', { count: 'exact', head: true })
+        .eq('video_id', videoId);
+
+      const finalCount = typeof realCount === 'number' ? realCount : 1;
+      if (activeSupabaseAdmin) {
+        await activeSupabaseAdmin
+          .from('videos')
+          .update({ comments_count: finalCount, updated_at: new Date().toISOString() })
+          .eq('id', videoId);
+      }
+
+      return res.status(201).json({
+        success: true,
+        commentsCount: finalCount,
+        comment: {
+          id: inserted.id,
+          videoId: inserted.video_id,
+          userId: inserted.user_id,
+          authorName: inserted.author_name || safeAuthorName,
+          commentText: inserted.comment_text,
+          createdAt: inserted.created_at,
+          isOwner: true,
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to submit comment' });
+    }
+  });
+
+  app.delete('/api/videos/:id/comments/:commentId', async (req: Request, res: Response) => {
+    try {
+      const verification = await verifyBearer(req);
+      if (verification.errorStatus || !verification.user) {
+        return res.status(verification.errorStatus || 401).json({
+          error: 'Sign in required to delete comments.',
+        });
+      }
+
+      const db = activeSupabaseAdmin || verification.userClient;
+      if (!db) {
+        return res.status(503).json({ error: 'Database client unavailable.' });
+      }
+
+      const videoId = String(req.params.id || '').trim();
+      const commentId = String(req.params.commentId || '').trim();
+      if (!UUID_REGEX.test(videoId) || !UUID_REGEX.test(commentId)) {
+        return res.status(400).json({ error: 'Invalid video or comment ID.' });
+      }
+
+      const { data: existing, error: fetchErr } = await db
+        .from('video_comments')
+        .select('id, video_id, user_id')
+        .eq('id', commentId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        if (isMissingCommentsTableError(fetchErr)) {
+          return res.status(503).json({
+            code: 'COMMENTS_MIGRATION_REQUIRED',
+            error: 'Comments storage is not initialized yet.',
+          });
+        }
+        return res.status(400).json({ error: fetchErr.message });
+      }
+
+      if (!existing || existing.video_id !== videoId) {
+        return res.status(404).json({ error: 'Comment not found.' });
+      }
+
+      const isAdmin = String(verification.profile?.role || '').trim().toLowerCase() === 'admin';
+      if (existing.user_id !== verification.user.id && !isAdmin) {
+        return res.status(403).json({ error: 'You can only delete your own comments.' });
+      }
+
+      const { error: delErr } = await db
+        .from('video_comments')
+        .delete()
+        .eq('id', commentId)
+        .eq('video_id', videoId);
+
+      if (delErr) {
+        return res.status(400).json({ error: delErr.message });
+      }
+
+      const { count: realCount } = await db
+        .from('video_comments')
+        .select('*', { count: 'exact', head: true })
+        .eq('video_id', videoId);
+
+      const finalCount = typeof realCount === 'number' ? realCount : 0;
+      if (activeSupabaseAdmin) {
+        await activeSupabaseAdmin
+          .from('videos')
+          .update({ comments_count: finalCount, updated_at: new Date().toISOString() })
+          .eq('id', videoId);
+      }
+
+      return res.json({
+        success: true,
+        commentId,
+        commentsCount: finalCount,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to delete comment' });
     }
   });
 

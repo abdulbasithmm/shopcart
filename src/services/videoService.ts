@@ -1,4 +1,4 @@
-import { VideoItem } from '../types';
+import { VideoComment, VideoItem } from '../types';
 import { getAuthHeaders } from '../lib/supabase';
 import { parseInstagramReelUrl, isSafeHttpUrl } from '../utils/instagram';
 
@@ -47,6 +47,108 @@ export async function toggleVideoLike(
     };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Network error while updating like.' };
+  }
+}
+
+export async function fetchVideoComments(
+  videoId: string
+): Promise<{ comments: VideoComment[]; migrationPending?: boolean; error?: string }> {
+  try {
+    const headers = await getAuthHeaders();
+    const res = await fetch(`/api/videos/${encodeURIComponent(videoId)}/comments`, { headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { comments: [], error: data.error || `HTTP ${res.status}` };
+    }
+    return {
+      comments: Array.isArray(data.comments) ? data.comments : [],
+      migrationPending: Boolean(data.migrationPending),
+    };
+  } catch (err: any) {
+    return { comments: [], error: err?.message || 'Could not load comments.' };
+  }
+}
+
+export async function createVideoComment(
+  videoId: string,
+  commentText: string
+): Promise<{
+  success: boolean;
+  comment?: VideoComment;
+  commentsCount?: number;
+  error?: string;
+  requiresAuth?: boolean;
+  migrationPending?: boolean;
+}> {
+  const trimmed = String(commentText || '').trim();
+  if (!trimmed) {
+    return { success: false, error: 'Please write a comment before posting.' };
+  }
+  if (trimmed.length > 500) {
+    return { success: false, error: 'Comments must be 500 characters or fewer.' };
+  }
+
+  try {
+    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+    if (!headers.Authorization) {
+      return { success: false, requiresAuth: true, error: 'Please sign in to post a comment.' };
+    }
+
+    const res = await fetch(`/api/videos/${encodeURIComponent(videoId)}/comments`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ commentText: trimmed }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        requiresAuth: res.status === 401,
+        migrationPending: data.code === 'COMMENTS_MIGRATION_REQUIRED',
+        error: data.error || 'Failed to post comment.',
+      };
+    }
+    return {
+      success: true,
+      comment: data.comment,
+      commentsCount: Number(data.commentsCount ?? 0),
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error while posting comment.' };
+  }
+}
+
+export async function deleteVideoComment(
+  videoId: string,
+  commentId: string
+): Promise<{ success: boolean; commentsCount?: number; error?: string; requiresAuth?: boolean }> {
+  try {
+    const headers = await getAuthHeaders();
+    if (!headers.Authorization) {
+      return { success: false, requiresAuth: true, error: 'Please sign in to delete your comment.' };
+    }
+
+    const res = await fetch(
+      `/api/videos/${encodeURIComponent(videoId)}/comments/${encodeURIComponent(commentId)}`,
+      {
+        method: 'DELETE',
+        headers,
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        requiresAuth: res.status === 401,
+        error: data.error || 'Failed to delete comment.',
+      };
+    }
+    return {
+      success: true,
+      commentsCount: Number(data.commentsCount ?? 0),
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error while deleting comment.' };
   }
 }
 

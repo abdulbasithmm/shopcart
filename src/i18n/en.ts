@@ -264,7 +264,7 @@ export const en: TranslationDictionary = {
     pageTitle: 'Shop Cart Demo Videos',
     pageSubtitle: 'Watch real product demos, unboxings, and feature walkthroughs',
     emptyTitle: 'No Product Videos Published Yet',
-    emptySubtitle: 'Our store team has not published any Instagram Reels yet. Check back soon or explore our catalog.',
+    emptySubtitle: 'Our store team has not published any product videos yet. Check back soon or explore our catalog.',
     like: 'Like',
     liked: 'Liked',
     signInToLike: 'Sign in to like videos',

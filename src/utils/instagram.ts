@@ -118,9 +118,9 @@ export function parseInstagramReelUrl(rawUrl: string): ParsedInstagramUrlResult 
   const mediaType: InstagramMediaType = rawType === 'reels' ? 'reel' : (rawType as InstagramMediaType);
   const shortcode = match[2];
 
-  // Canonical public link + official Instagram embed endpoint
+  // Canonical public link + official Instagram captionless embed endpoint
   const canonicalUrl = `https://www.instagram.com/${mediaType}/${shortcode}/`;
-  const embedUrl = `https://www.instagram.com/${mediaType}/${shortcode}/embed/`;
+  const embedUrl = `https://www.instagram.com/${mediaType}/${shortcode}/embed/?hidecaption=1`;
 
   return {
     valid: true,

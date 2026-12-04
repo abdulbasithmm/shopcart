@@ -385,6 +385,7 @@ export interface Database {
           product_id: string | null;
           display_order: number;
           likes_count: number;
+          comments_count?: number;
           is_active: boolean;
           created_by: string | null;
           created_at: string;
@@ -399,6 +400,7 @@ export interface Database {
           product_id?: string | null;
           display_order?: number;
           likes_count?: number;
+          comments_count?: number;
           is_active?: boolean;
           created_by?: string | null;
           created_at?: string;
@@ -413,6 +415,7 @@ export interface Database {
           product_id?: string | null;
           display_order?: number;
           likes_count?: number;
+          comments_count?: number;
           is_active?: boolean;
           created_by?: string | null;
           created_at?: string;
@@ -437,6 +440,35 @@ export interface Database {
           video_id?: string;
           user_id?: string;
           created_at?: string;
+        };
+      };
+      video_comments: {
+        Row: {
+          id: string;
+          video_id: string;
+          user_id: string;
+          author_name: string;
+          comment_text: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          video_id: string;
+          user_id: string;
+          author_name: string;
+          comment_text: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          video_id?: string;
+          user_id?: string;
+          author_name?: string;
+          comment_text?: string;
+          created_at?: string;
+          updated_at?: string;
         };
       };
     };
