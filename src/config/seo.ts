@@ -24,7 +24,13 @@ export function getGoogleSiteVerificationToken(): string {
       (import.meta as any).env &&
       (import.meta as any).env.VITE_GOOGLE_SITE_VERIFICATION) ||
     '';
-  return String(raw || '').trim();
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  const metaContentMatch = trimmed.match(/content\s*=\s*["']([^"']+)["']/i);
+  if (metaContentMatch && metaContentMatch[1]) {
+    return metaContentMatch[1].trim();
+  }
+  return trimmed.replace(/^["']|["']$/g, '').trim();
 }
 
 export function buildCanonicalUrl(pathname: string): string {

@@ -53,11 +53,19 @@ function upsertGoogleVerificationMeta(): void {
     'meta[name="google-site-verification"]'
   );
   if (!token) {
-    if (existing) existing.remove();
+    // Only clean up an unreplaced build placeholder; never remove a valid static token
+    if (existing) {
+      const currentVal = (existing.getAttribute('content') || '').trim();
+      if (!currentVal || currentVal === '%VITE_GOOGLE_SITE_VERIFICATION%') {
+        existing.remove();
+      }
+    }
     return;
   }
   if (existing) {
-    existing.setAttribute('content', token);
+    if (existing.getAttribute('content') !== token) {
+      existing.setAttribute('content', token);
+    }
   } else {
     const meta = document.createElement('meta');
     meta.setAttribute('name', 'google-site-verification');
