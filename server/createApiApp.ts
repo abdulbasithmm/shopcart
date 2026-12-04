@@ -5685,7 +5685,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
 
       const parsedIg = parseServerInstagramUrl(typeof videoUrl === 'string' ? videoUrl : '');
-      if (!parsedIg.valid) {
+      if ('error' in parsedIg) {
         return res.status(400).json({ error: parsedIg.error });
       }
 
@@ -5765,7 +5765,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       if (description !== undefined) updates.description = String(description || '').trim();
       if (videoUrl !== undefined) {
         const parsedIg = parseServerInstagramUrl(String(videoUrl));
-        if (!parsedIg.valid) return res.status(400).json({ error: parsedIg.error });
+        if ('error' in parsedIg) return res.status(400).json({ error: parsedIg.error });
         updates.video_url = parsedIg.canonicalUrl;
       }
       if (thumbnailUrl !== undefined) {

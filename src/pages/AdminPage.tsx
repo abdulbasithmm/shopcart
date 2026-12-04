@@ -1879,7 +1879,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       return;
     }
     const parsedIg = parseInstagramReelUrl(videoForm.videoUrl);
-    if (!parsedIg.valid) {
+    if ('error' in parsedIg) {
       showToast(parsedIg.error, 'error');
       return;
     }
@@ -7820,13 +7820,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   />
                   {liveIgCheck ? (
-                    liveIgCheck.valid ? (
-                      <p className="mt-1.5 text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                        Valid Instagram Reel/Post link · Embed URL: {liveIgCheck.canonicalUrl}
-                      </p>
-                    ) : (
+                    'error' in liveIgCheck ? (
                       <p className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
                         {liveIgCheck.error}
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        Valid Instagram Reel/Post link · Embed URL: {liveIgCheck.canonicalUrl}
                       </p>
                     )
                   ) : (

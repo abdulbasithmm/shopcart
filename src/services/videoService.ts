@@ -77,7 +77,7 @@ export async function createAdminVideo(input: {
   isActive?: boolean;
 }): Promise<{ success: boolean; video?: VideoItem; error?: string }> {
   const parsed = parseInstagramReelUrl(input.videoUrl);
-  if (!parsed.valid) {
+  if ('error' in parsed) {
     return { success: false, error: parsed.error };
   }
 
@@ -116,7 +116,7 @@ export async function updateAdminVideo(
   const payload = { ...updates };
   if (payload.videoUrl !== undefined) {
     const parsed = parseInstagramReelUrl(payload.videoUrl);
-    if (!parsed.valid) {
+    if ('error' in parsed) {
       return { success: false, error: parsed.error };
     }
     payload.videoUrl = parsed.canonicalUrl;
