@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Film,
   Loader2,
   Maximize2,
@@ -16,8 +17,8 @@ interface ProductVideoPlayerProps {
   thumbnailUrl?: string | null;
   productImageUrl?: string | null;
   /**
-   * When true, loads the video player automatically once scrolled near the viewport
-   * via IntersectionObserver (gives 1-tap playback for Instagram Reels without hurting initial load).
+   * When true, loads the embedded player automatically once scrolled near the viewport
+   * via IntersectionObserver (gives 1-tap playback without slowing initial page load).
    */
   autoLoadWhenVisible?: boolean;
   className?: string;
@@ -149,8 +150,17 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     }
   };
 
-  // 1. Invalid URL or media load failure (clean white fallback, no external redirect)
-  if (!parsed.valid || mediaError) {
+  // 1. Honest fallback when a platform does not support direct inline embedding or media fails
+  if (!parsed.valid || !parsed.embedSupported || parsed.kind === 'unsupported_embed' || mediaError) {
+    const fallbackHeading =
+      parsed.valid && !parsed.embedSupported
+        ? `${parsed.providerLabel} cannot play inline`
+        : 'Video playback unavailable';
+    const fallbackDetail =
+      parsed.valid && parsed.fallbackReason
+        ? parsed.fallbackReason
+        : 'This video source does not support direct embedded playback. Explore the featured product below to order.';
+
     return (
       <div
         ref={containerRef}
@@ -164,25 +174,30 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             className="absolute inset-0 w-full h-full object-cover opacity-20"
           />
         )}
-        <div className="relative z-10 max-w-[240px] space-y-2.5 bg-white/95 border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="w-10 h-10 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto text-slate-500">
-            <Film className="w-5 h-5" />
+        <div className="relative z-10 max-w-[270px] space-y-2.5 bg-white/95 border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="w-10 h-10 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-700">
+            <AlertCircle className="w-5 h-5" />
           </div>
-          <p className="text-xs font-bold text-slate-900 line-clamp-2">{title}</p>
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            Video preview unavailable. Check the featured product below to order.
-          </p>
+          <p className="text-xs font-bold text-slate-900">{fallbackHeading}</p>
+          <p className="text-[11px] text-slate-600 leading-relaxed">{fallbackDetail}</p>
         </div>
       </div>
     );
   }
 
-  // 2. Lightweight white-framed poster before activation (only when autoLoadWhenVisible=false or offscreen)
+  const aspectClass =
+    parsed.aspect === 'landscape'
+      ? 'aspect-video'
+      : parsed.aspect === 'embed'
+        ? 'min-h-[450px] sm:min-h-[480px]'
+        : 'aspect-[9/16]';
+
+  // 2. Lightweight white-framed poster before activation
   if (!isActivated || !isVisible) {
     return (
       <div
         ref={containerRef}
-        className={`relative w-full aspect-[9/16] bg-white overflow-hidden group ${className}`}
+        className={`relative w-full ${aspectClass} bg-white overflow-hidden group ${className}`}
       >
         {posterImage ? (
           <img
@@ -211,10 +226,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  // 3. Official Instagram Reel / Post Embed (?hidecaption=1)
-  //    Uses a clean white 9:16 clipped viewport that gently trims Instagram's top profile
-  //    header (~54px) and bottom footer chrome while keeping the video and its native play
-  //    and audio controls 100% uncovered, clickable, and unobstructed (zero deceptive overlays).
+  // 3. Instagram Reels / Posts (?hidecaption=1)
+  //    Responsive white 9:16 clipped viewport trims Instagram's top profile bar (~54px) and
+  //    bottom social bar (Like/Comment/Share/Save/Watch on Instagram/View more on Instagram ~138px)
+  //    while leaving the video and its play/mute controls completely uncovered and interactive.
   if (parsed.kind === 'instagram') {
     return (
       <div
@@ -239,13 +254,137 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => setIframeLoaded(true)}
           onError={() => setMediaError(true)}
-          className="w-full h-[calc(100%+172px)] -mt-[54px] border-0 block bg-white"
+          className="w-full h-[calc(100%+192px)] -mt-[54px] border-0 block bg-white"
         />
       </div>
     );
   }
 
-  // 4. Direct HTML5 Video Player (clean white 9:16 frame, standard playback controls)
+  // 4. Facebook Reels & Videos (official plugins/video.php?show_text=false strips FB reactions/comments/share)
+  if (parsed.kind === 'facebook') {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative w-full ${aspectClass} bg-white overflow-hidden ${className}`}
+      >
+        {!iframeLoaded && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+            <span className="text-xs font-medium">Loading Facebook video...</span>
+          </div>
+        )}
+
+        <iframe
+          key={parsed.playUrl}
+          src={parsed.playUrl}
+          title={title}
+          loading="lazy"
+          scrolling="no"
+          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => setIframeLoaded(true)}
+          onError={() => setMediaError(true)}
+          className="w-full h-full border-0 block bg-white"
+        />
+      </div>
+    );
+  }
+
+  // 5. X (Twitter) Video Posts (official Tweet.html iframe with bottom social footer gently clipped)
+  if (parsed.kind === 'x') {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative w-full min-h-[460px] sm:min-h-[500px] bg-white overflow-hidden ${className}`}
+      >
+        {!iframeLoaded && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+            <span className="text-xs font-medium">Loading X video...</span>
+          </div>
+        )}
+
+        <iframe
+          key={parsed.playUrl}
+          src={parsed.playUrl}
+          title={title}
+          loading="lazy"
+          scrolling="no"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => setIframeLoaded(true)}
+          onError={() => setMediaError(true)}
+          className="w-full h-[552px] sm:h-[592px] border-0 block bg-white"
+        />
+      </div>
+    );
+  }
+
+  // 6. Reddit Video Posts (official embed.reddit.com with bottom footer gently clipped)
+  if (parsed.kind === 'reddit') {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative w-full min-h-[440px] sm:min-h-[480px] bg-white overflow-hidden ${className}`}
+      >
+        {!iframeLoaded && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+            <span className="text-xs font-medium">Loading Reddit video...</span>
+          </div>
+        )}
+
+        <iframe
+          key={parsed.playUrl}
+          src={parsed.playUrl}
+          title={title}
+          loading="lazy"
+          scrolling="no"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => setIframeLoaded(true)}
+          onError={() => setMediaError(true)}
+          className="w-full h-[496px] sm:h-[536px] border-0 block bg-white"
+        />
+      </div>
+    );
+  }
+
+  // 7. TikTok Vertical Embed
+  if (parsed.kind === 'tiktok') {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative w-full aspect-[9/16] bg-white overflow-hidden ${className}`}
+      >
+        {!iframeLoaded && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
+            <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+            <span className="text-xs font-medium">Loading video...</span>
+          </div>
+        )}
+
+        <iframe
+          key={parsed.playUrl}
+          src={parsed.playUrl}
+          title={title}
+          loading="lazy"
+          scrolling="no"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => setIframeLoaded(true)}
+          onError={() => setMediaError(true)}
+          className="w-full h-full border-0 block bg-white"
+        />
+      </div>
+    );
+  }
+
+  // 8. Direct HTML5 Video Player (native video with minimal standard controls)
   if (parsed.kind === 'direct') {
     const progressMax = duration > 0 ? duration : 100;
 
@@ -352,11 +491,11 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  // 5. Hosted Clean Video Embed (Cloudflare Stream, Mux, Bunny Stream, Vimeo, YouTube)
+  // 9. Other Supported Clean Embeds (YouTube, YouTube Shorts, Vimeo, Dailymotion, Streamable, Cloudflare, Mux, Bunny)
   return (
     <div
       ref={containerRef}
-      className={`relative w-full aspect-[9/16] bg-white overflow-hidden ${className}`}
+      className={`relative w-full ${aspectClass} bg-white overflow-hidden ${className}`}
     >
       {!iframeLoaded && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">

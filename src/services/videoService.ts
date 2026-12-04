@@ -118,6 +118,34 @@ export async function toggleVideoSave(
   }
 }
 
+export async function recordVideoShare(
+  videoId: string,
+  channel: 'native' | 'copy' | 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'email' | 'modal' = 'native'
+): Promise<{ success: boolean; sharesCount?: number; migrationPending?: boolean; error?: string }> {
+  try {
+    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+    const res = await fetch(`/api/videos/${encodeURIComponent(videoId)}/share`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ channel }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        migrationPending: data.code === 'SHARES_MIGRATION_REQUIRED',
+        error: data.error || `HTTP ${res.status}`,
+      };
+    }
+    return {
+      success: true,
+      sharesCount: typeof data.sharesCount === 'number' ? data.sharesCount : undefined,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error while recording share.' };
+  }
+}
+
 export async function fetchVideoComments(
   videoId: string
 ): Promise<{ comments: VideoComment[]; migrationPending?: boolean; error?: string }> {

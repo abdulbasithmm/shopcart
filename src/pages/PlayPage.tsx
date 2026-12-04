@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Bookmark,
   ChevronLeft,
   ChevronRight,
   Film,
@@ -15,8 +14,8 @@ import {
 import { CartItem, PageView, Product, VideoItem } from '../types';
 import {
   fetchDemoVideos,
+  recordVideoShare,
   toggleVideoLike,
-  toggleVideoSave,
 } from '../services/videoService';
 import { fetchProducts } from '../services/productService';
 import { ProductImage } from '../components/common/ProductImage';
@@ -62,9 +61,8 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [activeIdx, setActiveIdx] = useState(0);
   const [likingId, setLikingId] = useState<string | null>(null);
-  const [savingId, setSavingId] = useState<string | null>(null);
   const [openCommentsIds, setOpenCommentsIds] = useState<Record<string, boolean>>({});
-  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+  const [shareState, setShareState] = useState<{ videoId: string; payload: SharePayload } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -155,51 +153,6 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
     );
   };
 
-  const handleToggleSave = async (video: VideoItem) => {
-    if (!isAuthenticated) {
-      showToast('Please sign in to save videos to your account.', 'info');
-      onNavigate('login');
-      return;
-    }
-
-    if (savingId === video.id) return;
-    setSavingId(video.id);
-
-    const res = await toggleVideoSave(video.id);
-    setSavingId(null);
-
-    if (res.requiresAuth) {
-      showToast('Please sign in to save videos to your account.', 'info');
-      onNavigate('login');
-      return;
-    }
-
-    if (!res.success) {
-      showToast(res.error || 'Could not save video to your account.', 'error');
-      return;
-    }
-
-    setVideos((prev) =>
-      prev.map((v) =>
-        v.id === video.id
-          ? {
-              ...v,
-              userHasSaved: Boolean(res.saved),
-              savesCount:
-                typeof res.savesCount === 'number'
-                  ? res.savesCount
-                  : Math.max(0, Number(v.savesCount || 0) + (res.saved ? 1 : -1)),
-            }
-          : v
-      )
-    );
-
-    showToast(
-      res.saved ? 'Saved to your account under Saved Videos.' : 'Removed from Saved Videos.',
-      'success'
-    );
-  };
-
   const handleToggleComments = (videoId: string) => {
     setOpenCommentsIds((prev) => ({
       ...prev,
@@ -213,6 +166,18 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
     );
   };
 
+  const persistShareEvent = async (
+    videoId: string,
+    channel: 'native' | 'copy' | 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'email' | 'modal'
+  ) => {
+    const res = await recordVideoShare(videoId, channel);
+    if (res.success && typeof res.sharesCount === 'number') {
+      setVideos((prev) =>
+        prev.map((v) => (v.id === videoId ? { ...v, sharesCount: res.sharesCount } : v))
+      );
+    }
+  };
+
   const handleShareVideo = async (video: VideoItem, product?: Product | null) => {
     const payload = buildVideoSharePayload({
       videoId: video.id,
@@ -222,8 +187,10 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
       productName: product?.name,
     });
     const outcome = await triggerNativeShare(payload);
-    if (outcome === 'fallback') {
-      setSharePayload(payload);
+    if (outcome === 'shared') {
+      void persistShareEvent(video.id, 'native');
+    } else if (outcome === 'fallback') {
+      setShareState({ videoId: video.id, payload });
     }
   };
 
@@ -309,17 +276,6 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto">
-            {isAuthenticated && (
-              <button
-                type="button"
-                onClick={() => onNavigate('account', { tab: 'saved-videos' })}
-                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Bookmark className="w-3.5 h-3.5 text-[#0b5c37]" />
-                <span>Saved Videos</span>
-              </button>
-            )}
-
             {videos.length > 1 && (
               <>
                 <button
@@ -361,14 +317,14 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
                 />
               </div>
 
-              {/* Shopcart-Native Interactions: Like, Comment, Share + Save */}
-              <div className="px-3.5 py-2.5 bg-white border-t border-slate-200 flex items-center gap-1.5">
+              {/* ONLY the 3 Shopcart-Native Interactions: Like, Comment, Share */}
+              <div className="px-3.5 py-2.5 bg-white border-t border-slate-200 grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => handleToggleLike(currentVideo)}
                   disabled={likingId === currentVideo.id}
                   aria-pressed={currentVideo.userHasLiked}
-                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                  className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
                     currentVideo.userHasLiked
                       ? 'bg-rose-50 border-rose-300 text-rose-700'
                       : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -387,7 +343,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
                   type="button"
                   onClick={() => handleToggleComments(currentVideo.id)}
                   aria-expanded={isCommentsOpen}
-                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     isCommentsOpen
                       ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
                       : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -401,30 +357,15 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
                 <button
                   type="button"
                   onClick={() => handleShareVideo(currentVideo, linkedProduct)}
-                  className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Share2 className="w-4 h-4 shrink-0 text-[#0b5c37]" />
                   <span>{t.common.share}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleToggleSave(currentVideo)}
-                  disabled={savingId === currentVideo.id}
-                  aria-pressed={Boolean(currentVideo.userHasSaved)}
-                  aria-label={currentVideo.userHasSaved ? 'Remove from saved videos' : 'Save video'}
-                  title={currentVideo.userHasSaved ? 'Saved' : 'Save video'}
-                  className={`w-10 min-h-[40px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
-                    currentVideo.userHasSaved
-                      ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Bookmark
-                    className={`w-4 h-4 ${
-                      currentVideo.userHasSaved ? 'fill-[#0b5c37] text-[#0b5c37]' : ''
-                    }`}
-                  />
+                  {Number(currentVideo.sharesCount || 0) > 0 && (
+                    <span className="tabular-nums text-[11px] opacity-80">
+                      {currentVideo.sharesCount}
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -611,7 +552,15 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      <ShareModal payload={sharePayload} onClose={() => setSharePayload(null)} />
+      <ShareModal
+        payload={shareState?.payload || null}
+        onClose={() => setShareState(null)}
+        onShareComplete={(channel) => {
+          if (shareState?.videoId) {
+            void persistShareEvent(shareState.videoId, channel);
+          }
+        }}
+      />
     </div>
   );
 };

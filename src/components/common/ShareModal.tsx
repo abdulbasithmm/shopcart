@@ -6,9 +6,10 @@ import { useLanguage } from '../../context/LanguageContext';
 interface ShareModalProps {
   payload: SharePayload | null;
   onClose: () => void;
+  onShareComplete?: (channel: 'copy' | 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'email') => void;
 }
 
-export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
+export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose, onShareComplete }) => {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
 
@@ -68,6 +69,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
         throw new Error('Clipboard API unavailable');
       }
       setCopied(true);
+      onShareComplete?.('copy');
       setTimeout(() => setCopied(false), 2000);
     } catch {
       try {
@@ -80,6 +82,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
         document.execCommand('copy');
         document.body.removeChild(textarea);
         setCopied(true);
+        onShareComplete?.('copy');
         setTimeout(() => setCopied(false), 2000);
       } catch {
         // Ignore clipboard failure in strictly blocked environments
@@ -118,7 +121,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose }) => {
               href={ch.href}
               target={ch.id === 'email' ? undefined : '_blank'}
               rel={ch.id === 'email' ? undefined : 'noopener noreferrer'}
-              onClick={onClose}
+              onClick={() => {
+                onShareComplete?.(ch.id as 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'email');
+                onClose();
+              }}
               className={`min-h-[48px] p-3 rounded-xl border font-semibold text-xs flex items-center gap-2.5 transition-colors ${ch.bg}`}
             >
               {ch.icon}

@@ -1,26 +1,47 @@
 /**
- * Video URL Parser & Validator for Shopcart Product Videos.
+ * Multi-Platform Video URL Parser & Embed Builder for Shopcart Product Videos.
  *
- * Supports:
- * 1) Instagram Reel / Post / TV public URLs (using official ?hidecaption=1 embed)
- * 2) Direct HTML5 video URLs (.mp4, .webm, .mov, .m4v, .ogv, or direct video CDN URLs)
- * 3) Clean video hosting embeds (Cloudflare Stream, Mux Player, Bunny Stream, Vimeo, YouTube)
+ * Supported Embeddable Platforms:
+ * - Instagram Reels / Posts / TV (official ?hidecaption=1 embed)
+ * - Facebook Reels / Videos / Watch (official plugins/video.php?show_text=false)
+ * - X / Twitter video posts (official platform.twitter.com/embed/Tweet.html)
+ * - Reddit video posts (official embed.reddit.com)
+ * - TikTok videos (official tiktok.com/embed/v2)
+ * - YouTube & YouTube Shorts (privacy-enhanced youtube-nocookie.com)
+ * - Vimeo, Dailymotion, Streamable, Cloudflare Stream, Mux Player, Bunny Stream
+ * - Direct HTML5 video URLs (.mp4, .webm, .mov, .m4v, .ogv) & direct video CDNs
+ *
+ * Non-Embeddable Platforms:
+ * - Clearly flagged as `kind: 'unsupported_embed'` with `embedSupported: false` and a transparent
+ *   `fallbackReason` so the player displays an honest fallback instead of pretending to play.
  *
  * Security guarantees:
- * - Strictly allowlists Instagram hostnames (instagram.com, www.instagram.com, m.instagram.com)
- *   and validates shortcode syntax before building official embed URLs.
- * - Rejects data:, blob:, javascript:, vbscript: schemes (no file uploads or raw HTML injection).
+ * - Strictly allowlists hostnames and validates IDs/paths before constructing embed URLs.
+ * - Rejects data:, blob:, javascript:, vbscript: schemes (no raw HTML or script injection).
  */
 
-export type CleanVideoKind = 'instagram' | 'direct' | 'embed';
+export type CleanVideoKind =
+  | 'instagram'
+  | 'facebook'
+  | 'x'
+  | 'reddit'
+  | 'tiktok'
+  | 'direct'
+  | 'embed'
+  | 'unsupported_embed';
+
+export type VideoAspectHint = 'vertical' | 'landscape' | 'embed';
 
 export interface ParsedCleanVideoSuccess {
   valid: true;
   kind: CleanVideoKind;
+  embedSupported: boolean;
   canonicalUrl: string;
   playUrl: string;
   providerLabel: string;
+  aspect: VideoAspectHint;
   shortcode?: string;
+  fallbackReason?: string;
 }
 
 export interface ParsedCleanVideoFailure {
@@ -36,8 +57,53 @@ const ALLOWED_INSTAGRAM_HOSTS = new Set([
   'm.instagram.com',
 ]);
 
+const ALLOWED_FACEBOOK_HOSTS = new Set([
+  'facebook.com',
+  'www.facebook.com',
+  'm.facebook.com',
+  'web.facebook.com',
+  'fb.watch',
+  'www.fb.watch',
+]);
+
+const ALLOWED_X_HOSTS = new Set([
+  'x.com',
+  'www.x.com',
+  'mobile.x.com',
+  'twitter.com',
+  'www.twitter.com',
+  'mobile.twitter.com',
+]);
+
+const ALLOWED_REDDIT_HOSTS = new Set([
+  'reddit.com',
+  'www.reddit.com',
+  'old.reddit.com',
+  'm.reddit.com',
+  'np.reddit.com',
+]);
+
+const NON_EMBEDDABLE_REDDIT_SHORT_HOSTS = new Set(['v.redd.it', 'redd.it']);
+
+const ALLOWED_TIKTOK_HOSTS = new Set([
+  'tiktok.com',
+  'www.tiktok.com',
+  'm.tiktok.com',
+]);
+
+const NON_EMBEDDABLE_TIKTOK_SHORT_HOSTS = new Set(['vm.tiktok.com', 'vt.tiktok.com']);
+
 const INSTAGRAM_PATH_REGEX =
   /^(?:\/[A-Za-z0-9._-]+)?\/(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,32})(?:\/|$)/i;
+
+const X_STATUS_REGEX =
+  /^\/(?:i\/web\/status|i\/status|[A-Za-z0-9_]{1,30}\/status(?:es)?)\/(\d{5,25})(?:\/|$)/i;
+
+const REDDIT_POST_REGEX =
+  /^\/r\/([A-Za-z0-9_]{2,50})\/comments\/([A-Za-z0-9]{4,16})(?:\/|$)/i;
+
+const TIKTOK_VIDEO_REGEX =
+  /^\/(?:@[A-Za-z0-9._-]+\/)?video\/(\d{6,25})(?:\/|$)/i;
 
 const DIRECT_VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i;
 
@@ -68,8 +134,7 @@ export function isInstagramLink(rawUrl: string): boolean {
   try {
     const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     const parsed = new URL(withProto);
-    const host = parsed.hostname.toLowerCase();
-    return ALLOWED_INSTAGRAM_HOSTS.has(host);
+    return ALLOWED_INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -80,14 +145,16 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
   if (!trimmed) {
     return {
       valid: false,
-      error: 'Please enter a public Instagram Reel URL or direct video URL.',
+      error:
+        'Please paste a video URL from Instagram, Facebook, X (Twitter), Reddit, YouTube, TikTok, Vimeo, or a direct video link.',
     };
   }
 
   if (isUnsafeVideoUrlScheme(trimmed)) {
     return {
       valid: false,
-      error: 'Direct file uploads and data/blob URLs are not allowed. Paste a public Instagram Reel URL or hosted HTTPS video URL.',
+      error:
+        'Direct file uploads and data/blob URLs are not allowed. Paste a public video URL from a supported platform.',
     };
   }
 
@@ -98,7 +165,8 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
   } catch {
     return {
       valid: false,
-      error: 'Enter a valid Instagram Reel URL (e.g. https://www.instagram.com/reel/SHORTCODE/) or direct video URL.',
+      error:
+        'Enter a valid public video URL (Instagram, Facebook, X, Reddit, YouTube, TikTok, Vimeo, or direct .mp4/.webm).',
     };
   }
 
@@ -109,46 +177,256 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
   const host = parsed.hostname.toLowerCase();
   const pathname = parsed.pathname || '';
 
-  // 1. Official Instagram Reel / Post / TV URLs (clean hidecaption embed)
+  // 1. Instagram Reels / Posts / TV
   if (ALLOWED_INSTAGRAM_HOSTS.has(host)) {
     const match = pathname.match(INSTAGRAM_PATH_REGEX);
     if (!match || !match[1] || !match[2]) {
       return {
         valid: false,
         error:
-          'Could not find a valid Instagram Reel or Post ID in this link. Use a public URL like https://www.instagram.com/reel/SHORTCODE/.',
+          'Could not find a valid Instagram Reel or Post ID. Use a public URL like https://www.instagram.com/reel/SHORTCODE/.',
       };
     }
-
     const rawType = match[1].toLowerCase();
-    const mediaType: 'reel' | 'p' | 'tv' = rawType === 'reels' ? 'reel' : (rawType as 'reel' | 'p' | 'tv');
+    const mediaType: 'reel' | 'p' | 'tv' =
+      rawType === 'reels' ? 'reel' : (rawType as 'reel' | 'p' | 'tv');
     const shortcode = match[2];
-
     const canonicalUrl = `https://www.instagram.com/${mediaType}/${shortcode}/`;
     const playUrl = `https://www.instagram.com/${mediaType}/${shortcode}/embed/?hidecaption=1`;
-
     return {
       valid: true,
       kind: 'instagram',
+      embedSupported: true,
       canonicalUrl,
       playUrl,
       providerLabel: mediaType === 'reel' ? 'Instagram Reel' : 'Instagram Video',
+      aspect: 'vertical',
       shortcode,
     };
   }
 
-  // 2. Direct HTML5 video files (.mp4, .webm, .mov, .m4v, .ogv)
+  // 2. Facebook Reels / Watch / Videos (official plugins/video.php with show_text=false)
+  if (ALLOWED_FACEBOOK_HOSTS.has(host)) {
+    if (host === 'fb.watch' || host === 'www.fb.watch') {
+      const code = pathname.split('/').filter(Boolean)[0];
+      if (!code || !/^[A-Za-z0-9_-]{4,64}$/.test(code)) {
+        return {
+          valid: false,
+          error: 'Enter a valid Facebook video link (e.g. https://www.facebook.com/reel/123456789/).',
+        };
+      }
+      const canonicalUrl = `https://fb.watch/${code}/`;
+      return {
+        valid: true,
+        kind: 'facebook',
+        embedSupported: true,
+        canonicalUrl,
+        playUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonicalUrl)}&show_text=false&t=0`,
+        providerLabel: 'Facebook Video',
+        aspect: 'vertical',
+      };
+    }
+
+    const reelMatch = pathname.match(/^\/(?:reel|reels)\/([A-Za-z0-9_-]{5,32})(?:\/|$)/i);
+    if (reelMatch && reelMatch[1]) {
+      const canonicalUrl = `https://www.facebook.com/reel/${reelMatch[1]}/`;
+      return {
+        valid: true,
+        kind: 'facebook',
+        embedSupported: true,
+        canonicalUrl,
+        playUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonicalUrl)}&show_text=false&t=0`,
+        providerLabel: 'Facebook Reel',
+        aspect: 'vertical',
+        shortcode: reelMatch[1],
+      };
+    }
+
+    const watchId = parsed.searchParams.get('v');
+    if (pathname.startsWith('/watch') && watchId && /^\d{5,30}$/.test(watchId)) {
+      const canonicalUrl = `https://www.facebook.com/watch/?v=${watchId}`;
+      return {
+        valid: true,
+        kind: 'facebook',
+        embedSupported: true,
+        canonicalUrl,
+        playUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonicalUrl)}&show_text=false&t=0`,
+        providerLabel: 'Facebook Video',
+        aspect: 'landscape',
+        shortcode: watchId,
+      };
+    }
+
+    const videosMatch = pathname.match(/^\/(?:[^/]+\/)?videos\/(?:[^/]+\/)?(\d{5,30})(?:\/|$)/i);
+    if (videosMatch && videosMatch[1]) {
+      const canonicalUrl = `https://www.facebook.com${pathname.replace(/\/+$/, '')}/`;
+      return {
+        valid: true,
+        kind: 'facebook',
+        embedSupported: true,
+        canonicalUrl,
+        playUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonicalUrl)}&show_text=false&t=0`,
+        providerLabel: 'Facebook Video',
+        aspect: 'landscape',
+        shortcode: videosMatch[1],
+      };
+    }
+
+    const shareMatch = pathname.match(/^\/share\/(r|v)\/([A-Za-z0-9_-]{5,64})(?:\/|$)/i);
+    if (shareMatch && shareMatch[1] && shareMatch[2]) {
+      const isReelShare = shareMatch[1].toLowerCase() === 'r';
+      const canonicalUrl = `https://www.facebook.com/share/${shareMatch[1].toLowerCase()}/${shareMatch[2]}/`;
+      return {
+        valid: true,
+        kind: 'unsupported_embed',
+        embedSupported: false,
+        canonicalUrl,
+        playUrl: '',
+        providerLabel: isReelShare ? 'Facebook Share Link' : 'Facebook Video Share Link',
+        aspect: 'vertical',
+        fallbackReason:
+          'Facebook short share links (/share/r/ or /share/v/) cannot be embedded directly. Open the link in your browser and paste the full facebook.com/reel/... or facebook.com/watch/?v=... URL instead.',
+      };
+    }
+
+    return {
+      valid: false,
+      error:
+        'Could not recognize a Facebook Reel or Video ID. Paste a public link like https://www.facebook.com/reel/ID/ or https://www.facebook.com/watch/?v=ID.',
+    };
+  }
+
+  // 3. X (Twitter) Video Posts (official platform.twitter.com/embed/Tweet.html)
+  if (ALLOWED_X_HOSTS.has(host)) {
+    const match = pathname.match(X_STATUS_REGEX);
+    if (!match || !match[1]) {
+      return {
+        valid: false,
+        error:
+          'Could not find a valid X (Twitter) post ID. Paste a public post URL like https://x.com/username/status/1234567890.',
+      };
+    }
+    const tweetId = match[1];
+    const canonicalUrl = `https://x.com/i/status/${tweetId}`;
+    const playUrl = `https://platform.twitter.com/embed/Tweet.html?id=${tweetId}&dnt=true&theme=light&hideThread=true`;
+    return {
+      valid: true,
+      kind: 'x',
+      embedSupported: true,
+      canonicalUrl,
+      playUrl,
+      providerLabel: 'X (Twitter) Video',
+      aspect: 'embed',
+      shortcode: tweetId,
+    };
+  }
+
+  // 4. Reddit Video Posts (official embed.reddit.com)
+  if (ALLOWED_REDDIT_HOSTS.has(host)) {
+    const match = pathname.match(REDDIT_POST_REGEX);
+    if (match && match[1] && match[2]) {
+      const subreddit = match[1];
+      const postId = match[2];
+      const canonicalUrl = `https://www.reddit.com/r/${subreddit}/comments/${postId}/`;
+      const playUrl = `https://embed.reddit.com/r/${subreddit}/comments/${postId}/?embed=true&ref_source=embed&showmedia=true&showmore=false&theme=light`;
+      return {
+        valid: true,
+        kind: 'reddit',
+        embedSupported: true,
+        canonicalUrl,
+        playUrl,
+        providerLabel: 'Reddit Video',
+        aspect: 'embed',
+        shortcode: postId,
+      };
+    }
+
+    // Reddit mobile share links (/r/<sub>/s/<token>) cannot be directly iframed without server redirect resolution
+    if (/^\/r\/[A-Za-z0-9_]{2,50}\/s\/[A-Za-z0-9_-]{4,32}/i.test(pathname)) {
+      return {
+        valid: true,
+        kind: 'unsupported_embed',
+        embedSupported: false,
+        canonicalUrl: parsed.toString(),
+        playUrl: '',
+        providerLabel: 'Reddit Short Share Link',
+        aspect: 'embed',
+        fallbackReason:
+          'Reddit short share links (/s/...) cannot be embedded directly. Paste the full reddit.com/r/subreddit/comments/POST_ID/ URL for inline playback.',
+      };
+    }
+
+    return {
+      valid: false,
+      error:
+        'Could not find a Reddit post ID. Paste a public post URL like https://www.reddit.com/r/subreddit/comments/POST_ID/.',
+    };
+  }
+
+  if (NON_EMBEDDABLE_REDDIT_SHORT_HOSTS.has(host)) {
+    return {
+      valid: true,
+      kind: 'unsupported_embed',
+      embedSupported: false,
+      canonicalUrl: parsed.toString(),
+      playUrl: '',
+      providerLabel: 'Reddit Media Link',
+      aspect: 'embed',
+      fallbackReason:
+        'Bare v.redd.it / redd.it links do not support direct iframe embedding. Paste the full reddit.com/r/subreddit/comments/POST_ID/ post URL instead.',
+    };
+  }
+
+  // 5. TikTok Videos (official embed/v2)
+  if (ALLOWED_TIKTOK_HOSTS.has(host)) {
+    const match = pathname.match(TIKTOK_VIDEO_REGEX);
+    if (!match || !match[1]) {
+      return {
+        valid: false,
+        error: 'Could not find a TikTok video ID. Paste a public URL like https://www.tiktok.com/@user/video/1234567890.',
+      };
+    }
+    const videoId = match[1];
+    return {
+      valid: true,
+      kind: 'tiktok',
+      embedSupported: true,
+      canonicalUrl: `https://www.tiktok.com/video/${videoId}`,
+      playUrl: `https://www.tiktok.com/embed/v2/${videoId}`,
+      providerLabel: 'TikTok Video',
+      aspect: 'vertical',
+      shortcode: videoId,
+    };
+  }
+
+  if (NON_EMBEDDABLE_TIKTOK_SHORT_HOSTS.has(host)) {
+    return {
+      valid: true,
+      kind: 'unsupported_embed',
+      embedSupported: false,
+      canonicalUrl: parsed.toString(),
+      playUrl: '',
+      providerLabel: 'TikTok Short Link',
+      aspect: 'vertical',
+      fallbackReason:
+        'TikTok short links (vm.tiktok.com / vt.tiktok.com) cannot be embedded directly. Paste the full tiktok.com/@user/video/ID URL instead.',
+    };
+  }
+
+  // 6. Direct HTML5 video files (.mp4, .webm, .mov, .m4v, .ogv)
   if (DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
     return {
       valid: true,
       kind: 'direct',
+      embedSupported: true,
       canonicalUrl: parsed.toString(),
       playUrl: parsed.toString(),
       providerLabel: 'Direct Video',
+      aspect: 'vertical',
     };
   }
 
-  // 3. Direct video CDN delivery streams
+  // 7. Direct video CDN delivery streams
   const isDirectVideoCdn =
     (host === 'res.cloudinary.com' && pathname.includes('/video/upload/')) ||
     host === 'videos.pexels.com' ||
@@ -161,13 +439,15 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     return {
       valid: true,
       kind: 'direct',
+      embedSupported: true,
       canonicalUrl: parsed.toString(),
       playUrl: parsed.toString(),
       providerLabel: 'Direct Video Stream',
+      aspect: 'vertical',
     };
   }
 
-  // 4. Cloudflare Stream clean embed
+  // 8. Cloudflare Stream clean embed
   if (
     host === 'iframe.cloudflarestream.com' ||
     host === 'watch.cloudflarestream.com' ||
@@ -181,28 +461,32 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       return {
         valid: true,
         kind: 'embed',
+        embedSupported: true,
         canonicalUrl: parsed.toString(),
         playUrl: cleanEmbed,
         providerLabel: 'Cloudflare Stream',
+        aspect: 'vertical',
       };
     }
   }
 
-  // 5. Mux Player clean embed
+  // 9. Mux Player clean embed
   if (host === 'player.mux.com') {
     const playbackId = pathname.split('/').filter(Boolean)[0];
     if (playbackId) {
       return {
         valid: true,
         kind: 'embed',
+        embedSupported: true,
         canonicalUrl: `https://player.mux.com/${playbackId}`,
         playUrl: `https://player.mux.com/${playbackId}`,
         providerLabel: 'Mux Player',
+        aspect: 'vertical',
       };
     }
   }
 
-  // 6. Bunny Stream clean embed
+  // 10. Bunny Stream clean embed
   if (host === 'iframe.mediadelivery.net') {
     const match = pathname.match(/^\/(?:embed|play)\/([^/]+)\/([^/]+)/i);
     if (match && match[1] && match[2]) {
@@ -210,14 +494,16 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       return {
         valid: true,
         kind: 'embed',
+        embedSupported: true,
         canonicalUrl: `https://iframe.mediadelivery.net/embed/${match[1]}/${match[2]}`,
         playUrl: cleanEmbed,
         providerLabel: 'Bunny Stream',
+        aspect: 'vertical',
       };
     }
   }
 
-  // 7. Vimeo clean embed
+  // 11. Vimeo clean embed
   if (host === 'vimeo.com' || host === 'www.vimeo.com' || host === 'player.vimeo.com') {
     const match = pathname.match(/(?:\/video\/|\/)(\d{5,15})/);
     if (match && match[1]) {
@@ -225,14 +511,17 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       return {
         valid: true,
         kind: 'embed',
+        embedSupported: true,
         canonicalUrl: `https://vimeo.com/${id}`,
         playUrl: `https://player.vimeo.com/video/${id}?title=0&byline=0&portrait=0&badge=0&dnt=1&transparent=0`,
-        providerLabel: 'Vimeo Player',
+        providerLabel: 'Vimeo Video',
+        aspect: 'landscape',
+        shortcode: id,
       };
     }
   }
 
-  // 8. YouTube privacy-enhanced embed
+  // 12. YouTube & YouTube Shorts (privacy-enhanced embed)
   if (
     host === 'youtube.com' ||
     host === 'www.youtube.com' ||
@@ -241,6 +530,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     host === 'www.youtube-nocookie.com'
   ) {
     let ytId = '';
+    const isShorts = pathname.startsWith('/shorts/');
     if (host === 'youtu.be') {
       ytId = pathname.split('/').filter(Boolean)[0] || '';
     } else if (pathname.startsWith('/watch')) {
@@ -253,9 +543,92 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       return {
         valid: true,
         kind: 'embed',
-        canonicalUrl: `https://www.youtube.com/watch?v=${ytId}`,
-        playUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1&playsinline=1`,
-        providerLabel: 'YouTube Embed',
+        embedSupported: true,
+        canonicalUrl: isShorts
+          ? `https://www.youtube.com/shorts/${ytId}`
+          : `https://www.youtube.com/watch?v=${ytId}`,
+        playUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3`,
+        providerLabel: isShorts ? 'YouTube Shorts' : 'YouTube Video',
+        aspect: isShorts ? 'vertical' : 'landscape',
+        shortcode: ytId,
+      };
+    }
+  }
+
+  // 13. Dailymotion clean embed
+  if (host === 'dailymotion.com' || host === 'www.dailymotion.com' || host === 'dai.ly') {
+    const dmMatch =
+      host === 'dai.ly'
+        ? pathname.match(/^\/([A-Za-z0-9]{5,15})(?:\/|$)/)
+        : pathname.match(/^\/(?:embed\/)?video\/([A-Za-z0-9]{5,15})(?:_|\/|$)/i);
+    if (dmMatch && dmMatch[1]) {
+      const id = dmMatch[1];
+      return {
+        valid: true,
+        kind: 'embed',
+        embedSupported: true,
+        canonicalUrl: `https://www.dailymotion.com/video/${id}`,
+        playUrl: `https://www.dailymotion.com/embed/video/${id}?ui-logo=false&sharing-enable=false`,
+        providerLabel: 'Dailymotion Video',
+        aspect: 'landscape',
+        shortcode: id,
+      };
+    }
+  }
+
+  // 14. Streamable clean embed
+  if (host === 'streamable.com' || host === 'www.streamable.com') {
+    const smMatch = pathname.match(/^\/(?:e\/)?([A-Za-z0-9]{4,16})(?:\/|$)/);
+    if (smMatch && smMatch[1]) {
+      const code = smMatch[1];
+      return {
+        valid: true,
+        kind: 'embed',
+        embedSupported: true,
+        canonicalUrl: `https://streamable.com/${code}`,
+        playUrl: `https://streamable.com/e/${code}`,
+        providerLabel: 'Streamable Video',
+        aspect: 'vertical',
+        shortcode: code,
+      };
+    }
+  }
+
+  // 15. Known platforms that do NOT support direct third-party iframe video playback
+  const nonEmbeddablePlatforms: Array<{ match: boolean; label: string; reason: string }> = [
+    {
+      match: host === 'threads.net' || host.endsWith('.threads.net') || host === 'threads.com' || host.endsWith('.threads.com'),
+      label: 'Threads',
+      reason: 'Threads does not provide a standalone direct video embed iframe.',
+    },
+    {
+      match: host === 'pinterest.com' || host.endsWith('.pinterest.com') || host === 'pin.it',
+      label: 'Pinterest',
+      reason: 'Pinterest blocks direct video-only iframe playback on external storefronts.',
+    },
+    {
+      match: host === 'linkedin.com' || host.endsWith('.linkedin.com'),
+      label: 'LinkedIn',
+      reason: 'LinkedIn standard post URLs cannot be embedded directly without a LinkedIn URN embed URL.',
+    },
+    {
+      match: host === 'snapchat.com' || host.endsWith('.snapchat.com'),
+      label: 'Snapchat',
+      reason: 'Snapchat Spotlight links do not support direct third-party iframe video playback.',
+    },
+  ];
+
+  for (const p of nonEmbeddablePlatforms) {
+    if (p.match) {
+      return {
+        valid: true,
+        kind: 'unsupported_embed',
+        embedSupported: false,
+        canonicalUrl: parsed.toString(),
+        playUrl: '',
+        providerLabel: p.label,
+        aspect: 'vertical',
+        fallbackReason: p.reason,
       };
     }
   }
@@ -263,6 +636,6 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
   return {
     valid: false,
     error:
-      'Unsupported video link. Paste a public Instagram Reel URL (https://www.instagram.com/reel/SHORTCODE/) or a direct video URL (.mp4, .webm, .mov).',
+      'Unsupported video link. Paste a public video URL from Instagram, Facebook, X (Twitter), Reddit, TikTok, YouTube, Vimeo, Dailymotion, Streamable, or a direct video link (.mp4, .webm, .mov).',
   };
 }

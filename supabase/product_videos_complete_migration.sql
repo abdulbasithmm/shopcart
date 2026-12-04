@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS public.videos (
   display_order INTEGER NOT NULL DEFAULT 0 CHECK (display_order >= 0),
   likes_count INTEGER NOT NULL DEFAULT 0 CHECK (likes_count >= 0),
   comments_count INTEGER NOT NULL DEFAULT 0 CHECK (comments_count >= 0),
+  shares_count INTEGER NOT NULL DEFAULT 0 CHECK (shares_count >= 0),
   saves_count INTEGER NOT NULL DEFAULT 0 CHECK (saves_count >= 0),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -59,6 +60,7 @@ ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS product_id TEXT;
 ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS likes_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS comments_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS shares_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS saves_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.videos ADD COLUMN IF NOT EXISTS created_by UUID;
@@ -74,6 +76,15 @@ BEGIN
   ) THEN
     ALTER TABLE public.videos
       ADD CONSTRAINT videos_comments_count_non_negative CHECK (comments_count >= 0);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.videos'::regclass
+      AND conname = 'videos_shares_count_non_negative'
+  ) THEN
+    ALTER TABLE public.videos
+      ADD CONSTRAINT videos_shares_count_non_negative CHECK (shares_count >= 0);
   END IF;
 
   IF NOT EXISTS (
@@ -132,6 +143,20 @@ CREATE INDEX IF NOT EXISTS idx_saved_videos_user_id_created_at
   ON public.saved_videos(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_saved_videos_video_id
   ON public.saved_videos(video_id);
+
+-- 5b. Create public.video_shares if missing (persists Shopcart-native share events)
+CREATE TABLE IF NOT EXISTS public.video_shares (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  video_id UUID NOT NULL REFERENCES public.videos(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  channel TEXT NOT NULL DEFAULT 'native' CHECK (channel IN ('native', 'copy', 'whatsapp', 'telegram', 'facebook', 'x', 'email', 'modal')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_video_shares_video_id_created_at
+  ON public.video_shares(video_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_video_shares_user_id
+  ON public.video_shares(user_id);
 
 -- 6. Automatic counter sync triggers (SECURITY DEFINER with fixed search_path)
 CREATE OR REPLACE FUNCTION public.sync_video_likes_count()
@@ -218,11 +243,40 @@ CREATE TRIGGER trg_sync_video_saves_count
   FOR EACH ROW
   EXECUTE FUNCTION public.sync_video_saves_count();
 
+CREATE OR REPLACE FUNCTION public.sync_video_shares_count()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_target_video_id UUID;
+BEGIN
+  v_target_video_id := COALESCE(NEW.video_id, OLD.video_id);
+  IF v_target_video_id IS NOT NULL THEN
+    UPDATE public.videos
+    SET shares_count = (
+      SELECT COUNT(*)::INTEGER FROM public.video_shares vs WHERE vs.video_id = v_target_video_id
+    ),
+    updated_at = timezone('utc'::text, now())
+    WHERE id = v_target_video_id;
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_video_shares_count ON public.video_shares;
+CREATE TRIGGER trg_sync_video_shares_count
+  AFTER INSERT OR DELETE ON public.video_shares
+  FOR EACH ROW
+  EXECUTE FUNCTION public.sync_video_shares_count();
+
 -- 7. Strict Row Level Security (NEVER disable RLS)
 ALTER TABLE public.videos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.video_likes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.video_comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.saved_videos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.video_shares ENABLE ROW LEVEL SECURITY;
 
 -- public.videos policies
 DROP POLICY IF EXISTS "Public can view active videos" ON public.videos;
@@ -319,6 +373,25 @@ CREATE POLICY "Users can unsave own videos" ON public.saved_videos
   FOR DELETE TO authenticated
   USING (auth.uid() = user_id OR public.is_admin());
 
+-- public.video_shares policies (strict user binding; guests may share with user_id IS NULL)
+DROP POLICY IF EXISTS "Users or admins can view own share records" ON public.video_shares;
+DROP POLICY IF EXISTS "Shoppers can record shares on active videos" ON public.video_shares;
+
+CREATE POLICY "Users or admins can view own share records" ON public.video_shares
+  FOR SELECT TO authenticated
+  USING (auth.uid() = user_id OR public.is_admin());
+
+CREATE POLICY "Shoppers can record shares on active videos" ON public.video_shares
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (
+    (user_id IS NULL OR auth.uid() = user_id)
+    AND EXISTS (
+      SELECT 1 FROM public.videos v
+      WHERE v.id = video_id
+        AND v.is_active = true
+    )
+  );
+
 -- 8. Explicit Grants (RLS strictly enforced)
 GRANT SELECT ON public.videos TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.videos TO authenticated;
@@ -334,6 +407,10 @@ GRANT ALL ON public.video_comments TO service_role;
 
 GRANT SELECT, INSERT, DELETE ON public.saved_videos TO authenticated;
 GRANT ALL ON public.saved_videos TO service_role;
+
+GRANT INSERT ON public.video_shares TO anon, authenticated;
+GRANT SELECT ON public.video_shares TO authenticated;
+GRANT ALL ON public.video_shares TO service_role;
 
 -- 9. Reload Supabase PostgREST schema cache immediately
 NOTIFY pgrst, 'reload schema';

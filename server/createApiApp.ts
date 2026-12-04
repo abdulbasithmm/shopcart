@@ -5233,21 +5233,55 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
   });
 
   // ===========================================================================
-  // PRODUCT VIDEOS (INSTAGRAM REELS & DIRECT VIDEOS) + LIKES, COMMENTS & SAVES
+  // PRODUCT VIDEOS (MULTI-PLATFORM EMBEDS & DIRECT) + LIKES, COMMENTS & SHARES
   // ===========================================================================
   const ALLOWED_INSTAGRAM_HOSTS = new Set([
     'instagram.com',
     'www.instagram.com',
     'm.instagram.com',
   ]);
+  const ALLOWED_FACEBOOK_HOSTS = new Set([
+    'facebook.com',
+    'www.facebook.com',
+    'm.facebook.com',
+    'web.facebook.com',
+    'fb.watch',
+    'www.fb.watch',
+  ]);
+  const ALLOWED_X_HOSTS = new Set([
+    'x.com',
+    'www.x.com',
+    'mobile.x.com',
+    'twitter.com',
+    'www.twitter.com',
+    'mobile.twitter.com',
+  ]);
+  const ALLOWED_REDDIT_HOSTS = new Set([
+    'reddit.com',
+    'www.reddit.com',
+    'old.reddit.com',
+    'm.reddit.com',
+    'np.reddit.com',
+  ]);
+  const ALLOWED_TIKTOK_HOSTS = new Set([
+    'tiktok.com',
+    'www.tiktok.com',
+    'm.tiktok.com',
+  ]);
   const INSTAGRAM_PATH_REGEX =
     /^(?:\/[A-Za-z0-9._-]+)?\/(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,32})(?:\/|$)/i;
+  const X_STATUS_REGEX =
+    /^\/(?:i\/web\/status|i\/status|[A-Za-z0-9_]{1,30}\/status(?:es)?)\/(\d{5,25})(?:\/|$)/i;
+  const REDDIT_POST_REGEX =
+    /^\/r\/([A-Za-z0-9_]{2,50})\/comments\/([A-Za-z0-9]{4,16})(?:\/|$)/i;
+  const TIKTOK_VIDEO_REGEX =
+    /^\/(?:@[A-Za-z0-9._-]+\/)?video\/(\d{6,25})(?:\/|$)/i;
   const DIRECT_VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i;
 
   const parseServerCleanVideoUrl = (
     rawUrl: string
   ):
-    | { valid: true; kind: 'instagram' | 'direct' | 'embed'; canonicalUrl: string }
+    | { valid: true; kind: 'instagram' | 'facebook' | 'x' | 'reddit' | 'tiktok' | 'direct' | 'embed' | 'unsupported_embed'; canonicalUrl: string }
     | { valid: false; code?: string; error: string } => {
     const trimmed = String(rawUrl || '').trim();
     if (!trimmed) {
@@ -5262,7 +5296,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     ) {
       return {
         valid: false,
-        error: 'Direct file uploads and data/blob URLs are not allowed. Paste a public Instagram Reel URL or hosted HTTPS video URL.',
+        error: 'Direct file uploads and data/blob URLs are not allowed. Paste a public video URL from a supported platform.',
       };
     }
 
@@ -5273,7 +5307,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     } catch {
       return {
         valid: false,
-        error: 'Enter a valid Instagram Reel URL (e.g. https://www.instagram.com/reel/SHORTCODE/) or hosted video URL.',
+        error: 'Enter a valid public video URL (Instagram, Facebook, X, Reddit, YouTube, TikTok, Vimeo, or direct .mp4/.webm).',
       };
     }
 
@@ -5284,26 +5318,97 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     const host = parsed.hostname.toLowerCase();
     const pathname = parsed.pathname || '';
 
-    // 1. Official Instagram Reel / Post / TV URLs
+    // 1. Instagram Reels / Posts / TV
     if (ALLOWED_INSTAGRAM_HOSTS.has(host)) {
       const match = pathname.match(INSTAGRAM_PATH_REGEX);
       if (!match || !match[1] || !match[2]) {
         return {
           valid: false,
           error:
-            'Could not find a valid Instagram Reel or Post ID in this link. Use a public URL like https://www.instagram.com/reel/SHORTCODE/.',
+            'Could not find a valid Instagram Reel or Post ID. Use a public URL like https://www.instagram.com/reel/SHORTCODE/.',
         };
       }
       const rawType = match[1].toLowerCase();
       const mediaType = rawType === 'reels' ? 'reel' : rawType;
-      const shortcode = match[2];
       return {
         valid: true,
         kind: 'instagram',
-        canonicalUrl: `https://www.instagram.com/${mediaType}/${shortcode}/`,
+        canonicalUrl: `https://www.instagram.com/${mediaType}/${match[2]}/`,
       };
     }
 
+    // 2. Facebook Reels / Watch / Videos
+    if (ALLOWED_FACEBOOK_HOSTS.has(host)) {
+      if (host === 'fb.watch' || host === 'www.fb.watch') {
+        const code = pathname.split('/').filter(Boolean)[0];
+        if (!code || !/^[A-Za-z0-9_-]{4,64}$/.test(code)) {
+          return { valid: false, error: 'Enter a valid Facebook video link.' };
+        }
+        return { valid: true, kind: 'facebook', canonicalUrl: `https://fb.watch/${code}/` };
+      }
+      const reelMatch = pathname.match(/^\/(?:reel|reels)\/([A-Za-z0-9_-]{5,32})(?:\/|$)/i);
+      if (reelMatch && reelMatch[1]) {
+        return { valid: true, kind: 'facebook', canonicalUrl: `https://www.facebook.com/reel/${reelMatch[1]}/` };
+      }
+      const watchId = parsed.searchParams.get('v');
+      if (pathname.startsWith('/watch') && watchId && /^\d{5,30}$/.test(watchId)) {
+        return { valid: true, kind: 'facebook', canonicalUrl: `https://www.facebook.com/watch/?v=${watchId}` };
+      }
+      const videosMatch = pathname.match(/^\/(?:[^/]+\/)?videos\/(?:[^/]+\/)?(\d{5,30})(?:\/|$)/i);
+      if (videosMatch && videosMatch[1]) {
+        return { valid: true, kind: 'facebook', canonicalUrl: `https://www.facebook.com${pathname.replace(/\/+$/, '')}/` };
+      }
+      const shareMatch = pathname.match(/^\/share\/(r|v)\/([A-Za-z0-9_-]{5,64})(?:\/|$)/i);
+      if (shareMatch && shareMatch[1] && shareMatch[2]) {
+        return {
+          valid: true,
+          kind: 'unsupported_embed',
+          canonicalUrl: `https://www.facebook.com/share/${shareMatch[1].toLowerCase()}/${shareMatch[2]}/`,
+        };
+      }
+      return {
+        valid: false,
+        error: 'Could not recognize a Facebook Reel or Video ID. Paste a public link like https://www.facebook.com/reel/ID/ or https://www.facebook.com/watch/?v=ID.',
+      };
+    }
+
+    // 3. X (Twitter) Video Posts
+    if (ALLOWED_X_HOSTS.has(host)) {
+      const match = pathname.match(X_STATUS_REGEX);
+      if (!match || !match[1]) {
+        return { valid: false, error: 'Could not find a valid X (Twitter) post ID. Paste a URL like https://x.com/user/status/1234567890.' };
+      }
+      return { valid: true, kind: 'x', canonicalUrl: `https://x.com/i/status/${match[1]}` };
+    }
+
+    // 4. Reddit Video Posts
+    if (ALLOWED_REDDIT_HOSTS.has(host)) {
+      const match = pathname.match(REDDIT_POST_REGEX);
+      if (match && match[1] && match[2]) {
+        return { valid: true, kind: 'reddit', canonicalUrl: `https://www.reddit.com/r/${match[1]}/comments/${match[2]}/` };
+      }
+      if (/^\/r\/[A-Za-z0-9_]{2,50}\/s\/[A-Za-z0-9_-]{4,32}/i.test(pathname)) {
+        return { valid: true, kind: 'unsupported_embed', canonicalUrl: parsed.toString() };
+      }
+      return { valid: false, error: 'Could not find a Reddit post ID. Paste a URL like https://www.reddit.com/r/subreddit/comments/POST_ID/.' };
+    }
+    if (host === 'v.redd.it' || host === 'redd.it') {
+      return { valid: true, kind: 'unsupported_embed', canonicalUrl: parsed.toString() };
+    }
+
+    // 5. TikTok Videos
+    if (ALLOWED_TIKTOK_HOSTS.has(host)) {
+      const match = pathname.match(TIKTOK_VIDEO_REGEX);
+      if (!match || !match[1]) {
+        return { valid: false, error: 'Could not find a TikTok video ID. Paste a URL like https://www.tiktok.com/@user/video/1234567890.' };
+      }
+      return { valid: true, kind: 'tiktok', canonicalUrl: `https://www.tiktok.com/video/${match[1]}` };
+    }
+    if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
+      return { valid: true, kind: 'unsupported_embed', canonicalUrl: parsed.toString() };
+    }
+
+    // 6. Direct HTML5 Videos & CDNs
     if (DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
       return { valid: true, kind: 'direct', canonicalUrl: parsed.toString() };
     }
@@ -5320,6 +5425,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       return { valid: true, kind: 'direct', canonicalUrl: parsed.toString() };
     }
 
+    // 7. Cloudflare Stream, Mux, Bunny Stream, Vimeo, YouTube, Dailymotion, Streamable
     if (
       host === 'iframe.cloudflarestream.com' ||
       host === 'watch.cloudflarestream.com' ||
@@ -5364,6 +5470,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       host === 'www.youtube-nocookie.com'
     ) {
       let ytId = '';
+      const isShorts = pathname.startsWith('/shorts/');
       if (host === 'youtu.be') {
         ytId = pathname.split('/').filter(Boolean)[0] || '';
       } else if (pathname.startsWith('/watch')) {
@@ -5373,14 +5480,54 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         if (m && m[1]) ytId = m[1];
       }
       if (/^[A-Za-z0-9_-]{11}$/.test(ytId)) {
-        return { valid: true, kind: 'embed', canonicalUrl: `https://www.youtube.com/watch?v=${ytId}` };
+        return {
+          valid: true,
+          kind: 'embed',
+          canonicalUrl: isShorts
+            ? `https://www.youtube.com/shorts/${ytId}`
+            : `https://www.youtube.com/watch?v=${ytId}`,
+        };
       }
+    }
+
+    if (host === 'dailymotion.com' || host === 'www.dailymotion.com' || host === 'dai.ly') {
+      const dmMatch =
+        host === 'dai.ly'
+          ? pathname.match(/^\/([A-Za-z0-9]{5,15})(?:\/|$)/)
+          : pathname.match(/^\/(?:embed\/)?video\/([A-Za-z0-9]{5,15})(?:_|\/|$)/i);
+      if (dmMatch && dmMatch[1]) {
+        return { valid: true, kind: 'embed', canonicalUrl: `https://www.dailymotion.com/video/${dmMatch[1]}` };
+      }
+    }
+
+    if (host === 'streamable.com' || host === 'www.streamable.com') {
+      const smMatch = pathname.match(/^\/(?:e\/)?([A-Za-z0-9]{4,16})(?:\/|$)/);
+      if (smMatch && smMatch[1]) {
+        return { valid: true, kind: 'embed', canonicalUrl: `https://streamable.com/${smMatch[1]}` };
+      }
+    }
+
+    // 8. Known non-embeddable platforms (accepted with honest fallback on player)
+    if (
+      host === 'threads.net' ||
+      host.endsWith('.threads.net') ||
+      host === 'threads.com' ||
+      host.endsWith('.threads.com') ||
+      host === 'pinterest.com' ||
+      host.endsWith('.pinterest.com') ||
+      host === 'pin.it' ||
+      host === 'linkedin.com' ||
+      host.endsWith('.linkedin.com') ||
+      host === 'snapchat.com' ||
+      host.endsWith('.snapchat.com')
+    ) {
+      return { valid: true, kind: 'unsupported_embed', canonicalUrl: parsed.toString() };
     }
 
     return {
       valid: false,
       error:
-        'Unsupported video URL. Paste a public Instagram Reel URL (https://www.instagram.com/reel/SHORTCODE/) or a direct video URL (.mp4, .webm, .mov).',
+        'Unsupported video URL. Paste a public video URL from Instagram, Facebook, X (Twitter), Reddit, TikTok, YouTube, Vimeo, Dailymotion, Streamable, or a direct video link (.mp4, .webm, .mov).',
     };
   };
 
@@ -5581,6 +5728,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         commentsCount: commentsCountMap.has(v.id)
           ? commentsCountMap.get(v.id)!
           : Number(v.comments_count || 0),
+        sharesCount: Number(v.shares_count || 0),
         savesCount: savesCountMap.has(v.id) ? savesCountMap.get(v.id)! : Number(v.saves_count || 0),
         userHasLiked: likedVideoIds.has(v.id),
         userHasSaved: savedVideoIds.has(v.id),
@@ -5893,6 +6041,117 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     }
   });
 
+  const ALLOWED_SHARE_CHANNELS = new Set([
+    'native',
+    'copy',
+    'whatsapp',
+    'telegram',
+    'facebook',
+    'x',
+    'email',
+    'modal',
+  ]);
+
+  const isMissingSharesTableError = (err: any): boolean => {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      (msg.includes('video_shares') &&
+        (msg.includes('schema cache') || msg.includes('does not exist') || msg.includes('relation')))
+    );
+  };
+
+  app.post('/api/videos/:id/share', async (req: Request, res: Response) => {
+    try {
+      const videoId = String(req.params.id || '').trim();
+      if (!UUID_REGEX.test(videoId)) {
+        return res.status(400).json({ error: 'Invalid video ID.' });
+      }
+
+      const rawChannel = String(req.body?.channel || 'native').trim().toLowerCase();
+      const channel = ALLOWED_SHARE_CHANNELS.has(rawChannel) ? rawChannel : 'native';
+
+      let verifiedUserId: string | null = null;
+      let db: any = activeSupabaseAdmin || activeSupabaseAnon;
+
+      if (req.headers.authorization) {
+        const verification = await verifyBearer(req);
+        if (verification.user && !verification.errorStatus) {
+          verifiedUserId = verification.user.id;
+          db = activeSupabaseAdmin || verification.userClient || db;
+        }
+      }
+
+      if (!db) {
+        return res.status(503).json({ error: 'Database client unavailable.' });
+      }
+
+      const { data: videoRow, error: videoCheckErr } = await db
+        .from('videos')
+        .select('id, is_active')
+        .eq('id', videoId)
+        .maybeSingle();
+
+      if (videoCheckErr) {
+        return res.status(400).json({ error: videoCheckErr.message });
+      }
+      if (!videoRow || videoRow.is_active === false) {
+        return res.status(404).json({ error: 'Video not found.' });
+      }
+
+      const { error: insErr } = await db.from('video_shares').insert({
+        video_id: videoId,
+        user_id: verifiedUserId,
+        channel,
+      });
+
+      if (insErr) {
+        if (isMissingSharesTableError(insErr)) {
+          return res.status(503).json({
+            code: 'SHARES_MIGRATION_REQUIRED',
+            error:
+              'Video shares storage is not initialized yet. Run supabase/product_videos_complete_migration.sql in your Supabase SQL Editor.',
+          });
+        }
+        return res.status(400).json({ error: insErr.message });
+      }
+
+      let finalCount: number | undefined = undefined;
+      if (activeSupabaseAdmin) {
+        const { count: realCount } = await activeSupabaseAdmin
+          .from('video_shares')
+          .select('*', { count: 'exact', head: true })
+          .eq('video_id', videoId);
+        if (typeof realCount === 'number') {
+          finalCount = realCount;
+          await activeSupabaseAdmin
+            .from('videos')
+            .update({ shares_count: finalCount, updated_at: new Date().toISOString() })
+            .eq('id', videoId);
+        }
+      } else {
+        const { data: refreshed } = await db
+          .from('videos')
+          .select('shares_count')
+          .eq('id', videoId)
+          .maybeSingle();
+        if (refreshed && typeof refreshed.shares_count === 'number') {
+          finalCount = refreshed.shares_count;
+        }
+      }
+
+      return res.status(201).json({
+        success: true,
+        videoId,
+        sharesCount: finalCount,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to record video share' });
+    }
+  });
+
   const isMissingCommentsTableError = (err: any): boolean => {
     const code = String(err?.code || '');
     const msg = String(err?.message || '').toLowerCase();
@@ -6042,7 +6301,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           return res.status(503).json({
             code: 'COMMENTS_MIGRATION_REQUIRED',
             error:
-              'Comments storage is not initialized yet. Please run supabase/video_comments_migration.sql in your Supabase SQL Editor.',
+              'Comments storage is not initialized yet. Please run supabase/product_videos_complete_migration.sql in your Supabase SQL Editor.',
           });
         }
         return res.status(400).json({ error: insErr.message });

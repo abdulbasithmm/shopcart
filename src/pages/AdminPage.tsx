@@ -4546,7 +4546,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add Instagram Reel</span>
+                  <span>Add Product Video</span>
                 </button>
               </div>
             </div>
@@ -4624,13 +4624,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <div className="flex items-center gap-2 mt-1 flex-wrap">
                                 <span
                                   className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                                    sourceInfo.valid
+                                    sourceInfo.valid && sourceInfo.embedSupported
                                       ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
                                       : 'bg-amber-50 text-amber-800 border-amber-200'
                                   }`}
                                 >
                                   {sourceInfo.valid
-                                    ? sourceInfo.providerLabel
+                                    ? sourceInfo.embedSupported
+                                      ? sourceInfo.providerLabel
+                                      : `${sourceInfo.providerLabel} (Fallback Only)`
                                     : 'Unsupported URL'}
                                 </span>
                                 <span className="text-[10px] font-mono text-slate-600 truncate max-w-[240px]">
@@ -7781,7 +7783,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="flex items-center gap-2.5">
                   <Video className="w-5 h-5 text-[#0b5c37]" />
                   <h3 className="font-bold text-base text-slate-900">
-                    {editingVideo ? 'Edit Product Video' : 'Add Instagram Reel'}
+                    {editingVideo ? 'Edit Product Video' : 'Add Product Video'}
                   </h3>
                 </div>
                 <button
@@ -7808,14 +7810,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Instagram Reel URL (or Direct Video URL) *
+                    Video URL (Instagram, Facebook, X, Reddit, YouTube, TikTok, Vimeo, or MP4) *
                   </label>
                   <input
                     type="url"
                     required
                     value={videoForm.videoUrl}
                     onChange={(e) => setVideoForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
-                    placeholder="https://www.instagram.com/reel/SHORTCODE/"
+                    placeholder="https://www.instagram.com/reel/... or facebook.com / x.com / reddit.com"
                     className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   />
                   {liveVideoCheck ? (
@@ -7823,14 +7825,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <div className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-2 leading-relaxed">
                         {liveVideoCheck.error}
                       </div>
+                    ) : !liveVideoCheck.embedSupported ? (
+                      <div className="mt-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                        <strong>{liveVideoCheck.providerLabel}:</strong> {liveVideoCheck.fallbackReason}
+                      </div>
                     ) : (
                       <p className="mt-1.5 text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                        {liveVideoCheck.providerLabel} ready · Clean 9:16 Shopcart playback
+                        {liveVideoCheck.providerLabel} ready · Plays inline inside Shopcart
                       </p>
                     )
                   ) : (
                     <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                      Paste any public Instagram Reel link (e.g. instagram.com/reel/...) or direct video URL (.mp4, .webm). Video files are never uploaded to Supabase Storage.
+                      Supports Instagram Reels, Facebook Reels/Videos, X (Twitter), Reddit posts, TikTok, YouTube/Shorts, Vimeo, Dailymotion, Streamable, and direct .mp4/.webm URLs. No MP4 upload required.
                     </p>
                   )}
                 </div>
@@ -7923,7 +7929,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     disabled={isSavingVideo || Boolean(liveVideoCheck && !liveVideoCheck.valid)}
                     className="px-5 py-2 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
                   >
-                    {isSavingVideo ? 'Saving...' : editingVideo ? 'Save Changes' : 'Publish Reel'}
+                    {isSavingVideo ? 'Saving...' : editingVideo ? 'Save Changes' : 'Publish Video'}
                   </button>
                 </div>
               </form>

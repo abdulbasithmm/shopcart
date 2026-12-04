@@ -21,11 +21,10 @@ import {
   Film,
   MessageCircle,
   MessageSquare,
-  Bookmark,
 } from 'lucide-react';
 import { Product, PageView, VideoItem, CartItem } from '../types';
 import { fetchProducts } from '../services/productService';
-import { fetchDemoVideos, toggleVideoLike, toggleVideoSave } from '../services/videoService';
+import { fetchDemoVideos, recordVideoShare, toggleVideoLike } from '../services/videoService';
 import { ProductVideoPlayer } from '../components/common/ProductVideoPlayer';
 import { VideoCommentsPanel } from '../components/common/VideoCommentsPanel';
 import { ProductImage } from '../components/common/ProductImage';
@@ -66,9 +65,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [demoVideos, setDemoVideos] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
-  const [savingVideoId, setSavingVideoId] = useState<string | null>(null);
   const [openVideoComments, setOpenVideoComments] = useState<Record<string, boolean>>({});
-  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+  const [shareState, setShareState] = useState<{ videoId: string; payload: SharePayload } | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -209,6 +207,18 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     );
   };
 
+  const persistHomeShareEvent = async (
+    videoId: string,
+    channel: 'native' | 'copy' | 'whatsapp' | 'telegram' | 'facebook' | 'x' | 'email' | 'modal'
+  ) => {
+    const res = await recordVideoShare(videoId, channel);
+    if (res.success && typeof res.sharesCount === 'number') {
+      setDemoVideos((prev) =>
+        prev.map((v) => (v.id === videoId ? { ...v, sharesCount: res.sharesCount } : v))
+      );
+    }
+  };
+
   const handleShareVideo = async (video: VideoItem, linkedProduct?: Product | null) => {
     const payload = buildVideoSharePayload({
       videoId: video.id,
@@ -218,8 +228,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       productName: linkedProduct?.name,
     });
     const outcome = await triggerNativeShare(payload);
-    if (outcome === 'fallback') {
-      setSharePayload(payload);
+    if (outcome === 'shared') {
+      void persistHomeShareEvent(video.id, 'native');
+    } else if (outcome === 'fallback') {
+      setShareState({ videoId: video.id, payload });
     }
   };
 
@@ -233,50 +245,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const handleHomeCommentsCountChange = (videoId: string, nextCount: number) => {
     setDemoVideos((prev) =>
       prev.map((v) => (v.id === videoId ? { ...v, commentsCount: nextCount } : v))
-    );
-  };
-
-  const handleSaveVideo = async (video: VideoItem) => {
-    if (!isAuthenticated) {
-      showToast('Please sign in to save videos to your account.', 'info');
-      onNavigate('login');
-      return;
-    }
-
-    if (savingVideoId === video.id) return;
-    setSavingVideoId(video.id);
-
-    const res = await toggleVideoSave(video.id);
-    setSavingVideoId(null);
-
-    if (res.requiresAuth) {
-      showToast('Please sign in to save videos to your account.', 'info');
-      onNavigate('login');
-      return;
-    }
-
-    if (!res.success) {
-      showToast(res.error || 'Could not save video to your account.', 'error');
-      return;
-    }
-
-    setDemoVideos((prev) =>
-      prev.map((v) =>
-        v.id === video.id
-          ? {
-              ...v,
-              userHasSaved: Boolean(res.saved),
-              savesCount:
-                typeof res.savesCount === 'number'
-                  ? res.savesCount
-                  : Math.max(0, Number(v.savesCount || 0) + (res.saved ? 1 : -1)),
-            }
-          : v
-      )
-    );
-    showToast(
-      res.saved ? 'Saved to your account under Saved Videos.' : 'Removed from Saved Videos.',
-      'success'
     );
   };
 
@@ -1041,13 +1009,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       />
                     </div>
 
-                    {/* Shopcart-Native Interactions: Like, Comment, Share + Save */}
-                    <div className="px-3 py-2.5 bg-white border-t border-slate-200 flex items-center gap-1.5">
+                    {/* ONLY the 3 Shopcart-Native Interactions: Like, Comment, Share */}
+                    <div className="px-3 py-2.5 bg-white border-t border-slate-200 grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleLikeVideo(video)}
                         aria-pressed={video.userHasLiked}
-                        className={`flex-1 min-h-[38px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[38px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                           video.userHasLiked
                             ? 'bg-rose-50 border-rose-300 text-rose-700'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -1066,7 +1034,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                         type="button"
                         onClick={() => handleToggleHomeComments(video.id)}
                         aria-expanded={isCommentsOpen}
-                        className={`flex-1 min-h-[38px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[38px] px-2 py-1 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                           isCommentsOpen
                             ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -1080,30 +1048,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       <button
                         type="button"
                         onClick={() => handleShareVideo(video, linkedProduct || null)}
-                        className="flex-1 min-h-[38px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                        className="min-h-[38px] px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Share2 className="w-3.5 h-3.5 shrink-0 text-[#0b5c37]" />
                         <span>{t.common.share}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSaveVideo(video)}
-                        disabled={savingVideoId === video.id}
-                        aria-pressed={Boolean(video.userHasSaved)}
-                        aria-label={video.userHasSaved ? 'Remove from saved videos' : 'Save video'}
-                        title={video.userHasSaved ? 'Saved' : 'Save video'}
-                        className={`w-9 min-h-[38px] rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
-                          video.userHasSaved
-                            ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Bookmark
-                          className={`w-3.5 h-3.5 ${
-                            video.userHasSaved ? 'fill-[#0b5c37] text-[#0b5c37]' : ''
-                          }`}
-                        />
+                        {Number(video.sharesCount || 0) > 0 && (
+                          <span className="tabular-nums text-[11px] opacity-80">
+                            {video.sharesCount}
+                          </span>
+                        )}
                       </button>
                     </div>
 
@@ -1432,7 +1385,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       </section>
 
       {/* Social Share Fallback Modal */}
-      <ShareModal payload={sharePayload} onClose={() => setSharePayload(null)} />
+      <ShareModal
+        payload={shareState?.payload || null}
+        onClose={() => setShareState(null)}
+        onShareComplete={(channel) => {
+          if (shareState?.videoId) {
+            void persistHomeShareEvent(shareState.videoId, channel);
+          }
+        }}
+      />
     </div>
   );
 };
