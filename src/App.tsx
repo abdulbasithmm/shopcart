@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PageView, Product, CartItem } from './types';
-import { ToastProvider } from './context/ToastContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { CartProvider } from './context/CartContext';
@@ -11,6 +11,12 @@ import { QuickViewModal } from './components/common/QuickViewModal';
 import { AdminGuard } from './components/AdminGuard';
 import { BackToTop } from './components/common/BackToTop';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
+import { applyPageSeo } from './utils/seo';
+import { PRIVATE_NOINDEX_PAGES, SITE_BRAND } from './config/seo';
+import {
+  savePendingCheckoutIntent,
+  consumePendingCheckoutIntent,
+} from './utils/checkoutRedirect';
 
 // Pages
 import { HomePage } from './pages/HomePage';
@@ -31,8 +37,15 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
 
-// Helper to parse current browser URL (supporting single-domain /admin/*, hash fallbacks, and admin.* subdomains)
-function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: string; adminSection?: AdminSection } {
+// Helper to parse current browser URL (supporting single-domain /admin/*, hash fallbacks, query search params, and admin.* subdomains)
+function parseCurrentRoute(): {
+  page: PageView;
+  productId?: string;
+  orderId?: string;
+  adminSection?: AdminSection;
+  searchQuery?: string;
+  category?: string;
+} {
   if (typeof window === 'undefined') return { page: 'home' };
 
   const hostname = window.location.hostname.toLowerCase();
@@ -41,6 +54,7 @@ function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: st
   const pathname = rawPath.split('?')[0].replace(/\/+$/, '') || '/';
   const rawHash = window.location.hash.toLowerCase();
   const hash = rawHash.split('?')[0].replace(/^#\/?/, '').replace(/\/+$/, '');
+  const urlSearch = new URLSearchParams(window.location.search);
 
   // 1. Password recovery
   if (hash.includes('type=recovery') || hash.startsWith('reset-password') || pathname.startsWith('/reset-password')) {
@@ -75,7 +89,7 @@ function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: st
     return { page: 'admin', adminSection: 'dashboard' };
   }
 
-  // 3. Admin Login route: /admin/login or /admin-login or #/admin/login or #admin/login or #admin-login or query-appended hashes
+  // 3. Admin Login route
   if (
     pathname === '/admin/login' ||
     pathname === '/admin-login' ||
@@ -88,7 +102,7 @@ function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: st
     return { page: 'admin-login' };
   }
 
-  // 4. Admin section routes helper: /admin, /admin/dashboard, /admin/orders, etc.
+  // 4. Admin section routes helper
   const checkAdminSection = (pathStr: string): AdminSection | null => {
     const clean = pathStr.replace(/^#\/?/, '').replace(/^\//, '').replace(/\/+$/, '');
     if (clean === 'admin' || clean === 'admin/dashboard') return 'dashboard';
@@ -132,8 +146,8 @@ function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: st
     return { page: 'product', productId: rawProdId ? decodeURIComponent(rawProdId) : '' };
   }
 
-  // 6b. Order Tracking routes: /track-order, /track-order/:orderId, /order-tracking, /track-order?order=...
-  const queryOrderId = new URLSearchParams(window.location.search).get('order')?.trim() || undefined;
+  // 6b. Order Tracking routes
+  const queryOrderId = urlSearch.get('order')?.trim() || undefined;
   if (
     pathname === '/track-order' ||
     pathname === '/order-tracking' ||
@@ -172,29 +186,41 @@ function parseCurrentRoute(): { page: PageView; productId?: string; orderId?: st
       'reset-password',
     ].includes(candidate)
   ) {
-    return { page: candidate };
+    return {
+      page: candidate,
+      searchQuery: urlSearch.get('q')?.trim() || undefined,
+      category: urlSearch.get('category')?.trim() || undefined,
+    };
   }
 
   return { page: 'home' };
 }
 
 function AppContent() {
-  const { isPasswordRecovery } = useAuth();
+  const { isPasswordRecovery, isAuthenticated, isLoading: authLoading, oauthError, clearOauthError } = useAuth();
+  const { showToast } = useToast();
   const initialRoute = parseCurrentRoute();
   const [currentPage, setCurrentPage] = useState<PageView>(initialRoute.page);
   const [adminSection, setAdminSection] = useState<AdminSection>(initialRoute.adminSection || 'dashboard');
   const [selectedProductId, setSelectedProductId] = useState<string>(initialRoute.productId || 'deal-prod-1');
   const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialRoute.orderId);
-  const [shopCategory, setShopCategory] = useState<string>('all');
-  const [shopSearchQuery, setShopSearchQuery] = useState<string>('');
+  const [shopCategory, setShopCategory] = useState<string>(initialRoute.category || 'all');
+  const [shopSearchQuery, setShopSearchQuery] = useState<string>(initialRoute.searchQuery || '');
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [accountTab, setAccountTab] = useState<'profile' | 'orders' | 'wishlist' | 'security'>('profile');
   const [accessDeniedReason, setAccessDeniedReason] = useState<string | null>(null);
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
 
+  // Surface OAuth cancellation or errors gracefully via toast
+  useEffect(() => {
+    if (oauthError) {
+      showToast(oauthError, 'error');
+      clearOauthError();
+    }
+  }, [oauthError, showToast, clearOauthError]);
+
   // Synchronize with URL pathname and hash for browser back/forward and direct links
   useEffect(() => {
-    // Canonical URL normalization (e.g., converts https://shopcart-olive.vercel.app/?utm_source=chatgpt.com#/admin/login to https://shopcart-olive.vercel.app/admin/login)
     const normalizeUrl = () => {
       try {
         const rawHash = (window.location.hash || '').toLowerCase();
@@ -239,6 +265,10 @@ function AppContent() {
       if (route.adminSection) {
         setAdminSection(route.adminSection);
       }
+      if (route.page === 'shop') {
+        if (route.searchQuery !== undefined) setShopSearchQuery(route.searchQuery);
+        if (route.category !== undefined) setShopCategory(route.category);
+      }
     };
 
     window.addEventListener('hashchange', handleLocationChange);
@@ -256,6 +286,117 @@ function AppContent() {
     }
   }, [isPasswordRecovery]);
 
+  // After Google OAuth or Email/Password login completes, automatically restore any pending checkout intent
+  useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
+    const pending = consumePendingCheckoutIntent();
+    if (pending && pending.returnTo === 'checkout') {
+      if (pending.buyNowItem) {
+        setBuyNowItem(pending.buyNowItem);
+      }
+      setCurrentPage('checkout');
+      try {
+        if (window.location.pathname !== '/checkout') {
+          window.history.replaceState(null, '', '/checkout');
+        }
+      } catch {
+        // Ignore history errors
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [authLoading, isAuthenticated]);
+
+  // Dynamic SEO metadata, canonical URLs, noindex on private pages, and structured data
+  useEffect(() => {
+    if (currentPage === 'product') {
+      // ProductDetailPage applies exact per-product SEO & Product JSON-LD once loaded
+      return;
+    }
+
+    const isNoindex = PRIVATE_NOINDEX_PAGES.has(currentPage);
+
+    const seoMap: Record<string, { title: string; description: string; path: string }> = {
+      home: {
+        title: SITE_BRAND.defaultTitle,
+        description: SITE_BRAND.defaultDescription,
+        path: '/',
+      },
+      shop: {
+        title: shopSearchQuery
+          ? `Search "${shopSearchQuery}" — Shopcart`
+          : shopCategory && shopCategory !== 'all'
+            ? `${shopCategory} — Shopcart`
+            : 'Shop All Products — Shopcart',
+        description:
+          'Browse verified electronics, mobiles, fashion, audio, and home essentials on Shopcart with direct WhatsApp ordering across India.',
+        path: '/shop',
+      },
+      categories: {
+        title: 'Product Categories — Shopcart',
+        description: 'Explore all product departments and curated categories available on Shopcart.',
+        path: '/categories',
+      },
+      play: {
+        title: 'Product Videos & Reels — Shopcart',
+        description: 'Watch short product showcase reels and order featured items directly on Shopcart.',
+        path: '/play',
+      },
+      contact: {
+        title: 'Customer Support & Contact — Shopcart',
+        description: 'Contact Shopcart support via WhatsApp, phone, or email for fast shopping assistance.',
+        path: '/contact',
+      },
+      cart: {
+        title: 'Shopping Cart — Shopcart',
+        description: 'Review your selected Shopcart items before proceeding to WhatsApp checkout.',
+        path: '/cart',
+      },
+      checkout: {
+        title: 'WhatsApp Checkout — Shopcart',
+        description: 'Confirm your delivery details and complete your Shopcart order via WhatsApp.',
+        path: '/checkout',
+      },
+      login: {
+        title: 'Sign In — Shopcart',
+        description: 'Sign in to your Shopcart account with Google or email.',
+        path: '/login',
+      },
+      register: {
+        title: 'Create Account — Shopcart',
+        description: 'Create a Shopcart customer account for faster checkout and saved addresses.',
+        path: '/register',
+      },
+      account: {
+        title: 'Your Account — Shopcart',
+        description: 'Manage your Shopcart profile, saved delivery addresses, and wishlist.',
+        path: '/account',
+      },
+      admin: {
+        title: 'Admin Dashboard — Shopcart',
+        description: 'Shopcart administrative workspace.',
+        path: '/admin/dashboard',
+      },
+      'admin-login': {
+        title: 'Admin Sign In — Shopcart',
+        description: 'Shopcart administrator authentication.',
+        path: '/admin/login',
+      },
+    };
+
+    const meta = seoMap[currentPage] || {
+      title: SITE_BRAND.defaultTitle,
+      description: SITE_BRAND.defaultDescription,
+      path: '/',
+    };
+
+    applyPageSeo({
+      title: meta.title,
+      description: meta.description,
+      canonicalPath: meta.path,
+      noindex: isNoindex,
+    });
+  }, [currentPage, shopSearchQuery, shopCategory]);
+
   const handleNavigate = useCallback((
     page: PageView,
     params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null }
@@ -264,13 +405,29 @@ function AppContent() {
       setAccountTab(params.tab as any);
     }
 
+    // Require authentication before accessing Checkout (both Buy Now and Cart Checkout)
+    if (page === 'checkout' && !authLoading && !isAuthenticated) {
+      const nextBuyNow = params && 'buyNowItem' in params ? (params.buyNowItem ?? null) : null;
+      savePendingCheckoutIntent(nextBuyNow);
+      setBuyNowItem(nextBuyNow);
+      showToast('Please sign in with Google or email to continue to checkout.', 'info');
+      try {
+        window.history.pushState(null, '', '/login');
+      } catch {
+        window.location.hash = 'login';
+      }
+      setCurrentPage('login');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (page === 'checkout') {
       if (params && 'buyNowItem' in params) {
         setBuyNowItem(params.buyNowItem ?? null);
       } else {
         setBuyNowItem(null);
       }
-    } else if (page !== 'product') {
+    } else if (page !== 'product' && page !== 'login' && page !== 'register') {
       setBuyNowItem(null);
     }
 
@@ -290,6 +447,13 @@ function AppContent() {
       setSelectedProductId(params.productId);
       targetPath = `/product/${params.productId}`;
       targetHash = `product-${params.productId}`;
+    } else if (page === 'shop') {
+      const qParams = new URLSearchParams();
+      if (params?.query && params.query.trim()) qParams.set('q', params.query.trim());
+      if (params?.category && params.category !== 'all') qParams.set('category', params.category);
+      const qStr = qParams.toString();
+      targetPath = qStr ? `/shop?${qStr}` : '/shop';
+      targetHash = 'shop';
     } else if (page === 'track-order') {
       const cleanOrderId = params?.orderId?.trim();
       setTrackingOrderId(cleanOrderId);
@@ -321,7 +485,7 @@ function AppContent() {
       window.location.hash = targetHash;
     }
 
-    if (params?.category) {
+    if (params?.category !== undefined) {
       setShopCategory(params.category);
     }
 
@@ -331,19 +495,25 @@ function AppContent() {
 
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [authLoading, isAuthenticated, showToast]);
 
-  const handleSearchFromHeader = (query: string, category: string) => {
-    setShopSearchQuery(query);
-    setShopCategory(category);
+  const handleSearchFromHeader = useCallback((query: string, category: string) => {
+    const cleanQ = query.trim();
+    const cleanCat = category || 'all';
+    setShopSearchQuery(cleanQ);
+    setShopCategory(cleanCat);
     setCurrentPage('shop');
+    const qParams = new URLSearchParams();
+    if (cleanQ) qParams.set('q', cleanQ);
+    if (cleanCat !== 'all') qParams.set('category', cleanCat);
+    const qStr = qParams.toString();
     try {
-      window.history.pushState(null, '', '/shop');
+      window.history.pushState(null, '', qStr ? `/shop?${qStr}` : '/shop');
     } catch {
       window.location.hash = 'shop';
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
   const isAdminRoute = currentPage === 'admin' || currentPage === 'admin-login' || currentPage === 'access-denied';
 
@@ -476,7 +646,7 @@ function AppContent() {
       {/* Floating Back to Top Button */}
       <BackToTop />
 
-      {/* Mobile Bottom Navigation (5 items, Flipkart-inspired layout, hidden on desktop & admin) */}
+      {/* Mobile Bottom Navigation */}
       <MobileBottomNav
         currentPage={currentPage}
         onNavigate={handleNavigate}

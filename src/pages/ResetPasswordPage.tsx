@@ -36,8 +36,8 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
     if (/[^A-Za-z0-9]/.test(password)) score++;
 
     if (score <= 1) return { score: 1, text: 'Weak', color: 'bg-rose-500' };
-    if (score === 2) return { score: 2, text: 'Medium', color: 'bg-amber-500' };
-    return { score: 3, text: 'Strong', color: 'bg-emerald-500' };
+    if (score === 2) return { score: 2, text: 'Medium', color: 'bg-amber-400' };
+    return { score: 3, text: 'Strong', color: 'bg-emerald-400' };
   };
 
   const strength = getPasswordStrength();
@@ -73,15 +73,15 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
   };
 
   return (
-    <div className="sm:min-h-[70vh] flex items-center justify-center px-2.5 sm:px-4 py-5 sm:py-12 w-full max-w-full overflow-x-hidden">
-      <div className="w-full sm:max-w-md bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 md:p-10 border border-slate-200/90 shadow-xl space-y-5 sm:space-y-6">
+    <div className="min-h-[75vh] bg-slate-50 flex items-center justify-center px-2.5 sm:px-4 py-8 sm:py-12 w-full max-w-full overflow-x-hidden">
+      <div className="w-full sm:max-w-md bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 md:p-10 border border-slate-200 shadow-2xl space-y-5 sm:space-y-6">
         {/* Brand header */}
         <div className="text-center space-y-2">
           <div
             onClick={() => onNavigate('home')}
             className="cursor-pointer inline-flex items-center gap-2 group mb-1"
           >
-            <div className="w-10 h-10 rounded-2xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md shadow-emerald-900/10">
+            <div className="w-10 h-10 rounded-2xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
@@ -94,7 +94,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
           </div>
 
           <h1 className="text-xl font-bold text-slate-900">Set New Password</h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-600">
             Create a secure new password for your Shop Cart account.
           </p>
         </div>
@@ -102,11 +102,11 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
         {isSuccess ? (
           <div className="space-y-4 text-center">
             <div className="p-5 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-2">
-              <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center text-emerald-600 mx-auto">
+              <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
-              <h3 className="text-sm font-bold text-emerald-950">Password Successfully Reset</h3>
-              <p className="text-xs text-emerald-800">
+              <h3 className="text-sm font-bold text-slate-900">Password Successfully Reset</h3>
+              <p className="text-xs text-slate-700">
                 Your credentials have been securely updated in Supabase Auth. You can now sign in with your new password.
               </p>
             </div>
@@ -114,7 +114,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Sign In to Shop Cart</span>
               <ArrowRight className="w-4 h-4" />
@@ -133,13 +133,13 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
                   placeholder="At least 6 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full py-2.5 pl-9 pr-10 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#0b5c37] font-mono"
+                  className="w-full py-2.5 pl-9 pr-10 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono"
                 />
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -152,7 +152,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
                     <div className={`h-1.5 flex-1 rounded-full ${strength.score >= 2 ? strength.color : 'bg-slate-200'}`} />
                     <div className={`h-1.5 flex-1 rounded-full ${strength.score >= 3 ? strength.color : 'bg-slate-200'}`} />
                   </div>
-                  <span className="text-[10px] font-semibold text-slate-500">{strength.text}</span>
+                  <span className="text-[10px] font-semibold text-slate-600">{strength.text}</span>
                 </div>
               )}
             </div>
@@ -168,16 +168,16 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
                   placeholder="Repeat new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#0b5c37] font-mono"
+                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono"
                 />
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-emerald-900/10 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {isLoading ? (
                 <span>Updating Password...</span>
@@ -191,7 +191,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
           </form>
         )}
 
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
           <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
           <span>Encrypted via Supabase Auth</span>
         </div>

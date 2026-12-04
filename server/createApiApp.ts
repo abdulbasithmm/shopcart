@@ -534,11 +534,26 @@ async function ensureCustomerProfileRow(
       ''
   ).trim();
 
-  const { data: existing, error: fetchErr } = await dbClient
+  const fullProfileCols =
+    'id, email, full_name, phone, role, avatar_url, shipping_address, saved_addresses, created_at, updated_at';
+  const baseProfileCols =
+    'id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at';
+
+  let { data: existing, error: fetchErr } = await dbClient
     .from('profiles')
-    .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+    .select(fullProfileCols)
     .eq('id', userId)
     .maybeSingle();
+
+  if (fetchErr && /saved_addresses/i.test(fetchErr.message || '')) {
+    const retry = await dbClient
+      .from('profiles')
+      .select(baseProfileCols)
+      .eq('id', userId)
+      .maybeSingle();
+    existing = retry.data;
+    fetchErr = retry.error;
+  }
 
   if (fetchErr) {
     return { profile: null, error: fetchErr };
@@ -562,14 +577,22 @@ async function ensureCustomerProfileRow(
 
     if (Object.keys(updates).length > 0) {
       updates.updated_at = new Date().toISOString();
-      const { data: updated, error: updErr } = await dbClient
+      let updRes = await dbClient
         .from('profiles')
         .update(updates)
         .eq('id', userId)
-        .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+        .select(fullProfileCols)
         .maybeSingle();
-      if (!updErr && updated) {
-        return { profile: updated, error: null };
+      if (updRes.error && /saved_addresses/i.test(updRes.error.message || '')) {
+        updRes = await dbClient
+          .from('profiles')
+          .update(updates)
+          .eq('id', userId)
+          .select(baseProfileCols)
+          .maybeSingle();
+      }
+      if (!updRes.error && updRes.data) {
+        return { profile: updRes.data, error: null };
       }
     }
     return { profile: existing, error: null };
@@ -584,28 +607,43 @@ async function ensureCustomerProfileRow(
   if (resolvedPhone) newProfileRow.phone = resolvedPhone;
   if (resolvedAvatar) newProfileRow.avatar_url = resolvedAvatar;
 
-  const { data: inserted, error: insertErr } = await dbClient
+  let insertRes = await dbClient
     .from('profiles')
     .upsert(newProfileRow, { onConflict: 'id', ignoreDuplicates: true })
-    .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+    .select(fullProfileCols)
     .maybeSingle();
 
-  if (insertErr) {
-    return { profile: null, error: insertErr };
+  if (insertRes.error && /saved_addresses/i.test(insertRes.error.message || '')) {
+    insertRes = await dbClient
+      .from('profiles')
+      .upsert(newProfileRow, { onConflict: 'id', ignoreDuplicates: true })
+      .select(baseProfileCols)
+      .maybeSingle();
   }
 
-  if (inserted) {
-    return { profile: inserted, error: null };
+  if (insertRes.error) {
+    return { profile: null, error: insertRes.error };
+  }
+
+  if (insertRes.data) {
+    return { profile: insertRes.data, error: null };
   }
 
   // If ignoreDuplicates skipped returning a row due to concurrent creation, re-read it
-  const { data: refetched, error: refetchErr } = await dbClient
+  let refetchRes = await dbClient
     .from('profiles')
-    .select('id, email, full_name, phone, role, avatar_url, shipping_address, created_at, updated_at')
+    .select(fullProfileCols)
     .eq('id', userId)
     .maybeSingle();
+  if (refetchRes.error && /saved_addresses/i.test(refetchRes.error.message || '')) {
+    refetchRes = await dbClient
+      .from('profiles')
+      .select(baseProfileCols)
+      .eq('id', userId)
+      .maybeSingle();
+  }
 
-  return { profile: refetched || null, error: refetchErr || null };
+  return { profile: refetchRes.data || null, error: refetchRes.error || null };
 }
 
 // Verify a Supabase JWT Bearer token server-side and fetch the authoritative public.profiles row
@@ -1208,6 +1246,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           role: String(profile.role || 'customer').trim().toLowerCase() === 'admin' ? 'admin' : 'customer',
           avatar_url: profile.avatar_url || null,
           shipping_address: profile.shipping_address || null,
+          saved_addresses: Array.isArray(profile.saved_addresses) ? profile.saved_addresses : [],
         },
         emailConfirmed,
       });
@@ -1218,6 +1257,218 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         error: 'Failed to synchronize account profile.',
       });
     }
+  });
+
+  // ---------------------------------------------------------------------------
+  // SMART PRODUCT SEARCH API (Active Supabase Products Only — Debounced Live Search)
+  // Searches name, brand, category_name, and optional sku case-insensitively.
+  // ---------------------------------------------------------------------------
+  app.get('/api/products/search', async function handleProductSearch(req: Request, res: Response) {
+    try {
+      const db = activeSupabaseAnon || activeSupabaseAdmin;
+      if (!db) {
+        return res.status(503).json({
+          success: false,
+          products: [],
+          total: 0,
+          error: 'Product search service is temporarily unavailable.',
+        });
+      }
+
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const rawCategory = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+      const rawSort = typeof req.query.sort === 'string' ? req.query.sort.trim().toLowerCase() : 'featured';
+      const parsedLimit = Number.parseInt(String(req.query.limit || '24'), 10);
+      const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(50, parsedLimit)) : 24;
+
+      // Sanitize query for safe PostgREST .or() filter interpolation
+      const sanitizedQuery = rawQuery.replace(/[,()*%\\'"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+      const buildSearchQuery = (includeSku: boolean) => {
+        let qBuilder = db
+          .from('products')
+          .select('*, inventory(stock_count)')
+          .eq('is_active', true);
+
+        if (rawCategory && rawCategory.toLowerCase() !== 'all') {
+          qBuilder = qBuilder.ilike('category_name', rawCategory);
+        }
+
+        if (sanitizedQuery) {
+          const pattern = `%${sanitizedQuery}%`;
+          const clauses = [
+            `name.ilike.${pattern}`,
+            `brand.ilike.${pattern}`,
+            `category_name.ilike.${pattern}`,
+          ];
+          if (includeSku) {
+            clauses.push(`sku.ilike.${pattern}`);
+          }
+          qBuilder = qBuilder.or(clauses.join(','));
+        }
+
+        switch (rawSort) {
+          case 'price-low':
+            qBuilder = qBuilder.order('price', { ascending: true });
+            break;
+          case 'price-high':
+            qBuilder = qBuilder.order('price', { ascending: false });
+            break;
+          case 'rating':
+            qBuilder = qBuilder.order('rating', { ascending: false });
+            break;
+          case 'newest':
+            qBuilder = qBuilder.order('created_at', { ascending: false });
+            break;
+          default:
+            qBuilder = qBuilder
+              .order('is_featured', { ascending: false })
+              .order('is_bestseller', { ascending: false })
+              .order('created_at', { ascending: false });
+            break;
+        }
+
+        return qBuilder.limit(limit);
+      };
+
+      let result = await buildSearchQuery(true);
+      if (result.error && /sku/i.test(result.error.message || '')) {
+        result = await buildSearchQuery(false);
+      }
+
+      if (result.error) {
+        return res.status(500).json({
+          success: false,
+          products: [],
+          total: 0,
+          error: result.error.message || 'Search query failed.',
+        });
+      }
+
+      const rows = Array.isArray(result.data) ? result.data : [];
+      return res.json({
+        success: true,
+        query: rawQuery,
+        category: rawCategory || 'all',
+        total: rows.length,
+        products: rows,
+      });
+    } catch (err: any) {
+      console.error('[products/search] Exception:', err);
+      return res.status(500).json({
+        success: false,
+        products: [],
+        total: 0,
+        error: 'Unable to complete product search right now.',
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // SEO: DYNAMIC XML SITEMAP & ROBOTS.TXT (Production Domain: shopcart-olive.vercel.app)
+  // ---------------------------------------------------------------------------
+  const canonicalOrigin = (process.env.SITE_URL || 'https://shopcart-olive.vercel.app')
+    .trim()
+    .replace(/\/+$/, '');
+
+  function escapeXml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  app.get(['/robots.txt', '/api/robots.txt'], function handleRobotsTxt(_req: Request, res: Response) {
+    const robotsBody = [
+      'User-agent: *',
+      'Allow: /',
+      'Allow: /shop',
+      'Allow: /categories',
+      'Allow: /product/',
+      'Allow: /play',
+      'Allow: /contact',
+      '',
+      'Disallow: /admin',
+      'Disallow: /admin-login',
+      'Disallow: /access-denied',
+      'Disallow: /login',
+      'Disallow: /register',
+      'Disallow: /forgot-password',
+      'Disallow: /reset-password',
+      'Disallow: /account',
+      'Disallow: /checkout',
+      'Disallow: /cart',
+      'Disallow: /track-order',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${canonicalOrigin}/sitemap.xml`,
+      '',
+    ].join('\n');
+
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+    return res.status(200).send(robotsBody);
+  });
+
+  app.get(['/sitemap.xml', '/api/sitemap.xml'], async function handleSitemapXml(_req: Request, res: Response) {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const staticEntries = [
+      { loc: `${canonicalOrigin}/`, changefreq: 'daily', priority: '1.0', lastmod: todayIso },
+      { loc: `${canonicalOrigin}/shop`, changefreq: 'daily', priority: '0.9', lastmod: todayIso },
+      { loc: `${canonicalOrigin}/categories`, changefreq: 'weekly', priority: '0.8', lastmod: todayIso },
+      { loc: `${canonicalOrigin}/play`, changefreq: 'daily', priority: '0.8', lastmod: todayIso },
+      { loc: `${canonicalOrigin}/contact`, changefreq: 'monthly', priority: '0.5', lastmod: todayIso },
+    ];
+
+    const productEntries: Array<{ loc: string; changefreq: string; priority: string; lastmod: string }> = [];
+
+    try {
+      const db = activeSupabaseAnon || activeSupabaseAdmin;
+      if (db) {
+        const { data, error } = await db
+          .from('products')
+          .select('id, updated_at, created_at')
+          .eq('is_active', true)
+          .order('updated_at', { ascending: false })
+          .limit(2000);
+
+        if (!error && Array.isArray(data)) {
+          for (const row of data) {
+            if (!row?.id) continue;
+            const rawDate = row.updated_at || row.created_at;
+            const parsedDate = rawDate ? new Date(rawDate) : null;
+            const lastmod =
+              parsedDate && !Number.isNaN(parsedDate.getTime())
+                ? parsedDate.toISOString().split('T')[0]
+                : todayIso;
+            productEntries.push({
+              loc: `${canonicalOrigin}/product/${encodeURIComponent(String(row.id))}`,
+              changefreq: 'weekly',
+              priority: '0.8',
+              lastmod,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[sitemap.xml] Could not fetch active products for sitemap:', err);
+    }
+
+    const allEntries = [...staticEntries, ...productEntries];
+    const xmlUrls = allEntries
+      .map(
+        (entry) =>
+          `  <url>\n    <loc>${escapeXml(entry.loc)}</loc>\n    <lastmod>${escapeXml(entry.lastmod)}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`
+      )
+      .join('\n');
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xmlUrls}\n</urlset>\n`;
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=3600');
+    return res.status(200).send(xml);
   });
 
   app.use('/api/admin', requireAdmin);
@@ -5046,12 +5297,83 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
   });
 
   // ===========================================================================
-  // DEMO & PROMOTIONAL VIDEOS + PERSISTENT LIKES API
+  // PRODUCT VIDEOS (INSTAGRAM REELS) + PERSISTENT LIKES API
   // ===========================================================================
-  const isSafeMediaUrl = (rawUrl: string): boolean => {
+  const ALLOWED_INSTAGRAM_HOSTS = new Set([
+    'instagram.com',
+    'www.instagram.com',
+    'm.instagram.com',
+    'instagr.am',
+    'www.instagr.am',
+  ]);
+  const INSTAGRAM_PATH_REGEX =
+    /^\/(?:[A-Za-z0-9._]{1,64}\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,40})(?:\/.*)?$/i;
+
+  const parseServerInstagramUrl = (
+    rawUrl: string
+  ): { valid: true; canonicalUrl: string; embedUrl: string } | { valid: false; error: string } => {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) {
+      return { valid: false, error: 'Instagram Reel URL is required.' };
+    }
+    const lower = trimmed.toLowerCase();
+    if (
+      lower.startsWith('data:') ||
+      lower.startsWith('blob:') ||
+      lower.startsWith('javascript:') ||
+      lower.startsWith('vbscript:')
+    ) {
+      return {
+        valid: false,
+        error: 'Video files and base64/data URLs are not allowed. Paste a public Instagram Reel URL.',
+      };
+    }
+    try {
+      const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      const parsed = new URL(withProto);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return { valid: false, error: 'Only HTTP(S) Instagram Reel URLs are supported.' };
+      }
+      if (!ALLOWED_INSTAGRAM_HOSTS.has(parsed.hostname.toLowerCase())) {
+        return {
+          valid: false,
+          error: 'Please enter a valid Instagram Reel or Post URL (instagram.com/reel/...).',
+        };
+      }
+      const match = parsed.pathname.match(INSTAGRAM_PATH_REGEX);
+      if (!match || !match[1] || !match[2]) {
+        return {
+          valid: false,
+          error: 'Invalid Instagram Reel URL format. Example: https://www.instagram.com/reel/SHORTCODE/',
+        };
+      }
+      const type = match[1].toLowerCase() === 'reels' ? 'reel' : match[1].toLowerCase();
+      const shortcode = match[2];
+      return {
+        valid: true,
+        canonicalUrl: `https://www.instagram.com/${type}/${shortcode}/`,
+        embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/`,
+      };
+    } catch {
+      return {
+        valid: false,
+        error: 'Invalid Instagram Reel URL format. Example: https://www.instagram.com/reel/SHORTCODE/',
+      };
+    }
+  };
+
+  const isSafeThumbnailUrl = (rawUrl: string): boolean => {
     const trimmed = String(rawUrl || '').trim();
     if (!trimmed) return false;
-    if (trimmed.startsWith('/')) return true;
+    const lower = trimmed.toLowerCase();
+    if (
+      lower.startsWith('data:') ||
+      lower.startsWith('blob:') ||
+      lower.startsWith('javascript:') ||
+      lower.startsWith('vbscript:')
+    ) {
+      return false;
+    }
     try {
       const parsed = new URL(trimmed);
       return parsed.protocol === 'https:' || parsed.protocol === 'http:';
@@ -5060,16 +5382,42 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     }
   };
 
+  const isMissingDisplayOrderColumnError = (err: any): boolean => {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      (code === '42703' || code === 'PGRST204' || msg.includes('display_order')) &&
+      msg.includes('display_order')
+    );
+  };
+
+  const normalizeDisplayOrder = (val: unknown): number => {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return 0;
+    return Math.max(0, Math.min(99999, Math.floor(num)));
+  };
+
+  const sortVideoRows = (rows: any[]): any[] => {
+    return [...rows].sort((a, b) => {
+      const orderA = Number.isFinite(Number(a?.display_order)) ? Number(a.display_order) : 0;
+      const orderB = Number.isFinite(Number(b?.display_order)) ? Number(b.display_order) : 0;
+      if (orderA !== orderB) return orderA - orderB;
+      const timeA = new Date(a?.created_at || 0).getTime();
+      const timeB = new Date(b?.created_at || 0).getTime();
+      return timeB - timeA;
+    });
+  };
+
   app.get('/api/videos', async (req: Request, res: Response) => {
     try {
-      const db = supabaseAdmin || supabaseAnon;
+      const db = activeSupabaseAdmin || activeSupabaseAnon;
       if (!db) {
         return res.json({ videos: [] });
       }
 
       let viewerUserId: string | null = null;
       if (req.headers.authorization) {
-        const authCheck = await verifySupabaseBearerToken(req);
+        const authCheck = await verifyBearer(req);
         if (authCheck.user && !authCheck.errorStatus) {
           viewerUserId = authCheck.user.id;
         }
@@ -5082,7 +5430,6 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         .order('created_at', { ascending: false });
 
       if (vidErr) {
-        // Gracefully handle table not yet migrated in live DB (42P01 or PostgREST PGRST205 schema cache)
         const errCode = String(vidErr.code || '');
         const errMsg = String(vidErr.message || '').toLowerCase();
         if (errCode === '42P01' || errCode === 'PGRST205' || errMsg.includes('relation') || errMsg.includes('schema cache')) {
@@ -5091,7 +5438,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         return res.status(400).json({ error: vidErr.message });
       }
 
-      const videosList = videoRows || [];
+      const videosList = sortVideoRows(videoRows || []);
       const videoIds = videosList.map((v: any) => v.id);
       const likedVideoIds = new Set<string>();
       const likesCountMap = new Map<string, number>();
@@ -5120,7 +5467,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       if (productIds.length > 0) {
         const { data: prodRows } = await db
           .from('products')
-          .select('id, name, brand, category, price, original_price, image, images, visual_type, accent_color, in_stock')
+          .select('id, name, brand, category, price, original_price, short_description, image, images, visual_type, accent_color, in_stock')
           .in('id', productIds);
         if (Array.isArray(prodRows)) {
           for (const p of prodRows) {
@@ -5131,6 +5478,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
               category: p.category,
               price: Number(p.price || 0),
               originalPrice: Number(p.original_price || p.price || 0),
+              shortDescription: p.short_description || '',
               image: p.image || p.images?.[0] || null,
               images: Array.isArray(p.images) ? p.images : p.image ? [p.image] : [],
               visualType: p.visual_type || 'headphones',
@@ -5148,6 +5496,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         videoUrl: v.video_url,
         thumbnailUrl: v.thumbnail_url || null,
         productId: v.product_id || null,
+        displayOrder: Number.isFinite(Number(v.display_order)) ? Number(v.display_order) : 0,
         likesCount: likesCountMap.has(v.id) ? likesCountMap.get(v.id)! : Number(v.likes_count || 0),
         userHasLiked: likedVideoIds.has(v.id),
         isActive: v.is_active !== false,
@@ -5164,14 +5513,14 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
 
   app.post('/api/videos/:id/like', async (req: Request, res: Response) => {
     try {
-      const verification = await verifySupabaseBearerToken(req);
+      const verification = await verifyBearer(req);
       if (verification.errorStatus || !verification.user) {
         return res.status(verification.errorStatus || 401).json({
-          error: 'Sign in required to like demo videos.',
+          error: 'Sign in required to like product videos.',
         });
       }
 
-      const db = supabaseAdmin || verification.userClient;
+      const db = activeSupabaseAdmin || verification.userClient;
       if (!db) {
         return res.status(503).json({ error: 'Database client unavailable.' });
       }
@@ -5229,8 +5578,8 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         .eq('video_id', videoId);
 
       const finalCount = typeof realCount === 'number' ? realCount : 0;
-      if (supabaseAdmin) {
-        await supabaseAdmin
+      if (activeSupabaseAdmin) {
+        await activeSupabaseAdmin
           .from('videos')
           .update({ likes_count: finalCount, updated_at: new Date().toISOString() })
           .eq('id', videoId);
@@ -5249,7 +5598,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
 
   app.get('/api/admin/videos', async (req: Request, res: Response) => {
     try {
-      const db = (req as any).adminSupabase || supabaseAdmin;
+      const db = (req as any).adminSupabase || activeSupabaseAdmin;
       if (!db) return res.status(503).json({ error: 'Database unavailable' });
 
       const { data, error } = await db
@@ -5266,19 +5615,44 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         return res.status(400).json({ error: error.message });
       }
 
+      const sortedRows = sortVideoRows(data || []);
+      const productIds = Array.from(
+        new Set(sortedRows.map((v: any) => v.product_id).filter(Boolean))
+      ) as string[];
+      const productMap = new Map<string, any>();
+
+      if (productIds.length > 0) {
+        const { data: prodRows } = await db
+          .from('products')
+          .select('id, name, price, image, images')
+          .in('id', productIds);
+        if (Array.isArray(prodRows)) {
+          for (const p of prodRows) {
+            productMap.set(p.id, {
+              id: p.id,
+              name: p.name,
+              price: Number(p.price || 0),
+              image: p.image || p.images?.[0] || null,
+            });
+          }
+        }
+      }
+
       return res.json({
-        videos: (data || []).map((v: any) => ({
+        videos: sortedRows.map((v: any) => ({
           id: v.id,
           title: v.title,
           description: v.description || '',
           videoUrl: v.video_url,
           thumbnailUrl: v.thumbnail_url || null,
           productId: v.product_id || null,
+          displayOrder: Number.isFinite(Number(v.display_order)) ? Number(v.display_order) : 0,
           likesCount: Number(v.likes_count || 0),
           userHasLiked: false,
           isActive: v.is_active !== false,
           createdAt: v.created_at,
           updatedAt: v.updated_at,
+          product: v.product_id ? productMap.get(v.product_id) || null : null,
         })),
       });
     } catch (err: any) {
@@ -5288,38 +5662,62 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
 
   app.post('/api/admin/videos', async (req: Request, res: Response) => {
     try {
-      const db = (req as any).adminSupabase || supabaseAdmin;
+      const db = (req as any).adminSupabase || activeSupabaseAdmin;
       if (!db) return res.status(503).json({ error: 'Database unavailable' });
 
-      const { title, description = '', videoUrl, thumbnailUrl = null, productId = null, isActive = true } = req.body || {};
+      const {
+        title,
+        description = '',
+        videoUrl,
+        thumbnailUrl = null,
+        productId = null,
+        displayOrder = 0,
+        isActive = true,
+      } = req.body || {};
+
       const cleanTitle = typeof title === 'string' ? title.trim() : '';
-      const cleanVideoUrl = typeof videoUrl === 'string' ? videoUrl.trim() : '';
       const cleanThumbUrl = typeof thumbnailUrl === 'string' && thumbnailUrl.trim() ? thumbnailUrl.trim() : null;
       const cleanProductId = typeof productId === 'string' && productId.trim() ? productId.trim() : null;
+      const cleanDisplayOrder = normalizeDisplayOrder(displayOrder);
 
       if (!cleanTitle) {
         return res.status(400).json({ error: 'Video title is required.' });
       }
-      if (!isSafeMediaUrl(cleanVideoUrl)) {
-        return res.status(400).json({ error: 'A valid HTTP(S) video URL or uploaded video path is required.' });
-      }
-      if (cleanThumbUrl && !isSafeMediaUrl(cleanThumbUrl)) {
-        return res.status(400).json({ error: 'Invalid thumbnail URL format.' });
+
+      const parsedIg = parseServerInstagramUrl(typeof videoUrl === 'string' ? videoUrl : '');
+      if (!parsedIg.valid) {
+        return res.status(400).json({ error: parsedIg.error });
       }
 
-      const { data, error } = await db
+      if (cleanThumbUrl && !isSafeThumbnailUrl(cleanThumbUrl)) {
+        return res.status(400).json({ error: 'Thumbnail URL must be a valid HTTP(S) image link (no base64/data URIs).' });
+      }
+
+      const insertPayload: Record<string, any> = {
+        title: cleanTitle,
+        description: typeof description === 'string' ? description.trim() : '',
+        video_url: parsedIg.canonicalUrl,
+        thumbnail_url: cleanThumbUrl,
+        product_id: cleanProductId,
+        display_order: cleanDisplayOrder,
+        is_active: isActive !== false,
+        created_by: (req as any).adminUser?.id || null,
+      };
+
+      let { data, error } = await db
         .from('videos')
-        .insert({
-          title: cleanTitle,
-          description: typeof description === 'string' ? description.trim() : '',
-          video_url: cleanVideoUrl,
-          thumbnail_url: cleanThumbUrl,
-          product_id: cleanProductId,
-          is_active: isActive !== false,
-          created_by: (req as any).adminUser?.id || null,
-        })
+        .insert(insertPayload)
         .select('*')
         .single();
+
+      // Gracefully retry without display_order if DB column migration hasn't run yet
+      if (error && isMissingDisplayOrderColumnError(error)) {
+        const fallbackPayload = { ...insertPayload };
+        delete fallbackPayload.display_order;
+        const retry = await db.from('videos').insert(fallbackPayload).select('*').single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         return res.status(400).json({ error: error.message });
@@ -5334,6 +5732,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           videoUrl: data.video_url,
           thumbnailUrl: data.thumbnail_url || null,
           productId: data.product_id || null,
+          displayOrder: Number.isFinite(Number(data.display_order)) ? Number(data.display_order) : cleanDisplayOrder,
           likesCount: Number(data.likes_count || 0),
           userHasLiked: false,
           isActive: data.is_active !== false,
@@ -5341,13 +5740,13 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         },
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Failed to create video' });
+      return res.status(500).json({ error: err?.message || 'Failed to save Instagram Reel' });
     }
   });
 
   app.patch('/api/admin/videos/:id', async (req: Request, res: Response) => {
     try {
-      const db = (req as any).adminSupabase || supabaseAdmin;
+      const db = (req as any).adminSupabase || activeSupabaseAdmin;
       if (!db) return res.status(503).json({ error: 'Database unavailable' });
 
       const videoId = String(req.params.id || '').trim();
@@ -5356,7 +5755,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
 
       const updates: Record<string, any> = { updated_at: new Date().toISOString() };
-      const { title, description, videoUrl, thumbnailUrl, productId, isActive } = req.body || {};
+      const { title, description, videoUrl, thumbnailUrl, productId, displayOrder, isActive } = req.body || {};
 
       if (title !== undefined) {
         const cleanTitle = String(title).trim();
@@ -5365,24 +5764,40 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
       if (description !== undefined) updates.description = String(description || '').trim();
       if (videoUrl !== undefined) {
-        const cleanVideoUrl = String(videoUrl).trim();
-        if (!isSafeMediaUrl(cleanVideoUrl)) return res.status(400).json({ error: 'Invalid video URL.' });
-        updates.video_url = cleanVideoUrl;
+        const parsedIg = parseServerInstagramUrl(String(videoUrl));
+        if (!parsedIg.valid) return res.status(400).json({ error: parsedIg.error });
+        updates.video_url = parsedIg.canonicalUrl;
       }
       if (thumbnailUrl !== undefined) {
         const cleanThumb = thumbnailUrl ? String(thumbnailUrl).trim() : null;
-        if (cleanThumb && !isSafeMediaUrl(cleanThumb)) return res.status(400).json({ error: 'Invalid thumbnail URL.' });
+        if (cleanThumb && !isSafeThumbnailUrl(cleanThumb)) {
+          return res.status(400).json({ error: 'Invalid thumbnail URL format.' });
+        }
         updates.thumbnail_url = cleanThumb;
       }
       if (productId !== undefined) updates.product_id = productId ? String(productId).trim() : null;
+      if (displayOrder !== undefined) updates.display_order = normalizeDisplayOrder(displayOrder);
       if (isActive !== undefined) updates.is_active = Boolean(isActive);
 
-      const { data, error } = await db
+      let { data, error } = await db
         .from('videos')
         .update(updates)
         .eq('id', videoId)
         .select('*')
         .single();
+
+      if (error && isMissingDisplayOrderColumnError(error) && 'display_order' in updates) {
+        const fallbackUpdates = { ...updates };
+        delete fallbackUpdates.display_order;
+        const retry = await db
+          .from('videos')
+          .update(fallbackUpdates)
+          .eq('id', videoId)
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) return res.status(400).json({ error: error.message });
 
@@ -5395,6 +5810,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
           videoUrl: data.video_url,
           thumbnailUrl: data.thumbnail_url || null,
           productId: data.product_id || null,
+          displayOrder: Number.isFinite(Number(data.display_order)) ? Number(data.display_order) : 0,
           likesCount: Number(data.likes_count || 0),
           userHasLiked: false,
           isActive: data.is_active !== false,
@@ -5408,7 +5824,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
 
   app.delete('/api/admin/videos/:id', async (req: Request, res: Response) => {
     try {
-      const db = (req as any).adminSupabase || supabaseAdmin;
+      const db = (req as any).adminSupabase || activeSupabaseAdmin;
       if (!db) return res.status(503).json({ error: 'Database unavailable' });
 
       const videoId = String(req.params.id || '').trim();
@@ -5425,48 +5841,12 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     }
   });
 
-  app.post('/api/admin/videos/upload', async (req: Request, res: Response) => {
-    try {
-      const db = (req as any).adminSupabase || supabaseAdmin;
-      if (!db) return res.status(503).json({ error: 'Database storage client unavailable.' });
-
-      const { fileName = 'demo-video.mp4', mimeType = 'video/mp4', base64Data } = req.body || {};
-      if (!base64Data || typeof base64Data !== 'string') {
-        return res.status(400).json({ error: 'Missing video base64 payload.' });
-      }
-
-      const allowedMimes = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
-      const normalizedMime = String(mimeType).toLowerCase();
-      if (!allowedMimes.has(normalizedMime)) {
-        return res.status(400).json({ error: 'Unsupported video format. Allowed: MP4, WebM, QuickTime.' });
-      }
-
-      const cleanBase64 = base64Data.replace(/^data:video\/[a-zA-Z0-9+.-]+;base64,/i, '');
-      const buffer = Buffer.from(cleanBase64, 'base64');
-      const ext = normalizedMime.includes('webm') ? 'webm' : normalizedMime.includes('quicktime') ? 'mov' : 'mp4';
-      const safeSlug = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 48);
-      const storagePath = `demos/${Date.now()}-${safeSlug}.${ext}`;
-
-      const { error: uploadErr } = await db.storage
-        .from('product-videos')
-        .upload(storagePath, buffer, {
-          contentType: normalizedMime,
-          upsert: false,
-        });
-
-      if (uploadErr) {
-        return res.status(400).json({ error: uploadErr.message });
-      }
-
-      const { data: pubUrl } = db.storage.from('product-videos').getPublicUrl(storagePath);
-      return res.json({
-        success: true,
-        url: pubUrl.publicUrl,
-        storagePath,
-      });
-    } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Failed to upload video file' });
-    }
+  // Video file uploads are intentionally disabled — Shopcart embeds public Instagram Reel URLs only.
+  app.post('/api/admin/videos/upload', async (_req: Request, res: Response) => {
+    return res.status(410).json({
+      error: 'Direct video file uploads are disabled. Please paste a public Instagram Reel URL instead.',
+      code: 'VIDEO_UPLOAD_DISABLED',
+    });
   });
 
   // ===========================================================================

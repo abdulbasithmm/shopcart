@@ -475,7 +475,7 @@ export const ProductImage: React.FC<ProductImageProps> = ({
 
   return (
     <div
-      className={`relative w-full ${sizeClasses[size]} bg-white rounded-lg overflow-hidden flex items-center justify-center p-3 transition-transform duration-200 group-hover:scale-[1.02] ${className}`}
+      className={`relative w-full ${sizeClasses[size]} bg-slate-50 rounded-lg overflow-hidden flex items-center justify-center p-3 transition-transform duration-200 group-hover:scale-[1.02] ${className}`}
     >
       {/* Inner visual canvas */}
       <div className="w-full h-full flex items-center justify-center">

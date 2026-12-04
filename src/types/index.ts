@@ -138,6 +138,7 @@ export interface VideoItem {
   videoUrl: string;
   thumbnailUrl?: string | null;
   productId?: string | null;
+  displayOrder: number;
   likesCount: number;
   userHasLiked: boolean;
   isActive: boolean;

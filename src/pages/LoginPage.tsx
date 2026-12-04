@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Lock,
   Mail,
@@ -15,13 +15,23 @@ import { PageView } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
+import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
+import { peekPendingCheckoutIntent } from '../utils/checkoutRedirect';
 
 interface LoginPageProps {
   onNavigate: (page: PageView) => void;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
-  const { login, forgotPassword, resendVerificationEmail, isSupabaseBackend } = useAuth();
+  const {
+    login,
+    signInWithGoogle,
+    forgotPassword,
+    resendVerificationEmail,
+    oauthError,
+    clearOauthError,
+    isAuthenticated,
+  } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
@@ -30,6 +40,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [googleInlineError, setGoogleInlineError] = useState<string | null>(null);
 
   // Unconfirmed email warning state
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
@@ -42,9 +54,48 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
   const [isSendingReset, setIsSendingReset] = useState(false);
   const [resetEmailSent, setResetEmailSent] = useState(false);
 
+  const pendingCheckout = peekPendingCheckoutIntent();
+  const hasPendingCheckout = Boolean(pendingCheckout);
+
+  useEffect(() => {
+    if (oauthError) {
+      setGoogleInlineError(oauthError);
+      clearOauthError();
+    }
+  }, [oauthError, clearOauthError]);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      onNavigate(hasPendingCheckout ? 'checkout' : 'account');
+    }
+  }, [isAuthenticated, hasPendingCheckout, onNavigate]);
+
+  const handleGoogleSignIn = async () => {
+    setGoogleInlineError(null);
+    setUnconfirmedEmail(null);
+    setIsGoogleLoading(true);
+    try {
+      const targetRedirect = hasPendingCheckout ? '/checkout' : '/';
+      const res = await signInWithGoogle(targetRedirect);
+      if (!res.success) {
+        const message = res.message || 'Google sign-in could not be started. Please try again.';
+        setGoogleInlineError(message);
+        showToast(message, 'error');
+        setIsGoogleLoading(false);
+      }
+      // On success, browser navigates to Google OAuth consent screen
+    } catch (err: any) {
+      const message = err?.message || 'Google sign-in failed. Please try again.';
+      setGoogleInlineError(message);
+      showToast(message, 'error');
+      setIsGoogleLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setUnconfirmedEmail(null);
+    setGoogleInlineError(null);
 
     const cleanEmail = email.trim();
     if (!cleanEmail || !password.trim()) {
@@ -56,8 +107,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
     try {
       const res = await login(cleanEmail, password);
       if (res.success) {
-        showToast('Welcome back to Shop Cart!', 'success');
-        onNavigate('account');
+        showToast(
+          hasPendingCheckout
+            ? 'Signed in! Returning you to WhatsApp checkout.'
+            : 'Welcome back to Shopcart!',
+          'success'
+        );
+        onNavigate(hasPendingCheckout ? 'checkout' : 'account');
       } else if (res.needsEmailVerification) {
         setUnconfirmedEmail(cleanEmail);
         showToast('Your email is not confirmed yet. Please check your inbox.', 'warning');
@@ -110,15 +166,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="sm:min-h-[70vh] flex items-center justify-center px-2.5 sm:px-4 py-5 sm:py-12 w-full max-w-full overflow-x-hidden">
-      <div className="w-full sm:max-w-md bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 md:p-10 border border-slate-200/90 shadow-xl space-y-5 sm:space-y-6">
+    <div className="min-h-[75vh] bg-slate-50 flex items-center justify-center px-3 sm:px-4 py-8 sm:py-14 w-full max-w-full overflow-x-hidden">
+      <div className="w-full sm:max-w-md bg-white rounded-2xl p-5 sm:p-8 border border-slate-200 shadow-2xl space-y-5">
         {/* Brand header */}
         <div className="text-center space-y-2">
           <div
             onClick={() => onNavigate('home')}
             className="cursor-pointer inline-flex items-center gap-2 group mb-1"
           >
-            <div className="w-10 h-10 rounded-2xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md shadow-emerald-900/10">
+            <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-sm">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
@@ -129,36 +185,69 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
             {isForgotPasswordMode ? 'Reset Your Password' : t.common.signIn}
           </h1>
-          <p className="text-xs text-slate-500 leading-relaxed px-1">
+          <p className="text-xs text-slate-600 leading-relaxed px-1">
             {isForgotPasswordMode
-              ? 'Enter your registered email address and we will dispatch a password recovery link.'
-              : 'Access your saved addresses, track ongoing orders, and view member rewards.'}
+              ? 'Enter your registered email address and we will send a password recovery link.'
+              : hasPendingCheckout
+                ? 'Sign in with Google or your email to auto-fill your details and continue to checkout.'
+                : 'Access your saved delivery addresses, wishlist, and faster WhatsApp checkout.'}
           </p>
         </div>
 
+        {/* Pending Checkout Context Banner */}
+        {hasPendingCheckout && !isForgotPasswordMode && (
+          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs flex items-start gap-2.5 text-slate-600">
+            <ShoppingBag className="w-4 h-4 text-[#0b5c37] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-slate-900">Sign in to complete your order</p>
+              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                {pendingCheckout?.buyNowItem
+                  ? `You will return straight to checkout for "${pendingCheckout.buyNowItem.product.name}".`
+                  : 'You will return straight to your checkout page with your details auto-filled.'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Google OAuth Error / Cancellation Alert */}
+        {googleInlineError && (
+          <div
+            role="alert"
+            className="p-3.5 bg-rose-50 rounded-xl border border-rose-300 text-xs flex items-start gap-2.5 text-rose-800"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-slate-900">Google Sign-In Notice</p>
+              <p className="text-[11px] text-rose-700 leading-relaxed">{googleInlineError}</p>
+            </div>
+          </div>
+        )}
+
         {/* Unconfirmed Email Alert */}
         {unconfirmedEmail && (
-          <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 text-xs space-y-2.5">
+          <div className="p-4 bg-amber-50 rounded-xl border border-amber-300 text-xs space-y-2.5">
             <div className="flex items-start gap-2.5 text-amber-900">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">Email Verification Required</p>
+                <p className="font-bold text-slate-900">Email Verification Required</p>
                 <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-                  We sent a confirmation link to <span className="font-semibold break-all">{unconfirmedEmail}</span>. Please verify your address before signing in.
+                  We sent a confirmation link to{' '}
+                  <span className="font-semibold text-slate-900 break-all">{unconfirmedEmail}</span>.
+                  Please verify your address before signing in.
                 </p>
               </div>
             </div>
             {resendSuccess ? (
-              <div className="flex items-center gap-1.5 text-emerald-700 font-semibold text-[11px] bg-emerald-100/70 p-2 rounded-lg">
+              <div className="flex items-center gap-1.5 text-[#0b5c37] font-semibold text-[11px] bg-emerald-50 border border-emerald-200 p-2 rounded-lg">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Verification email resent! Please check your spam folder if not found.</span>
+                <span>Verification email resent! Please check your inbox or spam folder.</span>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={handleResendVerification}
                 disabled={isResending}
-                className="w-full min-h-[40px] py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 text-xs cursor-pointer active:scale-[0.98]"
+                className="w-full min-h-[40px] py-2 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 text-xs cursor-pointer"
               >
                 {isResending ? (
                   <>
@@ -177,14 +266,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
         {isForgotPasswordMode ? (
           <div className="space-y-4">
             {resetEmailSent ? (
-              <div className="p-5 bg-emerald-50 rounded-2xl border border-emerald-200 text-center space-y-3">
-                <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center text-emerald-600 mx-auto">
-                  <CheckCircle2 className="w-6 h-6" />
+              <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 text-center space-y-3">
+                <div className="w-10 h-10 bg-emerald-50 border border-emerald-300 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto">
+                  <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-emerald-950">Recovery Link Sent</h3>
-                  <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
-                    Check your email inbox at <strong className="break-all">{resetEmail}</strong> for a link to securely reset your password.
+                  <h3 className="text-sm font-bold text-slate-900">Recovery Link Sent</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Check your inbox at <strong className="text-slate-900 break-all">{resetEmail}</strong> for a link to reset your password.
                   </p>
                 </div>
                 <button
@@ -193,7 +282,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                     setIsForgotPasswordMode(false);
                     setResetEmailSent(false);
                   }}
-                  className="w-full min-h-[44px] px-4 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
                 >
                   Back to Sign In
                 </button>
@@ -201,7 +290,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
             ) : (
               <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
                     Registered Email Address
                   </label>
                   <div className="relative">
@@ -214,9 +303,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                       placeholder="you@example.com"
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
-                      className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]"
+                      className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
                     />
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
                 </div>
 
@@ -224,14 +313,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => setIsForgotPasswordMode(false)}
-                    className="flex-1 min-h-[44px] py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                    className="flex-1 min-h-[44px] py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSendingReset}
-                    className="flex-1 min-h-[44px] py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
+                    className="flex-1 min-h-[44px] py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {isSendingReset ? (
                       <span>Sending Link...</span>
@@ -247,106 +336,124 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
             )}
           </div>
         ) : (
-          /* Main Sign In Form */
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <input
-                  type="email"
-                  required
-                  inputMode="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]"
-                />
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-bold text-slate-700">Password</label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetEmail(email);
-                    setIsForgotPasswordMode(true);
-                  }}
-                  className="text-xs text-[#0b5c37] hover:underline font-semibold cursor-pointer py-0.5"
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full min-h-[44px] py-2.5 pl-10 pr-11 text-sm bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] font-mono"
-                />
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center pt-0.5">
-              <label className="flex items-center gap-2.5 text-xs text-slate-600 cursor-pointer py-1">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-[#0b5c37] focus:ring-[#0b5c37] accent-[#0b5c37] cursor-pointer"
-                />
-                <span>Remember this session</span>
-              </label>
-            </div>
-
-            <button
-              type="submit"
+          <div className="space-y-4">
+            {/* Primary Google Sign-In CTA */}
+            <GoogleSignInButton
+              onClick={handleGoogleSignIn}
+              isLoading={isGoogleLoading}
               disabled={isLoading}
-              className="w-full min-h-[46px] py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
-            >
-              {isLoading ? (
-                <span>{t.common.loading}</span>
-              ) : (
-                <>
-                  <span>{t.common.signIn}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
+            />
+
+            {/* Divider */}
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-slate-200" />
+              <span className="shrink-0 mx-3 text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                or sign in with email
+              </span>
+              <div className="flex-grow border-t border-slate-200" />
+            </div>
+
+            {/* Email & Password Form */}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Email Address
+                </label>
+                <div className="relative">
+                  <input
+                    type="email"
+                    required
+                    inputMode="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                  />
+                  <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-slate-600">Password</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetEmail(email);
+                      setIsForgotPasswordMode(true);
+                    }}
+                    className="text-xs text-slate-600 hover:text-slate-900 hover:underline font-medium cursor-pointer py-0.5"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-11 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] font-mono"
+                  />
+                  <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center pt-0.5">
+                <label className="flex items-center gap-2.5 text-xs text-slate-600 cursor-pointer py-1">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-200 bg-slate-50 accent-[#0b5c37] cursor-pointer"
+                  />
+                  <span>Remember this session</span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isLoading || isGoogleLoading}
+                className="w-full min-h-[46px] py-3 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-900 font-bold text-sm rounded-xl border border-slate-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isLoading ? (
+                  <span>{t.common.loading}</span>
+                ) : (
+                  <>
+                    <span>{t.common.signIn}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
         )}
 
         {/* Register footer link */}
-        <div className="pt-4 border-t border-slate-100 text-center text-xs text-slate-500">
+        <div className="pt-4 border-t border-slate-200 text-center text-xs text-slate-600">
           {t.nav.newCustomer}{' '}
           <button
             onClick={() => onNavigate('register')}
-            className="text-[#0b5c37] font-bold hover:underline ml-1 cursor-pointer py-1 inline-block"
+            className="text-slate-900 font-bold hover:underline ml-1 cursor-pointer py-1 inline-block"
           >
             {t.common.createAccount}
           </button>
         </div>
 
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 text-center">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 text-center">
           <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
-          <span>Protected by encrypted account authentication</span>
+          <span>Protected by encrypted Supabase authentication</span>
         </div>
       </div>
     </div>

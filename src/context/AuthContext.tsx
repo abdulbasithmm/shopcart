@@ -9,7 +9,10 @@ interface AuthContextType {
   isAdmin: boolean;
   isLoading: boolean;
   isPasswordRecovery: boolean;
+  oauthError: string | null;
+  clearOauthError: () => void;
   login: (email: string, password?: string) => Promise<{ success: boolean; message?: string; needsEmailVerification?: boolean }>;
+  signInWithGoogle: (redirectPath?: string) => Promise<{ success: boolean; message?: string }>;
   register: (name: string, email: string, password?: string) => Promise<{ success: boolean; message?: string; needsConfirmation?: boolean }>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<{ success: boolean; message?: string }>;
@@ -81,6 +84,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [oauthError, setOauthError] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashStr = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+      const hashParams = new URLSearchParams(hashStr);
+      const errCode = searchParams.get('error') || hashParams.get('error');
+      const errDesc =
+        searchParams.get('error_description') || hashParams.get('error_description');
+      if (errCode || errDesc) {
+        const cleanMessage =
+          errCode === 'access_denied'
+            ? 'Google sign-in was cancelled. You can try again or sign in with email and password.'
+            : (errDesc || errCode || 'Google sign-in could not be completed.').replace(/\+/g, ' ');
+        // Strip OAuth error params from URL cleanly without reloading
+        const cleanUrl = window.location.pathname;
+        window.history.replaceState({}, '', cleanUrl);
+        return cleanMessage;
+      }
+    } catch {
+      // Ignore malformed URLs
+    }
+    return null;
+  });
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash || '';
@@ -88,6 +115,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return false;
   });
+
+  const clearOauthError = useCallback(() => {
+    setOauthError(null);
+  }, []);
 
   // Verify and automatically synchronize customer profile with backend & Supabase
   const syncSupabaseUser = useCallback(async (authUser: any): Promise<User | null> => {
@@ -99,7 +130,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const isConfirmed = Boolean(authUser.email_confirmed_at || authUser.confirmed_at);
 
     try {
-      // 1. Primary path: Server-side idempotent profile creation/sync (handles brand-new Gmail/OAuth users seamlessly)
+      // 1. Primary path: Server-side idempotent profile creation/sync (handles brand-new Google/Gmail OAuth users seamlessly)
       try {
         const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
         if (headers.Authorization) {
@@ -116,16 +147,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const syncJson = await syncRes.json();
             if (syncJson?.success && syncJson.profile) {
               const p = syncJson.profile;
+              const rawShipping = p.shipping_address && typeof p.shipping_address === 'object' ? p.shipping_address : null;
+              let savedAddresses = Array.isArray(p.saved_addresses) ? p.saved_addresses : [];
+              // If server response didn't carry saved_addresses, hydrate from direct profile read
+              if (savedAddresses.length === 0) {
+                const fullProfile = await fetchCustomerProfile(p.id).catch(() => null);
+                if (fullProfile?.savedAddresses && fullProfile.savedAddresses.length > 0) {
+                  savedAddresses = fullProfile.savedAddresses;
+                }
+              }
+              const googleAvatar =
+                p.avatar_url ||
+                authUser.user_metadata?.avatar_url ||
+                authUser.user_metadata?.picture ||
+                '';
               const syncedUser: User = {
                 id: p.id,
-                name: p.full_name || p.email?.split('@')[0] || 'Customer',
+                name:
+                  p.full_name ||
+                  authUser.user_metadata?.full_name ||
+                  authUser.user_metadata?.name ||
+                  p.email?.split('@')[0] ||
+                  'Customer',
                 email: p.email || authUser.email || '',
                 avatar:
-                  p.avatar_url ||
+                  googleAvatar ||
                   (p.full_name || p.email || 'US').substring(0, 2).toUpperCase(),
                 role: String(p.role || '').trim().toLowerCase() === 'admin' ? 'admin' : 'customer',
                 phone: p.phone || undefined,
-                address: p.shipping_address || undefined,
+                address: rawShipping
+                  ? {
+                      street: rawShipping.streetArea || rawShipping.street || '',
+                      city: rawShipping.city || '',
+                      state: rawShipping.state || '',
+                      zipCode: rawShipping.pinCode || rawShipping.zipCode || '',
+                      country: rawShipping.country || 'India',
+                    }
+                  : undefined,
+                shippingAddress: rawShipping || undefined,
+                savedAddresses,
                 emailConfirmed: typeof syncJson.emailConfirmed === 'boolean' ? syncJson.emailConfirmed : isConfirmed,
               };
               setUser(syncedUser);
@@ -343,6 +403,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
+  // Google OAuth Sign-In via Supabase Auth (safe same-origin relative redirect)
+  const signInWithGoogle = async (
+    redirectPath = '/'
+  ): Promise<{ success: boolean; message?: string }> => {
+    setOauthError(null);
+    if (!isSupabase) {
+      return {
+        success: false,
+        message: 'Google Sign-In requires Supabase Authentication to be configured.',
+      };
+    }
+
+    try {
+      // Strictly validate redirectPath to prevent open redirects (only relative same-origin paths allowed)
+      const safeRelativePath =
+        typeof redirectPath === 'string' &&
+        redirectPath.startsWith('/') &&
+        !redirectPath.startsWith('//')
+          ? redirectPath
+          : '/';
+      const redirectTo =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}${safeRelativePath}`
+          : undefined;
+
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error) {
+        const msg = error.message || 'Unable to start Google sign-in.';
+        setOauthError(msg);
+        return { success: false, message: msg };
+      }
+
+      if (data?.url && typeof window !== 'undefined') {
+        window.location.assign(data.url);
+      }
+
+      return { success: true };
+    } catch (err: any) {
+      const msg = err?.message || 'Google sign-in could not be started.';
+      setOauthError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
   // Register handler
   const register = async (
     name: string,
@@ -540,7 +654,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin,
         isLoading,
         isPasswordRecovery,
+        oauthError,
+        clearOauthError,
         login,
+        signInWithGoogle,
         register,
         logout,
         forgotPassword,

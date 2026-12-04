@@ -14,6 +14,14 @@
   ],
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/router?__vercel_path=sitemap.xml"
+    },
+    {
+      "source": "/robots.txt",
+      "destination": "/api/router?__vercel_path=robots.txt"
+    },
+    {
       "source": "/api",
       "destination": "/api/router"
     },
@@ -86,6 +94,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/categories",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/play",
+      "destination": "/index.html"
+    },
+    {
       "source": "/cart",
       "destination": "/index.html"
     },
@@ -130,7 +146,7 @@
       "destination": "/index.html"
     },
     {
-      "source": "/((?!api/|api$|assets/|sw\\.js|registerSW\\.js|workbox|manifest|favicon|apple-touch|pwa-|\\.well-known).*)",
+      "source": "/((?!api/|api$|sitemap\\.xml$|robots\\.txt$|assets/|sw\\.js|registerSW\\.js|workbox|manifest|favicon|apple-touch|pwa-|\\.well-known).*)",
       "destination": "/index.html"
     }
   ]

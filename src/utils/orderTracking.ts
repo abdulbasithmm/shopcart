@@ -58,9 +58,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Pending Confirmation',
         badgeLabel: 'Pending Confirmation',
         color: 'amber',
-        bgClass: 'bg-amber-500/10',
-        textClass: 'text-amber-600',
-        borderClass: 'border-amber-500/30',
+        bgClass: 'bg-amber-50',
+        textClass: 'text-amber-800',
+        borderClass: 'border-amber-200',
         description: 'Your order has been saved and is awaiting store confirmation via WhatsApp.',
       };
     case 'confirmed':
@@ -69,9 +69,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Confirmed',
         badgeLabel: 'Confirmed',
         color: 'blue',
-        bgClass: 'bg-blue-500/10',
-        textClass: 'text-blue-500',
-        borderClass: 'border-blue-500/30',
+        bgClass: 'bg-blue-50',
+        textClass: 'text-blue-700',
+        borderClass: 'border-blue-200',
         description: 'Order confirmed and scheduled for fulfillment at warehouse.',
       };
     case 'processing':
@@ -80,9 +80,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Processing',
         badgeLabel: 'Processing',
         color: 'purple',
-        bgClass: 'bg-purple-500/10',
-        textClass: 'text-purple-500',
-        borderClass: 'border-purple-500/30',
+        bgClass: 'bg-purple-50',
+        textClass: 'text-purple-700',
+        borderClass: 'border-purple-200',
         description: 'Items are being picked, quality checked, and packaged.',
       };
     case 'shipped':
@@ -91,9 +91,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Shipped',
         badgeLabel: 'Shipped',
         color: 'blue',
-        bgClass: 'bg-sky-500/10',
-        textClass: 'text-sky-500',
-        borderClass: 'border-sky-500/30',
+        bgClass: 'bg-sky-50',
+        textClass: 'text-sky-700',
+        borderClass: 'border-sky-200',
         description: 'Package has left the fulfillment facility and is in transit.',
       };
     case 'out_for_delivery':
@@ -102,9 +102,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Out for Delivery',
         badgeLabel: 'Out for Delivery',
         color: 'amber',
-        bgClass: 'bg-emerald-500/10',
-        textClass: 'text-[#0b5c37]',
-        borderClass: 'border-[#0b5c37]/30',
+        bgClass: 'bg-emerald-50',
+        textClass: 'text-emerald-800',
+        borderClass: 'border-emerald-200',
         description: 'Courier has loaded your package on the delivery vehicle.',
       };
     case 'delivered':
@@ -113,9 +113,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Delivered',
         badgeLabel: 'Delivered',
         color: 'emerald',
-        bgClass: 'bg-emerald-500/10',
-        textClass: 'text-emerald-500',
-        borderClass: 'border-emerald-500/30',
+        bgClass: 'bg-emerald-50',
+        textClass: 'text-[#0b5c37]',
+        borderClass: 'border-emerald-200',
         description: 'Package handed to resident or left safely at delivery location.',
       };
     case 'cancelled':
@@ -124,9 +124,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Cancelled',
         badgeLabel: 'Cancelled',
         color: 'rose',
-        bgClass: 'bg-rose-500/10',
-        textClass: 'text-rose-500',
-        borderClass: 'border-rose-500/30',
+        bgClass: 'bg-rose-50',
+        textClass: 'text-rose-700',
+        borderClass: 'border-rose-200',
         description: 'This order was cancelled and will not be shipped.',
       };
     case 'refunded':
@@ -135,9 +135,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Refunded',
         badgeLabel: 'Refunded',
         color: 'slate',
-        bgClass: 'bg-slate-500/10',
-        textClass: 'text-slate-400',
-        borderClass: 'border-slate-500/30',
+        bgClass: 'bg-slate-100',
+        textClass: 'text-slate-700',
+        borderClass: 'border-slate-300',
         description: 'Payment was returned to the customer payment method.',
       };
   }

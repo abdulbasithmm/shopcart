@@ -300,8 +300,8 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
   if (!ENABLE_ORDER_TRACKING) {
     return (
-      <div className="min-h-[65vh] bg-slate-50/70 py-10 sm:py-16 px-4">
-        <div className="max-w-xl mx-auto bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-10 text-center space-y-5">
+      <div className="min-h-[65vh] bg-slate-50 py-10 sm:py-16 px-4">
+        <div className="max-w-xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-xl p-6 sm:p-10 text-center space-y-5">
           <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#0b5c37] flex items-center justify-center mx-auto">
             <MessageCircle className="w-7 h-7" />
           </div>
@@ -329,7 +329,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('shop')}
-              className="px-6 py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              className="px-6 py-3 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
             >
               Continue Shopping
             </button>
@@ -340,9 +340,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   }
 
   return (
-    <div className="min-h-[75vh] bg-slate-50/70 pb-16">
+    <div className="min-h-[75vh] bg-slate-50 pb-16">
       {/* Top Lookup Band */}
-      <section className="bg-white border-b border-slate-200">
+      <section className="bg-slate-50 border-b border-slate-200">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 sm:pt-8 sm:pb-10">
           {/* Breadcrumb */}
           <nav
@@ -356,7 +356,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             >
               Home
             </button>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
             <span className="text-slate-900 font-medium">Track Order</span>
           </nav>
 
@@ -380,7 +380,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="relative flex-1">
                 <Search
-                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -394,14 +394,14 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   placeholder="e.g. SC-2026-1042 or SC-TRK-..."
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-full min-h-[46px] pl-10 pr-10 py-2.5 bg-white text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0b5c37] focus:ring-2 focus:ring-[#0b5c37]/20 transition-all font-mono"
+                  className="w-full min-h-[46px] pl-10 pr-10 py-2.5 bg-slate-50 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] focus:ring-2 focus:ring-[#0b5c37]/20 transition-all font-mono"
                 />
                 {orderIdInput && (
                   <button
                     type="button"
                     onClick={handleClearInput}
                     aria-label="Clear order ID"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-900 rounded-md cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -411,7 +411,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               <button
                 type="submit"
                 disabled={isSearching}
-                className="min-h-[46px] px-6 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-offset-2"
+                className="min-h-[46px] px-6 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
               >
                 {isSearching ? (
                   <>
@@ -430,9 +430,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
           {/* Recent Orders Quick-Select for Signed-in / Local Orders */}
           {recentOrders.length > 0 && (
-            <div className="mt-5 pt-4 border-t border-slate-100">
+            <div className="mt-5 pt-4 border-t border-slate-200">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-medium text-slate-500 mr-1">Your recent orders:</span>
+                <span className="font-medium text-slate-600 mr-1">Your recent orders:</span>
                 {recentOrders.map((ord) => {
                   const isActive =
                     trackedOrder?.order_number &&
@@ -443,14 +443,14 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                       key={ord.id || ord.order_number}
                       type="button"
                       onClick={() => handleQuickSelect(ord.order_number)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] ${
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                         isActive
                           ? 'bg-[#0b5c37] border-[#0b5c37] text-white font-semibold'
-                          : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50 font-medium'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400 hover:bg-slate-100 font-medium'
                       }`}
                     >
                       <span className="font-mono">{ord.order_number}</span>
-                      <span className={isActive ? 'text-emerald-100' : 'text-slate-400'}>·</span>
+                      <span className={isActive ? 'text-emerald-800' : 'text-slate-500'}>·</span>
                       <span className={isActive ? 'text-emerald-50' : 'text-slate-600'}>
                         {meta.badgeLabel}
                       </span>
@@ -474,17 +474,17 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-2.5">
-                <div className="h-4 w-32 bg-slate-200 rounded" />
-                <div className="h-7 w-64 bg-slate-200 rounded" />
-                <div className="h-3.5 w-80 max-w-full bg-slate-100 rounded" />
+                <div className="h-4 w-32 bg-slate-100 rounded" />
+                <div className="h-7 w-64 bg-slate-100 rounded" />
+                <div className="h-3.5 w-80 max-w-full bg-slate-50 rounded" />
               </div>
               <div className="h-10 w-32 bg-slate-100 rounded-lg" />
             </div>
-            <div className="pt-6 border-t border-slate-100 grid grid-cols-5 gap-4">
+            <div className="pt-6 border-t border-slate-200 grid grid-cols-5 gap-4">
               {Array.from({ length: 5 }).map((_, idx) => (
                 <div key={idx} className="space-y-2">
-                  <div className="h-8 w-8 rounded-full bg-slate-200 mx-auto" />
-                  <div className="h-3 w-16 bg-slate-100 rounded mx-auto" />
+                  <div className="h-8 w-8 rounded-full bg-slate-100 mx-auto" />
+                  <div className="h-3 w-16 bg-slate-50 rounded mx-auto" />
                 </div>
               ))}
             </div>
@@ -498,7 +498,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8"
           >
             <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-lg bg-rose-50 text-rose-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
                 <AlertCircle className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0">
@@ -529,7 +529,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('contact')}
-                    className="min-h-[42px] px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                   >
                     Contact Customer Support
                   </button>
@@ -549,9 +549,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   <div
                     className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
                       isCancelledOrRefunded
-                        ? 'text-rose-700'
+                        ? 'text-rose-600'
                         : isDelivered
-                          ? 'text-emerald-700'
+                          ? 'text-[#0b5c37]'
                           : 'text-[#0b5c37]'
                     }`}
                   >
@@ -576,28 +576,28 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                           handleCopy(trackedOrder.order_number, 'order', 'Order ID')
                         }
                         aria-label="Copy order number"
-                        className="p-1 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                        className="p-1 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                       >
                         {copiedField === 'order' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <Check className="w-3.5 h-3.5 text-[#0b5c37]" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
                       </button>
                     </span>
-                    <span className="text-slate-300" aria-hidden="true">·</span>
+                    <span className="text-slate-400" aria-hidden="true">·</span>
                     <span className="tabular-nums">
                       Placed {formatShortDate(trackedOrder.created_at)}
                     </span>
                     {trackedOrder.carrier && (
                       <>
-                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <span className="text-slate-400" aria-hidden="true">·</span>
                         <span>{trackedOrder.carrier}</span>
                       </>
                     )}
                     {trackedOrder.tracking_number && (
                       <>
-                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <span className="text-slate-400" aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1">
                           <span>Tracking</span>
                           <span className="font-mono text-slate-900">
@@ -613,10 +613,10 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                               )
                             }
                             aria-label="Copy tracking number"
-                            className="p-1 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                            className="p-1 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                           >
                             {copiedField === 'tracking' ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <Check className="w-3.5 h-3.5 text-[#0b5c37]" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
@@ -637,7 +637,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                       )
                     }
                     disabled={isRefreshing}
-                    className="min-h-[42px] px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="min-h-[42px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
@@ -650,16 +650,16 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               {/* 2. Progress Stepper or Halted Notice */}
               <div className="mt-8">
                 {isCancelledOrRefunded ? (
-                  <div className="p-4 rounded-lg bg-rose-50/70 border border-rose-200 flex items-start gap-3">
-                    {renderStatusIcon(normalizedStatus, 'w-5 h-5 text-rose-700 shrink-0 mt-0.5')}
-                    <div className="text-sm text-rose-900">
-                      <p className="font-semibold">
+                  <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-3">
+                    {renderStatusIcon(normalizedStatus, 'w-5 h-5 text-rose-600 shrink-0 mt-0.5')}
+                    <div className="text-sm text-rose-800">
+                      <p className="font-semibold text-slate-900">
                         {normalizedStatus === 'refunded'
                           ? 'This order has been refunded.'
                           : 'This order was cancelled and will not be shipped.'}
                       </p>
                       {isFullDetails && trackedOrder.cancellation_reason && (
-                        <p className="mt-1 text-xs text-rose-800">
+                        <p className="mt-1 text-xs text-rose-700">
                           Reason: {trackedOrder.cancellation_reason}
                         </p>
                       )}
@@ -695,8 +695,8 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                               isCompleted
                                 ? 'bg-[#0b5c37] border-[#0b5c37] text-white'
                                 : isCurrent
-                                  ? 'bg-white border-[#0b5c37] text-[#0b5c37]'
-                                  : 'bg-white border-slate-200 text-slate-400'
+                                  ? 'bg-slate-50 border-[#0b5c37] text-[#0b5c37]'
+                                  : 'bg-slate-50 border-slate-200 text-slate-500'
                             }`}
                           >
                             {isCompleted ? (
@@ -711,7 +711,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                           <div className="sm:text-center min-w-0">
                             <p
                               className={`text-xs font-semibold ${
-                                isUpcoming ? 'text-slate-400' : 'text-slate-900'
+                                isUpcoming ? 'text-slate-500' : 'text-slate-900'
                               }`}
                             >
                               {milestone.label}
@@ -769,9 +769,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                             className={`absolute left-0 top-1 w-3.5 h-3.5 rounded-full border-2 ${
                               isLatest
                                 ? evtStatus === 'cancelled' || evtStatus === 'refunded'
-                                  ? 'bg-rose-600 border-rose-600'
+                                  ? 'bg-rose-500 border-rose-500'
                                   : 'bg-[#0b5c37] border-[#0b5c37]'
-                                : 'bg-white border-slate-300'
+                                : 'bg-slate-50 border-slate-300'
                             }`}
                           />
 
@@ -797,7 +797,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                             )}
                             {evt.location && (
                               <p className="text-xs text-slate-500 inline-flex items-center gap-1 pt-0.5">
-                                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                <MapPin className="w-3 h-3 text-slate-500 shrink-0" />
                                 <span>{evt.location}</span>
                               </p>
                             )}
@@ -810,7 +810,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               </div>
 
               {/* Right Column: Order Summary (Owner/Admin) OR Privacy Notice (Guest) */}
-              <div className="lg:col-span-5 p-6 sm:p-8 bg-slate-50/40">
+              <div className="lg:col-span-5 p-6 sm:p-8 bg-slate-50">
                 {isFullDetails ? (
                   <div className="space-y-6">
                     <div>
@@ -829,10 +829,10 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                                 <img
                                   src={item.product_image}
                                   alt={item.product_name}
-                                  className="w-11 h-11 rounded-md object-cover bg-white border border-slate-200 shrink-0"
+                                  className="w-11 h-11 rounded-md object-cover bg-slate-50 border border-slate-200 shrink-0"
                                 />
                               ) : (
-                                <div className="w-11 h-11 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                                <div className="w-11 h-11 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-500 shrink-0">
                                   <Package className="w-4 h-4" />
                                 </div>
                               )}
@@ -840,7 +840,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                                 <p className="text-xs font-semibold text-slate-900 truncate">
                                   {item.product_name}
                                 </p>
-                                <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                                <p className="text-[11px] text-slate-600 tabular-nums mt-0.5">
                                   Qty {item.quantity}
                                   {item.selected_color ? ` · ${item.selected_color}` : ''}
                                   {item.selected_size ? ` · ${item.selected_size}` : ''}
@@ -853,7 +853,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                           ))}
                         </ul>
                       ) : (
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-600">
                           Item breakdown is available in your account order history.
                         </p>
                       )}
@@ -874,7 +874,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                           </dd>
                         </div>
                         {trackedOrder.discount_amount > 0 && (
-                          <div className="flex items-center justify-between text-emerald-700">
+                          <div className="flex items-center justify-between text-[#0b5c37]">
                             <dt>Discount</dt>
                             <dd className="tabular-nums font-medium">
                               −{formatPrice(trackedOrder.discount_amount)}
@@ -883,7 +883,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                         )}
                         <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
                           <dt>Total</dt>
-                          <dd className="tabular-nums">
+                          <dd className="tabular-nums text-[#0b5c37]">
                             {formatPrice(trackedOrder.total_amount)}
                           </dd>
                         </div>
@@ -922,7 +922,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigate('account', { tab: 'orders' })}
-                        className="font-semibold text-[#0b5c37] hover:underline cursor-pointer"
+                        className="font-semibold text-[#0b5c37] hover:text-[#08482b] hover:underline cursor-pointer"
                       >
                         Manage in Your Orders
                       </button>
@@ -970,7 +970,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigate('contact')}
-                        className="w-full min-h-[42px] px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        className="w-full min-h-[42px] px-4 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                       >
                         Contact Support About This Order
                       </button>
@@ -991,7 +991,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 Where to find your Order ID
               </h2>
               <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                Look for the reference starting with <span className="font-mono font-medium text-slate-800">SC-</span> in your checkout confirmation screen, WhatsApp receipt, or Account order history.
+                Look for the reference starting with <span className="font-mono font-medium text-slate-900">SC-</span> in your checkout confirmation screen, WhatsApp receipt, or Account order history.
               </p>
             </div>
             <div className="p-6">

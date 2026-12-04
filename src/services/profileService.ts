@@ -131,9 +131,16 @@ export async function updateCustomerProfile(userId: string, updates: Partial<Use
       .eq('id', userId);
 
     if (error) {
-      // If preferred_language column has not yet been migrated on live DB, retry without it so other profile fields still persist
+      let retried = false;
       if (updates.preferredLanguage !== undefined && error.message?.includes('preferred_language')) {
         delete payload.preferred_language;
+        retried = true;
+      }
+      if (updates.savedAddresses !== undefined && error.message?.includes('saved_addresses')) {
+        delete payload.saved_addresses;
+        retried = true;
+      }
+      if (retried) {
         const { error: retryErr } = await supabase.from('profiles').update(payload).eq('id', userId);
         if (!retryErr) return true;
       }
@@ -149,7 +156,7 @@ export async function updateCustomerProfile(userId: string, updates: Partial<Use
 }
 
 /**
- * Add a new saved address to the customer profile
+ * Add a new saved address to the customer profile (deduplicating identical address entries)
  */
 export async function addCustomerSavedAddress(
   userId: string,
@@ -159,18 +166,36 @@ export async function addCustomerSavedAddress(
     const profile = await fetchCustomerProfile(userId);
     const existing = profile?.savedAddresses || [];
 
-    const addressId = `addr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    const norm = (v?: string) => (v || '').trim().toLowerCase();
+    const existingMatch = existing.find(
+      (a) =>
+        norm(a.flatHouseNumber || a.houseBuilding) === norm(newAddr.flatHouseNumber || newAddr.houseBuilding) &&
+        norm(a.streetArea || a.street) === norm(newAddr.streetArea || newAddr.street) &&
+        norm(a.city) === norm(newAddr.city) &&
+        norm(a.pinCode || a.postalCode) === norm(newAddr.pinCode || newAddr.postalCode)
+    );
+
     const isFirst = existing.length === 0;
-    const shouldBeDefault = newAddr.isDefault ?? isFirst;
+    const shouldBeDefault = newAddr.isDefault ?? (existingMatch ? existingMatch.isDefault : isFirst);
 
     const formattedAddress: SavedAddress = {
       ...newAddr,
-      id: addressId,
+      id: existingMatch?.id || `addr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       isDefault: shouldBeDefault,
     };
 
-    const updatedList = existing.map((a) => (shouldBeDefault ? { ...a, isDefault: false } : a));
-    updatedList.push(formattedAddress);
+    const updatedList = existingMatch
+      ? existing.map((a) =>
+          a.id === existingMatch.id
+            ? formattedAddress
+            : shouldBeDefault
+              ? { ...a, isDefault: false }
+              : a
+        )
+      : [
+          ...existing.map((a) => (shouldBeDefault ? { ...a, isDefault: false } : a)),
+          formattedAddress,
+        ];
 
     const ok = await updateCustomerProfile(userId, {
       savedAddresses: updatedList,

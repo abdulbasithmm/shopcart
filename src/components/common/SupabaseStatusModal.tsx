@@ -376,35 +376,35 @@ NOTIFY pgrst, 'reload schema';`;
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div className="relative w-full max-w-2xl bg-slate-50 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white border-b border-slate-800">
+        <div className="flex items-center justify-between px-6 py-4 bg-slate-50 text-slate-900 border-b border-slate-200">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md">
               <Database className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-white tracking-tight">Supabase Backend Manager</h2>
+                <h2 className="text-base font-bold text-slate-900 tracking-tight">Supabase Backend Manager</h2>
                 {isConnected ? (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300 bg-emerald-950/90 px-2.5 py-0.5 rounded-full border border-emerald-600/60 shadow-xs">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0b5c37] bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                     <span className="w-2 h-2 rounded-full bg-emerald-400" />
                     LIVE SUPABASE
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-300 bg-amber-950/90 px-2.5 py-0.5 rounded-full border border-amber-600/60 shadow-xs">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                     <span className="w-2 h-2 rounded-full bg-amber-400" />
                     LOCAL STORAGE FALLBACK
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400">PostgreSQL Database, Auth, Cart Sync, Orders &amp; RLS Architecture</p>
+              <p className="text-xs text-slate-500">PostgreSQL Database, Auth, Cart Sync, Orders &amp; RLS Architecture</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -417,7 +417,7 @@ NOTIFY pgrst, 'reload schema';`;
             className={`pb-2.5 px-1 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'connection'
                 ? 'border-[#0b5c37] text-[#0b5c37]'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             Connection Setup
@@ -432,7 +432,7 @@ NOTIFY pgrst, 'reload schema';`;
             className={`pb-2.5 px-1 border-b-2 cursor-pointer transition-colors whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'diagnostics'
                 ? 'border-[#0b5c37] text-[#0b5c37]'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -443,7 +443,7 @@ NOTIFY pgrst, 'reload schema';`;
             className={`pb-2.5 px-1 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'tables'
                 ? 'border-[#0b5c37] text-[#0b5c37]'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             Database Entities (12)
@@ -453,7 +453,7 @@ NOTIFY pgrst, 'reload schema';`;
             className={`pb-2.5 px-1 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'auth'
                 ? 'border-[#0b5c37] text-[#0b5c37]'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             Auth &amp; RBAC
@@ -463,7 +463,7 @@ NOTIFY pgrst, 'reload schema';`;
             className={`pb-2.5 px-1 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'sql'
                 ? 'border-[#0b5c37] text-[#0b5c37]'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             Migration SQL
@@ -479,20 +479,20 @@ NOTIFY pgrst, 'reload schema';`;
               <div
                 className={`p-4 rounded-xl border flex items-start gap-3 ${
                   isConnected
-                    ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
-                    : 'bg-amber-50/80 border-amber-200 text-amber-950'
+                    ? 'bg-emerald-50 border-emerald-200 text-slate-900'
+                    : 'bg-amber-50 border-amber-200 text-slate-900'
                 }`}
               >
                 {isConnected ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-5 h-5 text-[#0b5c37] shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 )}
                 <div className="text-xs space-y-1">
                   <p className="font-bold flex items-center gap-2">
                     <span>Current Operational Mode:</span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
-                      isConnected ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+                      isConnected ? 'bg-[#0b5c37] text-white' : 'bg-amber-600 text-white'
                     }`}>
                       {isConnected ? 'LIVE SUPABASE (POSTGRESQL)' : 'LOCAL STORAGE FALLBACK'}
                     </span>
@@ -508,15 +508,15 @@ NOTIFY pgrst, 'reload schema';`;
               {/* Ping / Test status */}
               {testResult && (
                 <div className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs ${
-                  testResult.success ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'
+                  testResult.success ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'
                 }`}>
                   {testResult.success ? (
-                    <CheckCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCheck className="w-4 h-4 text-[#0b5c37] shrink-0 mt-0.5" />
                   ) : (
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   )}
                   <div>
-                    <span className="font-bold">{testResult.success ? 'Database Query Succeeded: ' : 'Database Query Failed: '}</span>
+                    <span className="font-bold text-slate-900">{testResult.success ? 'Database Query Succeeded: ' : 'Database Query Failed: '}</span>
                     <span>{testResult.message}</span>
                   </div>
                 </div>
@@ -534,10 +534,10 @@ NOTIFY pgrst, 'reload schema';`;
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
                     placeholder="https://xyzcompany.supabase.co"
-                    className="w-full px-3.5 py-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37] font-mono text-slate-900"
+                    className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0b5c37]/25 focus:border-[#0b5c37] font-mono text-slate-900 placeholder:text-slate-400"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Found in your Supabase Dashboard under <strong>Project Settings &gt; API &gt; Project URL</strong>.
+                    Found in your Supabase Dashboard under <strong className="text-slate-600">Project Settings &gt; API &gt; Project URL</strong>.
                   </p>
                 </div>
 
@@ -551,13 +551,13 @@ NOTIFY pgrst, 'reload schema';`;
                     value={keyInput}
                     onChange={(e) => setKeyInput(e.target.value)}
                     placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                    className="w-full px-3.5 py-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37] font-mono text-slate-900"
+                    className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0b5c37]/25 focus:border-[#0b5c37] font-mono text-slate-900 placeholder:text-slate-400"
                   />
                   <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
                     <span>
-                      Found under <strong>Project Settings &gt; API &gt; anon public</strong>.
+                      Found under <strong className="text-slate-600">Project Settings &gt; API &gt; anon public</strong>.
                     </span>
-                    <span className="text-emerald-700 font-medium flex items-center gap-1">
+                    <span className="text-[#0b5c37] font-medium flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5" /> Client Safe (No service_role required)
                     </span>
                   </div>
@@ -577,7 +577,7 @@ NOTIFY pgrst, 'reload schema';`;
                     type="button"
                     onClick={handleTestClick}
                     disabled={testing}
-                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg border border-slate-300 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                    className="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-900 text-xs font-bold rounded-lg border border-slate-200 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${testing ? 'animate-spin' : ''}`} />
                     <span>Test Query Live Table</span>
@@ -587,7 +587,7 @@ NOTIFY pgrst, 'reload schema';`;
                     <button
                       type="button"
                       onClick={handleDisconnect}
-                      className="px-4 py-2.5 border border-slate-300 hover:bg-rose-50 hover:text-rose-700 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer ml-auto"
+                      className="px-4 py-2.5 border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 text-slate-600 text-xs font-semibold rounded-lg transition-colors cursor-pointer ml-auto"
                     >
                       Disconnect (Reset to Demo)
                     </button>
@@ -597,12 +597,12 @@ NOTIFY pgrst, 'reload schema';`;
 
               {/* Quick 3-Step Setup helper */}
               <div className="pt-4 border-t border-slate-200">
-                <h4 className="text-xs font-bold text-slate-800 mb-2">How to Connect Your Existing Project:</h4>
+                <h4 className="text-xs font-bold text-slate-900 mb-2">How to Connect Your Existing Project:</h4>
                 <ol className="text-xs text-slate-600 space-y-1.5 list-decimal list-inside">
                   <li>Log in to your existing project at <a href="https://supabase.com" target="_blank" rel="noreferrer" className="text-[#0b5c37] hover:underline inline-flex items-center gap-0.5">supabase.com <ExternalLink className="w-3 h-3 inline" /></a></li>
-                  <li>Copy and run the SQL from the <strong>Migration SQL</strong> tab in your Supabase SQL Editor if tables haven&apos;t been created yet.</li>
-                  <li>Copy your <strong>Project URL</strong> and <strong>anon key</strong> from <strong>Project Settings &gt; API</strong>, and paste them above.</li>
-                  <li>Click <strong>Save &amp; Connect Live</strong>.</li>
+                  <li>Copy and run the SQL from the <strong className="text-slate-900">Migration SQL</strong> tab in your Supabase SQL Editor if tables haven&apos;t been created yet.</li>
+                  <li>Copy your <strong className="text-slate-900">Project URL</strong> and <strong className="text-slate-900">anon key</strong> from <strong className="text-slate-900">Project Settings &gt; API</strong>, and paste them above.</li>
+                  <li>Click <strong className="text-slate-900">Save &amp; Connect Live</strong>.</li>
                 </ol>
               </div>
             </div>
@@ -632,35 +632,35 @@ NOTIFY pgrst, 'reload schema';`;
               </div>
 
               {diagnosticsLatency !== null && (
-                <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                  <Clock className="w-4 h-4 text-emerald-600" />
-                  <span>Round-Trip Query Latency: <strong>{diagnosticsLatency} ms</strong></span>
+                <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200">
+                  <Clock className="w-4 h-4 text-[#0b5c37]" />
+                  <span>Round-Trip Query Latency: <strong className="text-slate-900">{diagnosticsLatency} ms</strong></span>
                 </div>
               )}
 
               {diagnosticsResults ? (
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white text-xs">
+                <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white text-xs">
                   {diagnosticsResults.map((t, idx) => (
-                    <div key={idx} className="p-3 flex items-start justify-between gap-3 hover:bg-slate-50">
+                    <div key={idx} className="p-3 flex items-start justify-between gap-3 hover:bg-slate-100">
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-slate-900">{t.name}</span>
-                          <span className="text-[10px] text-slate-400 font-semibold px-1.5 py-0.5 rounded bg-slate-100">
+                          <span className="text-[10px] text-slate-600 font-semibold px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200">
                             {t.category}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500">{t.message}</p>
+                        <p className="text-[11px] text-slate-600">{t.message}</p>
                       </div>
 
                       <div className="shrink-0">
                         {t.status === 'passed' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Verified
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#0b5c37] border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3 text-[#0b5c37]" /> Verified
                           </span>
                         )}
                         {t.status === 'rls_restricted' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                            <Lock className="w-3 h-3 text-blue-600" /> RLS Isolated
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                            <Lock className="w-3 h-3 text-sky-600" /> RLS Isolated
                           </span>
                         )}
                         {t.status === 'error' && (
@@ -673,8 +673,8 @@ NOTIFY pgrst, 'reload schema';`;
                   ))}
                 </div>
               ) : (
-                <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
-                  Click <strong>&quot;Run Audit&quot;</strong> above to execute a live query check across all 12 database tables.
+                <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl bg-white/80">
+                  Click <strong className="text-slate-900">&quot;Run Audit&quot;</strong> above to execute a live query check across all 12 database tables.
                 </div>
               )}
             </div>
@@ -688,83 +688,83 @@ NOTIFY pgrst, 'reload schema';`;
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
                     <ShoppingBag className="w-4 h-4 text-[#0b5c37]" />
                     products &amp; categories
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Contains catalog items, specs, variants, and categories. Public read-only for active items; admin write.
                   </p>
                 </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
-                    <Layers className="w-4 h-4 text-blue-600" />
+                    <Layers className="w-4 h-4 text-sky-600" />
                     inventory
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    Real-time stock tracking. Deducted atomically during checkout with PostgreSQL function <code className="text-[#08482b]">deduct_product_inventory</code>.
+                  <p className="text-[11px] text-slate-600">
+                    Real-time stock tracking. Deducted atomically during checkout with PostgreSQL function <code className="text-[#0b5c37]">deduct_product_inventory</code>.
                   </p>
                 </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
-                    <Users className="w-4 h-4 text-emerald-600" />
+                    <Users className="w-4 h-4 text-[#0b5c37]" />
                     profiles &amp; auth
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    Auto-created on user registration via PostgreSQL trigger <code className="text-[#08482b]">handle_new_user</code>. Customer-only access.
+                  <p className="text-[11px] text-slate-600">
+                    Auto-created on user registration via PostgreSQL trigger <code className="text-[#0b5c37]">handle_new_user</code>. Customer-only access.
                   </p>
                 </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
                     <ShoppingBag className="w-4 h-4 text-violet-600" />
                     carts &amp; cart_items
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Persists active cart and saved-for-later items for authenticated users across multiple devices.
                   </p>
                 </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 sm:col-span-2">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1 sm:col-span-2">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
-                    <ShieldCheck className="w-4 h-4 text-amber-600" />
+                    <ShieldCheck className="w-4 h-4 text-amber-400" />
                     orders, order_items &amp; payment_records
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Creates order record, itemized pricing snapshots, and payment verification records during checkout. RLS restricts access to customer&apos;s own orders.
                   </p>
                 </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 sm:col-span-2">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1 sm:col-span-2">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
                     <MessageSquare className="w-4 h-4 text-[#0b5c37]" />
                     reviews (Product Reviews &amp; Ratings)
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Stores authenticated customer reviews (1–5 stars), verified purchase badges, review comments, and helpful votes in Supabase. Public read; authenticated customer submit.
                   </p>
                 </div>
 
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 sm:col-span-2">
+                <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1 sm:col-span-2">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
                     <Heart className="w-4 h-4 text-rose-600" />
                     wishlist (Customer Private Wishlist)
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-600">
                     Stores customers&apos; private saved items in Supabase with RLS enforcement. Only the authenticated customer can view, add, or remove their own wishlist products.
                   </p>
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-900 text-white rounded-xl space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+              <div className="p-4 bg-slate-50 border border-slate-200 text-slate-900 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0b5c37]">
                   <Lock className="w-3.5 h-3.5" /> Row Level Security (RLS) Guarantee
                 </div>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  Every table has RLS enforced: Customers can only query and mutate their own profile, cart, and orders. The secret <code className="text-emerald-400">service_role</code> key is never exposed in the browser frontend.
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Every table has RLS enforced: Customers can only query and mutate their own profile, cart, and orders. The secret <code className="text-[#0b5c37]">service_role</code> key is never exposed in the browser frontend.
                 </p>
               </div>
             </div>
@@ -773,41 +773,41 @@ NOTIFY pgrst, 'reload schema';`;
           {/* TAB 4: AUTH & RBAC */}
           {activeTab === 'auth' && (
             <div className="space-y-4">
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+              <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-2 text-xs">
                 <div className="flex items-center gap-2 font-bold text-slate-900">
                   <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
                   <span>Supabase Authentication &amp; RBAC Architecture</span>
                 </div>
                 <p className="text-slate-600 leading-relaxed text-[11px]">
-                  Shop Cart integrates native Supabase Auth for Customer Registration, Password Sign-In, Password Recovery, and Email Verification. All authenticated identities are bound to the <code className="bg-slate-200 px-1 rounded font-mono">public.profiles</code> table via trigger.
+                  Shop Cart integrates native Supabase Auth for Customer Registration, Password Sign-In, Google OAuth, Password Recovery, and Email Verification. All authenticated identities are bound to the <code className="bg-slate-50 border border-slate-200 px-1 rounded font-mono text-[#0b5c37]">public.profiles</code> table via trigger.
                 </p>
               </div>
 
               <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">Auth Features Supported</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">Auth Features Supported</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700">
                   <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
                     <span>Customer Registration (Email + Password)</span>
                   </div>
                   <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Secure Sign In &amp; Session Management</span>
+                    <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                    <span>Google OAuth &amp; Session Management</span>
                   </div>
                   <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
                     <span>Email Verification &amp; Resend Link</span>
                   </div>
                   <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
                     <span>Forgot &amp; Reset Password Flows</span>
                   </div>
                   <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
                     <span>Customer Profile &amp; Address Sync</span>
                   </div>
                   <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
                     <span>Admin RBAC (public.profiles.role = &apos;admin&apos;)</span>
                   </div>
                 </div>
@@ -822,11 +822,11 @@ NOTIFY pgrst, 'reload schema';`;
               <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <h4 className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-emerald-600" />
+                    <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#0b5c37]" />
                       Quick Fix: Products &quot;images&quot; Column &amp; PostgREST Cache
                     </h4>
-                    <p className="text-[11px] text-emerald-800 mt-0.5">
+                    <p className="text-[11px] text-slate-600 mt-0.5">
                       If adding/editing products returns <em>&quot;Could not find the &apos;images&apos; column in the schema cache&quot;</em>, run this 3-line SQL or click Reload Schema Cache:
                     </p>
                   </div>
@@ -834,16 +834,16 @@ NOTIFY pgrst, 'reload schema';`;
                     <button
                       type="button"
                       onClick={handleCopyImagesFixSql}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-md text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-900 border border-slate-200 rounded-md text-[11px] font-bold transition-colors cursor-pointer"
                     >
-                      {copiedImagesFix ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                      {copiedImagesFix ? <Check className="w-3 h-3 text-[#0b5c37]" /> : <Copy className="w-3 h-3" />}
                       <span>{copiedImagesFix ? 'Copied SQL!' : 'Copy 3-Line SQL'}</span>
                     </button>
                     <button
                       type="button"
                       disabled={isReloadingCache}
                       onClick={handleReloadSchemaCache}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0b5c37] hover:bg-[#074728] text-white rounded-md text-[11px] font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3 h-3 ${isReloadingCache ? 'animate-spin' : ''}`} />
                       <span>{isReloadingCache ? 'Reloading...' : 'Reload Cache'}</span>
@@ -851,10 +851,10 @@ NOTIFY pgrst, 'reload schema';`;
                   </div>
                 </div>
 
-                <div className="p-2.5 bg-slate-900 text-emerald-400 font-mono text-[10px] rounded-lg overflow-x-auto leading-relaxed border border-emerald-900/40">
+                <div className="p-2.5 bg-slate-50 text-[#0b5c37] font-mono text-[10px] rounded-lg overflow-x-auto leading-relaxed border border-slate-200">
                   <p>ALTER TABLE public.products ADD COLUMN IF NOT EXISTS images JSONB DEFAULT &apos;[]&apos;::jsonb NOT NULL;</p>
                   <p>ALTER TABLE public.products ADD COLUMN IF NOT EXISTS image_url TEXT;</p>
-                  <p className="text-white">NOTIFY pgrst, &apos;reload schema&apos;;</p>
+                  <p className="text-slate-900">NOTIFY pgrst, &apos;reload schema&apos;;</p>
                 </div>
               </div>
 
@@ -867,11 +867,11 @@ NOTIFY pgrst, 'reload schema';`;
                 </div>
                 <button
                   onClick={handleCopySqlScript}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                 >
                   {copiedSql ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-white" />
+                      <Check className="w-3.5 h-3.5 text-slate-900" />
                       <span>Copied!</span>
                     </>
                   ) : (
@@ -883,10 +883,10 @@ NOTIFY pgrst, 'reload schema';`;
                 </button>
               </div>
 
-              <div className="p-3 bg-slate-900 text-slate-300 rounded-xl font-mono text-[11px] max-h-60 overflow-y-auto space-y-2 border border-slate-800">
-                <p className="text-emerald-400">-- ========================================================</p>
-                <p className="text-emerald-400">-- SHOP CART POSTGRESQL SCHEMA &amp; RLS POLICIES (12 ENTITIES)</p>
-                <p className="text-emerald-400">-- ========================================================</p>
+              <div className="p-3 bg-slate-50 text-slate-600 rounded-xl font-mono text-[11px] max-h-60 overflow-y-auto space-y-2 border border-slate-200">
+                <p className="text-[#0b5c37]">-- ========================================================</p>
+                <p className="text-[#0b5c37]">-- SHOP CART POSTGRESQL SCHEMA &amp; RLS POLICIES (12 ENTITIES)</p>
+                <p className="text-[#0b5c37]">-- ========================================================</p>
                 <p>1. profiles &amp; handle_new_user trigger</p>
                 <p>2. categories &amp; products (with JSONB specs &amp; variants)</p>
                 <p>3. inventory &amp; deduct_product_inventory atomic function</p>
@@ -895,7 +895,7 @@ NOTIFY pgrst, 'reload schema';`;
                 <p>6. payment_records &amp; order_shipment_updates</p>
                 <p>7. reviews (star ratings &amp; helpful votes)</p>
                 <p>8. wishlist (customer private saved list)</p>
-                <p className="text-slate-500">-- Click &quot;Copy Migration SQL&quot; to copy the full 1,176-line production schema.</p>
+                <p className="text-slate-500">-- Click &quot;Copy Migration SQL&quot; to copy the full production schema.</p>
               </div>
             </div>
           )}

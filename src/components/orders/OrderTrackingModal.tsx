@@ -104,31 +104,31 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5 overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full border border-slate-200 shadow-2xl my-3 sm:my-6 overflow-hidden flex flex-col max-h-[94vh] animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5 overflow-y-auto animate-in fade-in duration-200">
+      <div className="bg-slate-50 rounded-2xl sm:rounded-3xl max-w-3xl w-full border border-slate-200 shadow-2xl my-3 sm:my-6 overflow-hidden flex flex-col max-h-[94vh] animate-in zoom-in-95 duration-200">
         {/* 1. Modal Top Bar */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 text-slate-900 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md shadow-emerald-900/10">
+            <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md">
               <Truck className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs uppercase font-mono tracking-wider font-bold text-emerald-500">
+                <span className="text-xs uppercase font-mono tracking-wider font-bold text-[#0b5c37]">
                   Order Tracking
                 </span>
                 <span className="text-slate-500">•</span>
-                <span className="text-xs text-slate-300">Placed on {orderDate}</span>
+                <span className="text-xs text-slate-600">Placed on {orderDate}</span>
               </div>
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <span>#{order.order_number}</span>
                 <button
                   type="button"
                   onClick={() => handleCopy(order.order_number, 'orderId')}
-                  className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  className="text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                   title="Copy Order ID"
                 >
-                  {copiedOrderId ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedOrderId ? <Check className="w-4 h-4 text-[#0b5c37]" /> : <Copy className="w-4 h-4" />}
                 </button>
               </h2>
             </div>
@@ -136,64 +136,64 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-2 text-slate-500 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* 2. Scrollable Body Content */}
-        <div className="p-3.5 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 text-slate-800 flex-1">
-          {/* A. Estimated Delivery Banner (Amazon-Style) */}
-          <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 sm:gap-4">
+        <div className="p-3.5 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 text-slate-700 flex-1">
+          {/* A. Estimated Delivery Banner */}
+          <div className="bg-white text-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 sm:gap-4">
             <div>
               <div className="flex items-center gap-2">
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                     isDelivered
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      ? 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
                       : isCancelled || isRefunded
-                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                      : 'bg-emerald-500/20 text-emerald-400 border border-[#0b5c37]/30'
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
                   }`}
                 >
                   {statusMeta.label}
                 </span>
-                <span className="text-xs text-slate-400">Carrier: {carrierName}</span>
+                <span className="text-xs text-slate-500">Carrier: {carrierName}</span>
               </div>
 
-              <h3 className="text-xl sm:text-2xl font-black tracking-tight text-white mt-1">
+              <h3 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 mt-1">
                 {isCancelled
                   ? 'Order Cancelled'
                   : isRefunded
                   ? 'Payment Refunded'
                   : deliveryInfo.headline}
               </h3>
-              <p className="text-xs text-slate-300 mt-0.5">
+              <p className="text-xs text-slate-600 mt-0.5">
                 {isCancelled || isRefunded ? statusMeta.description : deliveryInfo.subtext}
               </p>
             </div>
 
             {/* Tracking Number Tag */}
-            <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-700/80 shrink-0 text-right">
-              <span className="text-[10px] text-slate-400 uppercase font-mono block">Tracking Number</span>
+            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shrink-0 text-right">
+              <span className="text-[10px] text-slate-500 uppercase font-mono block">Tracking Number</span>
               <div className="flex items-center gap-2 mt-0.5">
-                <span className="font-mono text-xs font-bold text-emerald-500">{trackingNum}</span>
+                <span className="font-mono text-xs font-bold text-[#0b5c37]">{trackingNum}</span>
                 <button
                   type="button"
                   onClick={() => handleCopy(trackingNum, 'tracking')}
-                  className="p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  className="p-1 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                   title="Copy Tracking Number"
                 >
-                  {copiedTracking ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedTracking ? <Check className="w-3.5 h-3.5 text-[#0b5c37]" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
           </div>
 
-          {/* B. Amazon 5-Stage Tracking Progress Timeline */}
+          {/* B. 5-Stage Tracking Progress Timeline */}
           {!isCancelled && !isRefunded ? (
-            <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 sm:p-6 space-y-3 sm:space-y-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-6 space-y-3 sm:space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
                   Package Progress
@@ -210,7 +210,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
                 {/* Active Colored Fill Line */}
                 <div
-                  className="absolute top-5 left-3 sm:left-4 h-1 bg-gradient-to-r from-emerald-500 to-emerald-500 -translate-y-1/2 z-0 transition-all duration-500"
+                  className="absolute top-5 left-3 sm:left-4 h-1 bg-emerald-500 -translate-y-1/2 z-0 transition-all duration-500"
                   style={{
                     width: `${Math.min(100, Math.max(0, (currentStep / (AMAZON_TRACKING_MILESTONES.length - 1)) * 92))}%`,
                   }}
@@ -221,17 +221,16 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   {AMAZON_TRACKING_MILESTONES.map((step, idx) => {
                     const isCompleted = currentStep > idx;
                     const isActive = currentStep === idx;
-                    const isPending = currentStep < idx;
 
                     return (
                       <div key={step.key} className="flex flex-col items-center text-center max-w-[64px] sm:max-w-[80px]">
                         <div
                           className={`w-7 h-7 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all shadow-xs ${
                             isCompleted
-                              ? 'bg-emerald-600 text-white font-bold'
+                              ? 'bg-[#0b5c37] text-white font-bold'
                               : isActive
-                              ? 'bg-[#0b5c37] text-white ring-4 ring-emerald-200'
-                              : 'bg-white text-slate-300 border-2 border-slate-300'
+                              ? 'bg-[#0b5c37] text-white ring-4 ring-[#0b5c37]/25'
+                              : 'bg-slate-50 text-slate-500 border-2 border-slate-200'
                           }`}
                         >
                           {isCompleted ? (
@@ -250,12 +249,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                                 ? 'text-[#0b5c37]'
                                 : isCompleted
                                 ? 'text-slate-900'
-                                : 'text-slate-400'
+                                : 'text-slate-500'
                             }`}
                           >
                             {step.label}
                           </p>
-                          <p className="text-[10px] text-slate-400 mt-0.5 hidden sm:block">
+                          <p className="text-[10px] text-slate-500 mt-0.5 hidden sm:block">
                             {step.sublabel}
                           </p>
                         </div>
@@ -267,10 +266,10 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             </div>
           ) : (
             /* Cancelled or Refunded Banner */
-            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-5 flex items-start gap-3 text-rose-900">
+            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-5 flex items-start gap-3 text-rose-800">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <h4 className="text-sm font-bold">Order Progression Halted: {statusMeta.label}</h4>
+                <h4 className="text-sm font-bold text-slate-900">Order Progression Halted: {statusMeta.label}</h4>
                 <p className="text-xs text-rose-700 leading-relaxed">
                   {statusMeta.description} For assistance with this order or refund inquiries, please contact Shop Cart Customer Support.
                 </p>
@@ -284,9 +283,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               Shipment Activity Log ({sortedUpdates.length})
             </h4>
 
-            <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden bg-white">
+            <div className="border border-slate-200 rounded-2xl divide-y divide-slate-200 overflow-hidden bg-white">
               {sortedUpdates.length === 0 ? (
-                <div className="p-4 text-xs text-slate-400 text-center">
+                <div className="p-4 text-xs text-slate-500 text-center">
                   Tracking event details will appear as the courier scans your package.
                 </div>
               ) : (
@@ -310,16 +309,16 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <p className="font-bold text-slate-900">{evt.title}</p>
-                          <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                          <span className="text-[11px] font-mono text-slate-500 shrink-0">
                             {formattedDate} · {formattedTime}
                           </span>
                         </div>
                         {evt.description && (
-                          <p className="text-slate-500 text-[11px] mt-0.5">{evt.description}</p>
+                          <p className="text-slate-600 text-[11px] mt-0.5">{evt.description}</p>
                         )}
                         {evt.location && (
-                          <p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1">
-                            <MapPin className="w-3 h-3 text-slate-400" />
+                          <p className="text-[10px] text-slate-500 flex items-center gap-1 mt-1">
+                            <MapPin className="w-3 h-3 text-slate-500" />
                             <span>{evt.location}</span>
                           </p>
                         )}
@@ -334,7 +333,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
           {/* D. Shipping & Payment Overview */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Delivery Address */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
+            <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900">
                 <MapPin className="w-4 h-4 text-[#0b5c37]" />
                 <span>Shipping Destination</span>
@@ -363,7 +362,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             </div>
 
             {/* Payment Summary */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
+            <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900">
                 <CreditCard className="w-4 h-4 text-[#0b5c37]" />
                 <span>Payment &amp; Invoice</span>
@@ -422,17 +421,17 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between">
                       <span className="text-slate-500">Method:</span>
-                      <span className="font-semibold text-slate-800 text-[11px]">{methodLabel}</span>
+                      <span className="font-semibold text-slate-900 text-[11px]">{methodLabel}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Payment Status:</span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
                           order.paymentStatus === 'verified'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
                             : order.paymentStatus === 'rejected'
-                            ? 'bg-rose-100 text-rose-800'
-                            : 'bg-amber-100 text-amber-800'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
                         {order.paymentStatus === 'verified'
@@ -452,7 +451,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         </span>
                       </div>
                     )}
-                    <div className="flex justify-between pt-1 border-t border-slate-200 font-bold">
+                    <div className="flex justify-between pt-2 border-t border-slate-200 font-bold">
                       <span className="text-slate-900">Total Amount:</span>
                       <span className="text-[#0b5c37] font-extrabold tabular-nums">
                         {formatPrice(Number(order.total_amount))}
@@ -482,14 +481,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               Ordered Items ({order.order_items?.length || 0})
             </h4>
 
-            <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden bg-white">
+            <div className="border border-slate-200 rounded-2xl divide-y divide-slate-200 overflow-hidden bg-white">
               {(order.order_items || []).map((it, idx) => {
                 const prod = it.product;
 
                 return (
                   <div key={idx} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                      <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
                         {prod ? (
                           <ProductImage
                             product={prod}
@@ -504,47 +503,47 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         )}
                       </div>
 
-                    <div>
-                      <h5 className="font-bold text-xs text-slate-900">{it.product_name}</h5>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Qty: {it.quantity} · {formatPrice(Number(it.unit_price))} each
-                        {it.selected_color && ` · Color: ${it.selected_color}`}
-                        {it.selected_size && ` · Size: ${it.selected_size}`}
-                      </p>
+                      <div>
+                        <h5 className="font-bold text-xs text-slate-900">{it.product_name}</h5>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Qty: {it.quantity} · {formatPrice(Number(it.unit_price))} each
+                          {it.selected_color && ` · Color: ${it.selected_color}`}
+                          {it.selected_size && ` · Size: ${it.selected_size}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
+                      <span className="font-extrabold text-sm text-slate-900 tabular-nums">
+                        {formatPrice(Number(it.total_price || it.unit_price * it.quantity))}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleQuickReorder(it)}
+                        className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] font-bold text-xs rounded-xl border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Buy Again</span>
+                      </button>
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
-                    <span className="font-extrabold text-sm text-slate-900 tabular-nums">
-                      {formatPrice(Number(it.total_price || it.unit_price * it.quantity))}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => handleQuickReorder(it)}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-[#08482b] font-bold text-xs rounded-xl border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Buy Again</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
             </div>
           </div>
         </div>
 
         {/* 3. Footer */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          <div className="flex items-center gap-1.5 text-xs text-slate-600">
+            <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
             <span>Guaranteed Delivery Protection by Shop Cart</span>
           </div>
 
           <button
             onClick={onClose}
-            className="w-full sm:w-auto px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow-sm"
+            className="w-full sm:w-auto px-6 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl transition-all cursor-pointer"
           >
             Close Tracking
           </button>

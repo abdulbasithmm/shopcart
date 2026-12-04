@@ -1,12 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Globe,
-  Truck,
-  RotateCcw,
-  Headphones,
-  Check,
-  ChevronUp,
-} from 'lucide-react';
+import { Check, ChevronUp } from 'lucide-react';
 import { PageView } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -32,7 +25,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
       return;
     }
     setSubscribed(true);
-    showToast('Subscribed! Welcome to Shop Cart updates.', 'success');
+    showToast('Subscribed! Welcome to Shopcart updates.', 'success');
     setEmail('');
   };
 
@@ -41,11 +34,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   };
 
   return (
-    <footer className="mt-4 sm:mt-8 lg:mt-12 text-white font-sans w-full max-w-full overflow-x-hidden">
+    <footer className="mt-8 sm:mt-12 text-white font-sans w-full max-w-full overflow-x-hidden border-t border-slate-200">
       {/* Back to top button */}
       <button
         onClick={scrollToTop}
-        className="w-full py-3 bg-[#37475a] hover:bg-[#485769] text-center text-xs text-white font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+        className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-center text-xs text-slate-200 hover:text-white font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer border-b border-slate-700"
         aria-label={t.common.backToTop}
       >
         <ChevronUp className="w-4 h-4 text-slate-300" />
@@ -53,43 +46,31 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
       </button>
 
       {/* Main Multi-Column Links Section */}
-      <div className="bg-[#232f3e] border-b border-[#3a4553] text-[#ddd]">
+      <div className="bg-slate-900 border-b border-slate-800 text-slate-300">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-8 sm:py-12">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-5 sm:gap-8 text-xs leading-relaxed">
             {/* Column 1 */}
             <div>
               <h4 className="font-bold text-white text-sm mb-3">{t.footer.getToKnowUs}</h4>
-              <ul className="space-y-2 text-[#ccc]">
+              <ul className="space-y-2 text-slate-300">
                 <li>
-                  <button
-                    onClick={() => onNavigate('home')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
+                  <button onClick={() => onNavigate('home')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
                     {t.footer.aboutShopCart}
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => onNavigate('shop')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Careers &amp; Team
+                  <button onClick={() => onNavigate('shop')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Shop All Products
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => showToast('Shop Cart Press Centre: Eco-friendly packaging and carbon-neutral deliveries announced.', 'info')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Press Releases
+                  <button onClick={() => onNavigate('categories')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Browse Categories
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => showToast('Shop Cart Innovation: Exploring next-generation logistics and contactless returns.', 'info')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Shop Cart Innovation
+                  <button onClick={() => onNavigate('play')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Product Videos
                   </button>
                 </li>
               </ul>
@@ -98,49 +79,40 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             {/* Column 2 */}
             <div>
               <h4 className="font-bold text-white text-sm mb-3">{t.footer.connectWithUs}</h4>
-              <ul className="space-y-2 text-[#ccc]">
+              <ul className="space-y-2 text-slate-300">
                 <li>
-                  <button
-                    onClick={() => showToast('Connecting to Shop Cart Facebook Community...', 'info')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
+                  <a
+                    href="https://wa.me/918547515968"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white hover:underline transition-colors text-left cursor-pointer"
                   >
-                    Facebook
-                  </button>
+                    WhatsApp Order Desk
+                  </a>
                 </li>
                 <li>
-                  <button
-                    onClick={() => showToast('Connecting to Shop Cart X / Twitter (@shopcart)...', 'info')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Twitter / X
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => showToast('Connecting to Shop Cart Instagram (@shopcart.in)...', 'info')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Instagram
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Contact Support
                   </button>
                 </li>
                 <li className="pt-2">
                   <span className="text-[11px] text-slate-400">{t.footer.newsletter}:</span>
                   {subscribed ? (
-                    <div className="flex items-center gap-1 text-[#22c55e] text-[11px] font-medium mt-1">
+                    <div className="flex items-center gap-1 text-emerald-400 text-[11px] font-medium mt-1">
                       <Check className="w-3.5 h-3.5" /> {t.footer.subscribed}
                     </div>
                   ) : (
-                    <form onSubmit={handleSubscribe} className="flex gap-1 mt-1">
+                    <form onSubmit={handleSubscribe} className="flex gap-1.5 mt-1.5">
                       <input
                         type="email"
                         placeholder="Email address"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full px-2 py-1 bg-white text-slate-900 rounded text-xs focus:outline-none"
+                        className="w-full px-2.5 py-1.5 bg-slate-950 text-white placeholder:text-slate-500 border border-slate-700 rounded-md text-xs focus:outline-none focus:border-emerald-500"
                       />
                       <button
                         type="submit"
-                        className="px-2.5 py-1 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded text-xs font-bold shrink-0 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-md text-xs font-bold shrink-0 transition-colors cursor-pointer"
                       >
                         {t.footer.join}
                       </button>
@@ -153,53 +125,25 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             {/* Column 3 */}
             <div>
               <h4 className="font-bold text-white text-sm mb-3">{t.footer.makeMoneyWithUs}</h4>
-              <ul className="space-y-2 text-[#ccc]">
+              <ul className="space-y-2 text-slate-300">
                 <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer text-emerald-400 font-semibold"
-                  >
-                    Partner with Shop Cart
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer text-emerald-300 font-semibold">
+                    Partner with Shopcart
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
                     Merchant Onboarding Guide
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Protect and Build Your Brand
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Bulk &amp; Wholesale Orders
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Shop Cart Global Selling
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Become an Affiliate
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Fulfilment by Shop Cart
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Fulfilment by Shopcart
                   </button>
                 </li>
               </ul>
@@ -208,54 +152,42 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             {/* Column 4 */}
             <div>
               <h4 className="font-bold text-white text-sm mb-3">{t.footer.letUsHelpYou}</h4>
-              <ul className="space-y-2 text-[#ccc]">
+              <ul className="space-y-2 text-slate-300">
                 <li>
-                  <button
-                    onClick={() => onNavigate('account')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
+                  <button onClick={() => onNavigate('account')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
                     Your Account
                   </button>
                 </li>
                 {ENABLE_ORDER_TRACKING && (
                   <li>
-                    <button
-                      onClick={() => onNavigate('track-order')}
-                      className="hover:underline transition-colors text-left cursor-pointer"
-                    >
+                    <button onClick={() => onNavigate('track-order')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
                       Track Your Order
                     </button>
                   </li>
                 )}
                 <li>
-                  <button
-                    onClick={() => onNavigate('account')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
-                    Returns Centre
+                  <button onClick={() => onNavigate('account')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
+                    Saved Delivery Addresses
                   </button>
                 </li>
                 <li>
-                  <button
-                    onClick={() => showToast('Shop Cart A-to-z Guarantee: 100% Purchase Protection on all products.', 'success')}
-                    className="hover:underline transition-colors text-left cursor-pointer text-amber-300"
-                  >
-                    100% Purchase Protection
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => onNavigate('contact')}
-                    className="hover:underline transition-colors text-left cursor-pointer"
-                  >
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer">
                     Help &amp; Customer Service
                   </button>
                 </li>
-                <li className="pt-2 border-t border-[#3a4553]/60 text-[11px] space-y-1 text-[#bbb]">
+                <li className="pt-2 border-t border-slate-800 text-[11px] space-y-1 text-slate-300">
                   <p className="text-white font-semibold">{t.footer.supportDesk}:</p>
-                  <p><a href="tel:+919496660968" className="hover:text-emerald-400 text-white font-mono">+91 9496660968</a></p>
+                  <p>
+                    <a href="tel:+918547515968" className="hover:text-emerald-300 text-white font-mono">
+                      +91 8547515968
+                    </a>
+                  </p>
                   <p className="text-[10px] text-slate-400">{t.footer.hoursLabel}: 9:00 AM – 10:00 PM</p>
-                  <p><a href="mailto:basithmm08@gmail.com" className="hover:text-emerald-400 text-[#ccc]">basithmm08@gmail.com</a></p>
+                  <p>
+                    <a href="mailto:basithmm08@gmail.com" className="hover:text-white text-slate-300">
+                      basithmm08@gmail.com
+                    </a>
+                  </p>
                   <p className="text-[10px] text-slate-400">Kondotty, Malappuram, Kerala</p>
                 </li>
               </ul>
@@ -263,18 +195,14 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           </div>
 
           {/* Logo & Country/Language row */}
-          <div className="mt-10 pt-8 border-t border-[#3a4553] flex flex-wrap items-center justify-center gap-6 text-xs text-[#ccc]">
-            <div
-              onClick={() => onNavigate('home')}
-              className="cursor-pointer"
-              title="Go to Home"
-            >
+          <div className="mt-10 pt-8 border-t border-slate-800 flex flex-wrap items-center justify-center gap-6 text-xs text-slate-300">
+            <div onClick={() => onNavigate('home')} className="cursor-pointer" title="Go to Home">
               <AmazonLogo variant="light" className="h-7 w-auto" />
             </div>
 
             <div className="flex items-center gap-3 flex-wrap justify-center">
               <LanguageSwitcher variant="footer" />
-              <div className="flex items-center gap-1.5 px-3 py-1.5 border border-[#848688] rounded text-xs text-white">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-700 bg-slate-800/80 rounded-md text-xs text-white">
                 <span>IN</span>
                 <span>India (₹ INR)</span>
               </div>
@@ -283,55 +211,22 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* Sub-footer Directory (Deep Charcoal #131a22) */}
-      <div className="bg-[#131a22] text-[#999] pt-6 pb-20 md:py-8 text-[11px]">
+      {/* Sub-footer */}
+      <div className="bg-slate-950 text-slate-400 pt-5 pb-20 md:py-6 text-[11px]">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 mb-6 sm:mb-8 text-[#aaa]">
-            <div onClick={() => onNavigate('shop', { category: 'Books' })} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">AbeBooks</p>
-              <p className="text-[#888]">Books, art &amp; collectibles</p>
-            </div>
-            <div onClick={() => onNavigate('contact')} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">Shop Cart Cloud</p>
-              <p className="text-[#888]">Scalable Cloud Computing Services</p>
-            </div>
-            <div onClick={() => onNavigate('shop', { category: 'Electronics' })} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">Audible</p>
-              <p className="text-[#888]">Download Audio Books</p>
-            </div>
-            <div onClick={() => onNavigate('home')} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">IMDb</p>
-              <p className="text-[#888]">Movies, TV &amp; Celebrities</p>
-            </div>
-            <div onClick={() => onNavigate('shop', { category: 'Fashion' })} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">Shopbop</p>
-              <p className="text-[#888]">Designer Fashion Brands</p>
-            </div>
-            <div onClick={() => onNavigate('shop')} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">Shop Cart Business</p>
-              <p className="text-[#888]">Bulk orders &amp; wholesale savings</p>
-            </div>
-            <div onClick={() => onNavigate('shop')} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">Prime Now</p>
-              <p className="text-[#888]">2-Hour Delivery on Everyday Items</p>
-            </div>
-            <div onClick={() => onNavigate('shop', { category: 'Electronics' })} className="cursor-pointer hover:text-white">
-              <p className="font-bold text-white hover:underline">Shop Cart Music</p>
-              <p className="text-[#888]">100 million songs, ad-free</p>
-            </div>
-          </div>
-
-          <div className="pt-6 border-t border-[#232f3e] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#888]">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <PWAInstallButton variant="footer" className="text-slate-400 hover:text-white" />
+              <PWAInstallButton variant="footer" className="text-slate-300 hover:text-white" />
               <span>·</span>
-              <button onClick={() => showToast('Conditions of Use: All orders are subject to Shop Cart standard customer terms.', 'info')} className="hover:underline cursor-pointer">Conditions of Use &amp; Sale</button>
+              <button onClick={() => showToast('Conditions of Use: All orders are subject to Shopcart standard customer terms.', 'info')} className="hover:text-white hover:underline cursor-pointer">
+                Conditions of Use &amp; Sale
+              </button>
               <span>·</span>
-              <button onClick={() => showToast('Privacy Notice: Your personal information is encrypted and never shared.', 'info')} className="hover:underline cursor-pointer">Privacy Notice</button>
-              <span>·</span>
-              <button onClick={() => showToast('Interest-Based Ads: You can customize your cookie preferences in account settings.', 'info')} className="hover:underline cursor-pointer">Interest-Based Ads</button>
+              <button onClick={() => showToast('Privacy Notice: Your personal information is protected and never sold.', 'info')} className="hover:text-white hover:underline cursor-pointer">
+                Privacy Notice
+              </button>
             </div>
-            <p>{t.footer.copyright}</p>
+            <p className="text-slate-400">{t.footer.copyright}</p>
           </div>
         </div>
       </div>

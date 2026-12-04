@@ -237,13 +237,13 @@ export const AdminGuard: React.FC<AdminGuardProps> = ({ children, onNavigate }) 
   // Loading state with session persistence check
   if (authLoading || isVerifying) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-center space-y-4 text-white">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-[#0b5c37]/30 flex items-center justify-center shadow-lg shadow-emerald-900/10">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center space-y-4 text-slate-900">
+        <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shadow-sm">
           <RefreshCw className="w-6 h-6 text-[#0b5c37] animate-spin" />
         </div>
         <div className="space-y-1">
-          <p className="text-sm font-bold text-white tracking-tight">Verifying Administrative Clearance...</p>
-          <p className="text-xs text-slate-400">Checking active session and querying role from Supabase public.profiles</p>
+          <p className="text-sm font-bold text-slate-900 tracking-tight">Verifying Administrative Clearance...</p>
+          <p className="text-xs text-slate-500">Checking active session and querying role from Supabase public.profiles</p>
         </div>
       </div>
     );

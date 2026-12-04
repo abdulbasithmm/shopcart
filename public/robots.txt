@@ -1,0 +1,22 @@
+User-agent: *
+Allow: /
+Allow: /shop
+Allow: /categories
+Allow: /product/
+Allow: /play
+Allow: /contact
+
+Disallow: /admin
+Disallow: /admin-login
+Disallow: /access-denied
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /account
+Disallow: /checkout
+Disallow: /cart
+Disallow: /track-order
+Disallow: /api/
+
+Sitemap: https://shopcart-olive.vercel.app/sitemap.xml

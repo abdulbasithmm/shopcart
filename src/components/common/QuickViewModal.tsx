@@ -43,7 +43,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
         onClick={onClose}
       />
 
@@ -52,14 +52,14 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 z-20 p-2 text-slate-400 hover:text-slate-800 bg-white/80 hover:bg-white rounded-full shadow-sm transition-colors cursor-pointer"
+          className="absolute top-4 right-4 z-20 p-2 text-slate-600 hover:text-slate-900 bg-white/95 hover:bg-slate-100 border border-slate-200 rounded-full shadow-sm transition-colors cursor-pointer"
           aria-label="Close modal"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Product Visual Left Column */}
-        <div className="w-full md:w-1/2 p-6 bg-slate-50 flex items-center justify-center relative">
+        <div className="w-full md:w-1/2 p-6 bg-slate-50 flex items-center justify-center relative border-b md:border-b-0 md:border-r border-slate-200">
           <ProductImage
             product={product}
             size="lg"
@@ -75,7 +75,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 {product.brand}
               </span>
               <span>·</span>
-              <span>{product.category}</span>
+              <span className="text-slate-600">{product.category}</span>
             </div>
 
             <h3 className="text-xl font-bold text-slate-900 mb-2 leading-snug">
@@ -84,20 +84,20 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
 
             {/* Rating */}
             <div className="flex items-center gap-2 mb-4">
-              <div className="flex items-center text-amber-500">
+              <div className="flex items-center text-amber-400">
                 {[...Array(5)].map((_, i) => (
                   <Star
                     key={i}
                     className={`w-4 h-4 ${
                       i < Math.floor(product.rating)
-                        ? 'fill-amber-500 text-amber-500'
+                        ? 'fill-amber-400 text-amber-400'
                         : 'text-slate-300'
                     }`}
                   />
                 ))}
               </div>
-              <span className="text-xs font-bold text-slate-800">{product.rating}</span>
-              <span className="text-xs text-slate-400">({product.reviewsCount} reviews)</span>
+              <span className="text-xs font-bold text-slate-900">{product.rating}</span>
+              <span className="text-xs text-slate-500">({product.reviewsCount} reviews)</span>
             </div>
 
             {/* Price */}
@@ -106,12 +106,12 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 {formatPrice(product.price)}
               </span>
               {product.originalPrice > product.price && (
-                <span className="text-sm text-slate-400 line-through tabular-nums">
+                <span className="text-sm text-slate-500 line-through tabular-nums">
                   {formatPrice(product.originalPrice)}
                 </span>
               )}
               {product.discountPercentage && (
-                <span className="text-xs font-bold text-[#cc0c39] bg-rose-50 px-2 py-0.5 rounded-md">
+                <span className="text-xs font-bold text-white bg-[#cc0c39] px-2 py-0.5 rounded-md">
                   {product.discountPercentage}% off
                 </span>
               )}
@@ -125,25 +125,25 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
             {/* Color Swatches */}
             {product.colors.length > 0 && (
               <div className="mb-4">
-                <div className="text-xs font-bold text-slate-800 mb-1.5 flex justify-between">
+                <div className="text-xs font-bold text-slate-900 mb-1.5 flex justify-between">
                   <span>Color:</span>
-                  <span className="text-slate-500 font-normal">{selectedColor}</span>
+                  <span className="text-slate-600 font-normal">{selectedColor}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   {product.colors.map((c) => (
                     <button
                       key={c.name}
                       onClick={() => setSelectedColor(c.name)}
-                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-all border border-slate-300 ${
                         selectedColor === c.name
-                          ? 'ring-2 ring-[#0b5c37] ring-offset-2 scale-110'
+                          ? 'ring-2 ring-[#0b5c37] ring-offset-2 ring-offset-white scale-110'
                           : 'hover:scale-105'
                       }`}
                       style={{ backgroundColor: c.hex }}
                       title={c.name}
                     >
                       {selectedColor === c.name && (
-                        <Check className="w-3.5 h-3.5 text-white drop-shadow-sm" />
+                        <Check className="w-3.5 h-3.5 text-slate-900 drop-shadow-sm" />
                       )}
                     </button>
                   ))}
@@ -154,16 +154,16 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
             {/* Size Options if applicable */}
             {product.sizes && product.sizes.length > 0 && (
               <div className="mb-5">
-                <div className="text-xs font-bold text-slate-800 mb-1.5">Size:</div>
+                <div className="text-xs font-bold text-slate-900 mb-1.5">Size:</div>
                 <div className="flex items-center gap-2">
                   {product.sizes.map((s) => (
                     <button
                       key={s}
                       onClick={() => setSelectedSize(s)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                         selectedSize === s
                           ? 'border-[#0b5c37] bg-[#0b5c37] text-white shadow-xs'
-                          : 'border-slate-200 text-slate-700 hover:border-slate-400'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400'
                       }`}
                     >
                       {s}
@@ -175,10 +175,10 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
 
             {/* Quantity Stepper & Stock */}
             <div className="flex items-center gap-4 mb-6">
-              <div className="flex items-center border border-slate-200 rounded-lg">
+              <div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg">
                 <button
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-l-lg transition-colors font-bold text-sm cursor-pointer"
+                  className="px-3 py-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-l-lg transition-colors font-bold text-sm cursor-pointer"
                 >
                   -
                 </button>
@@ -187,7 +187,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 </span>
                 <button
                   onClick={() => setQuantity(quantity + 1)}
-                  className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-r-lg transition-colors font-bold text-sm cursor-pointer"
+                  className="px-3 py-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-r-lg transition-colors font-bold text-sm cursor-pointer"
                 >
                   +
                 </button>
@@ -201,7 +201,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
           </div>
 
           {/* Action CTAs */}
-          <div className="space-y-2 pt-2 border-t border-slate-100">
+          <div className="space-y-2 pt-3 border-t border-slate-200">
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={handleAddToCart}
@@ -216,7 +216,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 className={`w-full py-2.5 px-4 border text-xs font-semibold rounded-xl transition-all cursor-pointer ${
                   isInWishlist(product.id)
                     ? 'border-rose-300 bg-rose-50 text-rose-700'
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 {isInWishlist(product.id) ? '♥ In Wishlist' : '♡ Save to Wishlist'}

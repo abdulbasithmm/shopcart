@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Search,
   ShoppingCart,
@@ -8,34 +8,66 @@ import {
   X,
   ChevronDown,
   LogOut,
-  Package,
-  Sparkles,
-  Smartphone,
-  Laptop,
-  Shirt,
-  Home,
   ArrowRight,
+  Clock,
+  Loader2,
+  PackageSearch,
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { PageView, Product } from '../../types';
 import { CATEGORIES } from '../../data/mockData';
-import { fetchProducts } from '../../services/productService';
+import { searchProducts } from '../../services/productService';
 import { AmazonLogo } from './AmazonLogo';
+import { ProductImage } from './ProductImage';
 import { formatPrice } from '../../utils/format';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LanguageSwitcher } from '../navigation/LanguageSwitcher';
 import { ENABLE_ORDER_TRACKING } from '../../config/commerce';
 
+const RECENT_SEARCHES_KEY = 'shopcart_recent_searches_v1';
+const MAX_RECENT_SEARCHES = 5;
+
+function loadRecentSearches(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((s) => String(s || '').trim()).filter(Boolean).slice(0, MAX_RECENT_SEARCHES);
+  } catch {
+    return [];
+  }
+}
+
+function persistRecentSearch(term: string): string[] {
+  const clean = term.trim();
+  if (!clean) return loadRecentSearches();
+  const prev = loadRecentSearches();
+  const next = [clean, ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(
+    0,
+    MAX_RECENT_SEARCHES
+  );
+  try {
+    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota issues
+  }
+  return next;
+}
+
 interface HeaderProps {
   currentPage: PageView;
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string }) => void;
+  onNavigate: (
+    page: PageView,
+    params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string }
+  ) => void;
   onSearch: (query: string, category: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  currentPage,
   onNavigate,
   onSearch,
 }) => {
@@ -46,40 +78,52 @@ export const Header: React.FC<HeaderProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [suggestions, setSuggestions] = useState<Product[]>([]);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [isScrolledPastTop, setIsScrolledPastTop] = useState(false);
-  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Live debounced server-side/Supabase product search (never preloads full database)
   useEffect(() => {
-    const updateScroll = () => {
-      if (typeof window !== 'undefined') {
-        setIsScrolledPastTop(window.scrollY > 48);
-      }
-    };
-    updateScroll();
-    window.addEventListener('scroll', updateScroll, { passive: true });
-    return () => window.removeEventListener('scroll', updateScroll);
-  }, [currentPage]);
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
 
-  useEffect(() => {
-    let mounted = true;
-    fetchProducts()
-      .then((res) => {
-        if (mounted) {
-          setCatalogProducts(res.products || []);
+    const controller = new AbortController();
+    setIsSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchProducts({
+          query: trimmed,
+          category: selectedCategory,
+          limit: 6,
+          signal: controller.signal,
+        });
+        setSuggestions(res.products || []);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          setSuggestions([]);
         }
-      })
-      .catch(() => {
-        if (mounted) setCatalogProducts([]);
-      });
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearching(false);
+        }
+      }
+    }, 250);
+
     return () => {
-      mounted = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [searchQuery, selectedCategory]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -94,53 +138,62 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const executeSearch = useCallback(
+    (term: string, cat = selectedCategory) => {
+      const clean = term.trim();
+      if (clean) {
+        setRecentSearches(persistRecentSearch(clean));
+      }
+      setIsSearchFocused(false);
+      onSearch(clean, cat);
+    },
+    [onSearch, selectedCategory]
+  );
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSearch(searchQuery.trim(), selectedCategory);
-    setIsSearchFocused(false);
-    onNavigate('shop', { query: searchQuery.trim(), category: selectedCategory });
+    executeSearch(searchQuery, selectedCategory);
   };
 
-  const filteredSuggestions = searchQuery.trim()
-    ? catalogProducts.filter(
-        (p) =>
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.brand.toLowerCase().includes(searchQuery.toLowerCase())
-      ).slice(0, 5)
-    : [];
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setSuggestions([]);
+    searchInputRef.current?.focus();
+  };
 
-  const isHomePage = currentPage === 'home';
-  const showFloatingHomeHeader = !isHomePage || isScrolledPastTop || isMobileMenuOpen || isSearchFocused;
+  const handleRemoveRecent = (term: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = recentSearches.filter((r) => r !== term);
+    setRecentSearches(next);
+    try {
+      window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const isAvatarUrl = Boolean(user?.avatar && /^https?:\/\//i.test(user.avatar));
+  const showDropdown =
+    isSearchFocused && (searchQuery.trim().length > 0 || recentSearches.length > 0);
 
   return (
-    <header
-      className={
-        isHomePage
-          ? `fixed top-0 left-0 right-0 z-40 bg-white border-b border-slate-200 transition-all duration-300 ease-out ${
-              showFloatingHomeHeader
-                ? 'translate-y-0 opacity-100 shadow-sm'
-                : '-translate-y-full opacity-0 pointer-events-none'
-            }`
-          : 'sticky top-0 z-40 bg-white border-b border-slate-200'
-      }
-    >
+    <header className="sticky top-0 z-40 bg-white border-b border-slate-200 text-slate-900 shadow-xs">
       {/* 1. TOP ANNOUNCEMENT BAR */}
-      <div className="bg-[#093d22] text-white text-[11px] sm:text-xs py-1.5 sm:py-2 px-2.5 sm:px-4 font-medium">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-hidden text-ellipsis whitespace-nowrap min-w-0">
-            <span className="tracking-wide truncate text-[10px] sm:text-xs">
+      <div className="bg-[#0b5c37] text-white text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-4 font-medium">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap min-w-0">
+            <span className="tracking-wide truncate text-[10px] sm:text-xs text-emerald-50">
               {t.nav.announcement}
             </span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto">
-            <span className="hidden sm:inline text-[10px] text-emerald-200/90 font-semibold">
+            <span className="hidden sm:inline text-[10px] text-emerald-100/90 font-medium">
               {t.nav.freeDeliveryBanner}
             </span>
             <button
               onClick={() => onNavigate('shop')}
-              className="px-2.5 sm:px-3.5 py-0.5 sm:py-1 bg-white hover:bg-slate-100 text-[#093d22] text-[10px] sm:text-[11px] font-bold rounded-md shadow-xs transition-colors shrink-0 cursor-pointer"
+              className="px-2.5 sm:px-3 py-0.5 sm:py-1 bg-white hover:bg-emerald-50 text-[#0b5c37] text-[10px] sm:text-[11px] font-bold rounded-md transition-colors shrink-0 cursor-pointer"
             >
               {t.common.shopNow}
             </button>
@@ -148,40 +201,42 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* 2. MAIN HEADER BAR (CRISP WHITE AMAZON STYLE - FULLY RESPONSIVE) */}
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-2 sm:py-3 bg-white">
+      {/* 2. MAIN HEADER BAR */}
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-2.5 sm:py-3 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-6">
-          {/* Top Row on Mobile: Hamburger + Logo on left, User Actions on right */}
+          {/* Top Row on Mobile: Hamburger + Logo on left, Account Trigger on right */}
           <div className="flex items-center justify-between w-full md:w-auto gap-2">
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="p-2 text-slate-800 hover:text-slate-950 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+                className="p-2 text-slate-700 hover:text-[#0b5c37] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
                 aria-label="Toggle navigation"
               >
-                <Menu className="w-6 h-6 stroke-[2]" />
+                <Menu className="w-5 h-5 stroke-[2]" />
               </button>
 
-              {/* Amazon Logo with Smile */}
               <div onClick={() => onNavigate('home')}>
                 <AmazonLogo variant="dark" size="md" />
               </div>
             </div>
 
-            {/* Mobile Action: Direct Account / Sign-In button (Cart is in Mobile Bottom Navigation) */}
-            <div className="flex items-center gap-1.5 md:hidden text-slate-800">
+            {/* Mobile Account / Sign-In button */}
+            <div className="flex items-center gap-1.5 md:hidden">
               <button
-                onClick={() => {
-                  if (isAuthenticated) {
-                    onNavigate('account');
-                  } else {
-                    onNavigate('login');
-                  }
-                }}
-                className="px-2.5 py-1.5 hover:bg-slate-100 rounded-lg text-xs font-bold text-slate-900 flex items-center gap-1.5 min-h-[40px] cursor-pointer border border-slate-200/80 active:scale-95 transition-all"
-                aria-label={isAuthenticated ? 'Your Account' : 'Sign In to Shop Cart'}
+                onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
+                className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-800 flex items-center gap-1.5 min-h-[38px] cursor-pointer border border-slate-200 active:scale-95 transition-all"
+                aria-label={isAuthenticated ? 'Your Account' : 'Sign In to Shopcart'}
               >
-                <UserIcon className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                {isAuthenticated && isAvatarUrl ? (
+                  <img
+                    src={user!.avatar}
+                    alt={user!.name}
+                    className="w-5 h-5 rounded-full object-cover border border-slate-200"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <UserIcon className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                )}
                 <span className="text-[11px] font-semibold text-slate-800 max-w-[85px] truncate">
                   {isAuthenticated && user ? user.name.split(' ')[0] : 'Sign In'}
                 </span>
@@ -189,15 +244,16 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Center Search Bar: Full width on mobile (< md), flex-1 on tablet & desktop (md+) */}
+          {/* Prominent Center Search Bar (Desktop & Responsive Mobile — zero overlap) */}
           <div ref={searchContainerRef} className="w-full md:flex-1 md:max-w-2xl relative">
-            <form onSubmit={handleSearchSubmit} className="relative flex items-center">
-              {/* Category selector on left (hidden on small screens, shown on md+) */}
-              <div className="relative hidden md:block">
+            <form onSubmit={handleSearchSubmit} className="relative flex items-center w-full">
+              {/* Category selector (Desktop) */}
+              <div className="relative hidden md:block shrink-0">
                 <select
+                  aria-label="Filter search by category"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="bg-[#f3f4f6] hover:bg-[#e5e7eb] text-xs font-semibold text-slate-700 pl-3 pr-6 py-2.5 rounded-l-md border border-r-0 border-slate-300 focus:outline-none appearance-none cursor-pointer transition-colors"
+                  className="bg-slate-100 hover:bg-slate-200/80 text-xs font-semibold text-slate-700 hover:text-slate-900 pl-3 pr-7 py-2.5 rounded-l-lg border border-r-0 border-slate-300 focus:outline-none appearance-none cursor-pointer transition-colors min-h-[42px]"
                 >
                   <option value="all">{t.common.all}</option>
                   <option value="Mobiles">Mobiles</option>
@@ -208,98 +264,237 @@ export const Header: React.FC<HeaderProps> = ({
                   <option value="Toys & Games">Toys & Games</option>
                   <option value="Sports">Sports</option>
                 </select>
-                <ChevronDown className="w-3 h-3 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
 
-              {/* Search input field */}
-              <input
-                type="text"
-                placeholder={t.common.searchPlaceholder}
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setIsSearchFocused(true);
-                }}
-                onFocus={() => setIsSearchFocused(true)}
-                className="w-full py-2 sm:py-2.5 px-3.5 text-xs sm:text-sm bg-white text-slate-900 placeholder:text-slate-500 border border-slate-300 focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] md:rounded-l-none rounded-l-md transition-all min-h-[40px]"
-              />
+              {/* Search Input with inline clear button */}
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none md:hidden" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  role="searchbox"
+                  aria-label="Search products by name, brand, category, or SKU"
+                  placeholder={t.common.searchPlaceholder || 'Search products, brands, categories, or SKU...'}
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsSearchFocused(true);
+                  }}
+                  onFocus={() => setIsSearchFocused(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setIsSearchFocused(false);
+                    }
+                  }}
+                  className="w-full py-2 sm:py-2.5 pl-9 md:pl-3.5 pr-9 text-xs sm:text-sm bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 focus:outline-none focus:border-[#0b5c37] md:rounded-l-none rounded-l-lg transition-all min-h-[42px]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-md transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
-              {/* Dark Forest Green Search Button */}
+              {/* Submit Search Button */}
               <button
                 type="submit"
-                className="p-2 sm:p-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-r-md border border-[#0b5c37] transition-colors flex items-center justify-center shrink-0 cursor-pointer shadow-xs min-h-[40px] min-w-[42px]"
-                title="Search"
+                className="px-3.5 sm:px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-r-lg border border-[#0b5c37] transition-colors flex items-center justify-center shrink-0 cursor-pointer min-h-[42px] min-w-[44px]"
+                title="Search products"
+                aria-label="Search"
               >
-                <Search className="w-4 h-4 stroke-[2.5]" />
+                {isSearching ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Search className="w-4 h-4 stroke-[2.5]" />
+                )}
               </button>
             </form>
 
-            {/* Autocomplete dropdown suggestions */}
-            {isSearchFocused && filteredSuggestions.length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-lg shadow-xl border border-slate-200 overflow-hidden z-50 max-h-72 overflow-y-auto">
-                <div className="p-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-50 border-b border-slate-100">
-                  Quick Matching Suggestions
-                </div>
-                <div className="divide-y divide-slate-100">
-                  {filteredSuggestions.map((prod) => (
-                    <div
-                      key={prod.id}
-                      onClick={() => {
-                        onNavigate('product', { productId: prod.id });
-                        setIsSearchFocused(false);
-                      }}
-                      className="p-2.5 hover:bg-slate-50 cursor-pointer flex items-center justify-between transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                        <span className="text-xs font-semibold text-slate-900 truncate">{prod.name}</span>
-                        <span className="text-[11px] text-slate-400 shrink-0">in {prod.category}</span>
+            {/* Live Autocomplete Dropdown (Product Thumbnails, Price, Availability + Recent Searches) */}
+            {showDropdown && (
+              <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden z-50 max-h-[70vh] overflow-y-auto">
+                {searchQuery.trim().length === 0 ? (
+                  recentSearches.length > 0 && (
+                    <div>
+                      <div className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                        <span>Recent Searches</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecentSearches([]);
+                            try {
+                              window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+                            } catch {
+                              // Ignore
+                            }
+                          }}
+                          className="text-[10px] text-slate-500 hover:text-slate-900 cursor-pointer font-medium normal-case"
+                        >
+                          Clear all
+                        </button>
                       </div>
-                      <span className="text-xs font-bold text-[#0b5c37] tabular-nums shrink-0">
-                        {formatPrice(prod.price)}
-                      </span>
+                      <div className="divide-y divide-slate-100">
+                        {recentSearches.map((term) => (
+                          <div
+                            key={term}
+                            onClick={() => {
+                              setSearchQuery(term);
+                              executeSearch(term, selectedCategory);
+                            }}
+                            className="px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer flex items-center justify-between gap-2 transition-colors"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="text-xs text-slate-800 truncate">{term}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => handleRemoveRecent(term, e)}
+                              aria-label={`Remove ${term}`}
+                              className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  ))}
-                </div>
+                  )
+                ) : (
+                  <div>
+                    <div className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                      <span>
+                        {isSearching
+                          ? 'Searching catalog...'
+                          : suggestions.length > 0
+                            ? `Matching Products (${suggestions.length})`
+                            : 'Search Results'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => executeSearch(searchQuery, selectedCategory)}
+                        className="text-[11px] text-[#0b5c37] hover:underline font-semibold normal-case cursor-pointer"
+                      >
+                        View all results
+                      </button>
+                    </div>
+
+                    {isSearching ? (
+                      <div className="p-5 flex items-center justify-center gap-2 text-xs text-slate-500">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#0b5c37]" />
+                        <span>Finding products for &ldquo;{searchQuery.trim()}&rdquo;...</span>
+                      </div>
+                    ) : suggestions.length === 0 ? (
+                      <div className="p-5 text-center space-y-1.5">
+                        <PackageSearch className="w-6 h-6 text-slate-400 mx-auto" />
+                        <p className="text-xs font-semibold text-slate-900">
+                          No products found for &ldquo;{searchQuery.trim()}&rdquo;
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Try searching by product name, brand, category, or SKU.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {suggestions.map((prod) => (
+                          <button
+                            key={prod.id}
+                            type="button"
+                            onClick={() => {
+                              setRecentSearches(persistRecentSearch(searchQuery.trim()));
+                              setIsSearchFocused(false);
+                              onNavigate('product', { productId: prod.id });
+                            }}
+                            className="w-full text-left p-2.5 sm:px-3.5 hover:bg-slate-50 cursor-pointer flex items-center gap-3 transition-colors"
+                          >
+                            <div className="w-11 h-11 rounded-lg overflow-hidden bg-slate-50 border border-slate-200 shrink-0">
+                              <ProductImage product={prod} size="sm" showBadge={false} />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 truncate">{prod.name}</p>
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 truncate">
+                                <span className="text-slate-700 font-medium">{prod.brand}</span>
+                                <span>·</span>
+                                <span className="truncate">{prod.category}</span>
+                                {prod.sku && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="font-mono text-[10px]">SKU: {prod.sku}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-xs font-bold text-slate-900 tabular-nums">
+                                {formatPrice(prod.price)}
+                              </p>
+                              <p
+                                className={`text-[10px] font-semibold mt-0.5 ${
+                                  prod.inStock ? 'text-[#0b5c37]' : 'text-rose-600'
+                                }`}
+                              >
+                                {prod.inStock ? 'In Stock' : 'Out of Stock'}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Desktop Right Action Cluster: Flag, Account, Orders, Cart (shown on md+) */}
-          <div className="hidden md:flex items-center gap-2 sm:gap-4 shrink-0 text-slate-800">
-            {/* PWA In-App Install Prompt */}
+          {/* Desktop Right Action Cluster */}
+          <div className="hidden md:flex items-center gap-2 sm:gap-3 shrink-0 text-slate-800">
             <PWAInstallButton variant="header" />
-
-            {/* Multi-Language Switcher (English / Malayalam / Hindi) */}
             <LanguageSwitcher variant="header" />
 
-            {/* Hello, Sign in / Account & Lists */}
+            {/* Account & Lists Menu */}
             <div ref={userMenuRef} className="relative">
               <button
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                className="text-left px-2 py-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer flex flex-col justify-center leading-tight"
+                className="text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer flex items-center gap-2 leading-tight border border-transparent hover:border-slate-200"
               >
-                <span className="text-[10px] text-slate-500 font-normal">
-                  {isAuthenticated && user
-                    ? `${t.nav.helloUser}, ${user.name.split(' ')[0]}`
-                    : t.nav.helloSignIn}
-                </span>
-                <span className="text-xs font-bold text-slate-900 flex items-center gap-0.5">
-                  <span>{t.nav.accountLists}</span>
-                  <ChevronDown className="w-3 h-3 text-slate-500" />
-                </span>
+                {isAuthenticated && isAvatarUrl && (
+                  <img
+                    src={user!.avatar}
+                    alt={user!.name}
+                    className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                <div className="flex flex-col">
+                  <span className="text-[10px] text-slate-500 font-normal">
+                    {isAuthenticated && user
+                      ? `${t.nav.helloUser}, ${user.name.split(' ')[0]}`
+                      : t.nav.helloSignIn}
+                  </span>
+                  <span className="text-xs font-bold text-slate-900 flex items-center gap-0.5">
+                    <span>{t.nav.accountLists}</span>
+                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                  </span>
+                </div>
               </button>
 
               {/* User Dropdown Menu */}
               {isUserMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-24px)] bg-white rounded-xl shadow-2xl border border-slate-200 p-4 z-50 animate-in fade-in-50 duration-150 text-slate-800">
+                <div className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-24px)] bg-white rounded-xl shadow-xl border border-slate-200 p-4 z-50 text-slate-900">
                   {!isAuthenticated ? (
-                    <div className="pb-3 border-b border-slate-100 text-center">
+                    <div className="pb-3 border-b border-slate-200 text-center">
                       <button
                         onClick={() => {
                           setIsUserMenuOpen(false);
                           onNavigate('login');
                         }}
-                        className="w-full py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer"
+                        className="w-full py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
                       >
                         Sign in
                       </button>
@@ -317,9 +512,23 @@ export const Header: React.FC<HeaderProps> = ({
                       </p>
                     </div>
                   ) : (
-                    <div className="pb-3 border-b border-slate-100">
-                      <p className="text-xs font-bold text-slate-900">{user?.name}</p>
-                      <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+                    <div className="pb-3 border-b border-slate-200 flex items-center gap-2.5">
+                      {isAvatarUrl ? (
+                        <img
+                          src={user!.avatar}
+                          alt={user!.name}
+                          className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-[#0b5c37] text-xs font-bold flex items-center justify-center shrink-0">
+                          {user?.name?.substring(0, 2).toUpperCase() || 'SC'}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 truncate">{user?.name}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+                      </div>
                     </div>
                   )}
 
@@ -329,9 +538,9 @@ export const Header: React.FC<HeaderProps> = ({
                         setIsUserMenuOpen(false);
                         onNavigate('account');
                       }}
-                      className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
+                      className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-md font-medium text-slate-700 hover:text-slate-900 cursor-pointer"
                     >
-                      Your Account
+                      Your Account &amp; Addresses
                     </button>
                     {ENABLE_ORDER_TRACKING && (
                       <>
@@ -340,7 +549,7 @@ export const Header: React.FC<HeaderProps> = ({
                             setIsUserMenuOpen(false);
                             onNavigate('account', { tab: 'orders' });
                           }}
-                          className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
+                          className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-md font-medium text-slate-700 hover:text-slate-900 cursor-pointer"
                         >
                           Your Orders &amp; Tracking
                         </button>
@@ -349,7 +558,7 @@ export const Header: React.FC<HeaderProps> = ({
                             setIsUserMenuOpen(false);
                             onNavigate('track-order');
                           }}
-                          className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900"
+                          className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-md font-medium text-slate-700 hover:text-slate-900 cursor-pointer"
                         >
                           Track Order by ID
                         </button>
@@ -360,14 +569,14 @@ export const Header: React.FC<HeaderProps> = ({
                         setIsUserMenuOpen(false);
                         onNavigate('account', { tab: 'wishlist' });
                       }}
-                      className="w-full text-left px-2 py-1.5 hover:bg-slate-50 rounded-md font-medium text-slate-700 hover:text-slate-900 flex items-center justify-between"
+                      className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-md font-medium text-slate-700 hover:text-slate-900 flex items-center justify-between cursor-pointer"
                     >
                       <span className="flex items-center gap-1.5">
                         <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
                         <span>Your Wishlist</span>
                       </span>
                       {wishlist.length > 0 && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-50 text-rose-600 rounded-full border border-rose-200">
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-800 rounded border border-slate-200">
                           {wishlist.length}
                         </span>
                       )}
@@ -375,14 +584,14 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   {isAuthenticated && (
-                    <div className="pt-2 border-t border-slate-100">
+                    <div className="pt-2 border-t border-slate-200">
                       <button
                         onClick={async () => {
                           setIsUserMenuOpen(false);
                           await logout();
                           onNavigate('home');
                         }}
-                        className="w-full text-left px-2 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-md font-semibold flex items-center gap-1.5 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-md font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5" />
                         <span>Sign Out</span>
@@ -393,11 +602,11 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Returns & Orders (when backend orders enabled) or Direct WhatsApp Support */}
+            {/* Support / Orders */}
             {ENABLE_ORDER_TRACKING ? (
               <button
                 onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
-                className="hidden sm:flex flex-col text-left px-2 py-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer leading-tight"
+                className="hidden lg:flex flex-col text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer leading-tight"
               >
                 <span className="text-[10px] text-slate-500 font-normal">{t.nav.returns}</span>
                 <span className="text-xs font-bold text-slate-900">{t.nav.andOrders}</span>
@@ -405,22 +614,22 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <button
                 onClick={() => onNavigate('contact')}
-                className="hidden sm:flex flex-col text-left px-2 py-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer leading-tight"
+                className="hidden lg:flex flex-col text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer leading-tight"
               >
                 <span className="text-[10px] text-slate-500 font-normal">WhatsApp</span>
                 <span className="text-xs font-bold text-slate-900">Support</span>
               </button>
             )}
 
-            {/* Shopping Cart with Count Badge */}
+            {/* Shopping Cart */}
             <button
               onClick={() => setIsCartDrawerOpen(true)}
-              className="flex items-center gap-1 p-2 hover:bg-slate-100 rounded-md transition-colors cursor-pointer relative"
+              className="flex items-center gap-1.5 px-2.5 py-2 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer relative border border-transparent hover:border-slate-200"
               aria-label={t.nav.cart}
             >
               <div className="relative">
-                <ShoppingCart className="w-6 h-6 stroke-[2] text-slate-900" />
-                <span className="absolute -top-1.5 -right-2 bg-[#0b5c37] text-white text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center">
+                <ShoppingCart className="w-5 h-5 stroke-[2] text-slate-800" />
+                <span className="absolute -top-2 -right-2 bg-[#0b5c37] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center">
                   {cartCount}
                 </span>
               </div>
@@ -431,9 +640,8 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* 3. SUB-NAVIGATION STRIP */}
-      <div className="bg-[#f8f9fa] border-t border-b border-slate-200/80 px-2.5 sm:px-6 lg:px-8 py-1.5 text-xs text-slate-700 font-medium overflow-x-auto no-scrollbar touch-pan-x">
-        <div className="max-w-7xl mx-auto flex items-center gap-3 sm:gap-6 whitespace-nowrap">
-          {/* All menu */}
+      <div className="bg-slate-50 border-t border-slate-200 px-2.5 sm:px-6 lg:px-8 py-1.5 text-xs text-slate-700 font-medium overflow-x-auto no-scrollbar touch-pan-x">
+        <div className="max-w-7xl mx-auto flex items-center gap-4 sm:gap-6 whitespace-nowrap">
           <button
             onClick={() => onNavigate('shop')}
             className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer py-1"
@@ -445,10 +653,10 @@ export const Header: React.FC<HeaderProps> = ({
           <button onClick={() => onNavigate('shop', { category: 'Home & Kitchen' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
             {t.nav.fresh}
           </button>
-          <button onClick={() => onNavigate('play')} className="hover:text-[#0b5c37] transition-colors cursor-pointer font-semibold text-[#0b5c37] py-1">
+          <button onClick={() => onNavigate('play')} className="hover:text-[#08482b] transition-colors cursor-pointer font-semibold text-[#0b5c37] py-1">
             {t.nav.play}
           </button>
-          <button onClick={() => onNavigate('shop', { query: 'trending' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer font-semibold text-[#0b5c37] py-1">
+          <button onClick={() => onNavigate('shop', { query: 'trending' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
             {t.nav.trendingDeals}
           </button>
           <button onClick={() => onNavigate('shop', { query: 'bestseller' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
@@ -457,7 +665,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button onClick={() => onNavigate('shop', { category: 'Mobiles' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
             {t.nav.mobiles}
           </button>
-          <button onClick={() => onNavigate('shop', { query: 'deal' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer font-semibold text-rose-600 py-1">
+          <button onClick={() => onNavigate('shop', { query: 'deal' })} className="hover:text-amber-700 transition-colors cursor-pointer font-semibold text-amber-600 py-1">
             {t.nav.todaysDeals}
           </button>
           <button onClick={() => onNavigate('categories')} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
@@ -474,28 +682,27 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Mobile Drawer Navigation */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex md:hidden animate-in fade-in duration-150">
-          <div className="w-[85vw] max-w-sm bg-white h-full shadow-2xl p-5 overflow-y-auto space-y-6">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex md:hidden">
+          <div className="w-[85vw] max-w-sm bg-white border-r border-slate-200 h-full shadow-2xl p-5 overflow-y-auto space-y-6 text-slate-900">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <AmazonLogo variant="dark" size="md" />
               <button
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="p-1 rounded-md text-slate-500 hover:text-slate-900"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close menu"
               >
-                <X className="w-6 h-6" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Mobile PWA Install CTA */}
-            <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-100">
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
               <PWAInstallButton variant="compact" />
             </div>
 
-            {/* Mobile Language Switcher */}
             <LanguageSwitcher variant="drawer" />
 
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">{t.nav.shopByCategory}</h4>
+            <div className="space-y-1.5">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t.nav.shopByCategory}</h4>
               {CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
                 <button
                   key={cat.id}
@@ -503,7 +710,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onNavigate('shop', { category: cat.name });
                     setIsMobileMenuOpen(false);
                   }}
-                  className="w-full text-left py-2 px-2 hover:bg-slate-100 rounded-md text-sm font-semibold text-slate-800 flex items-center justify-between"
+                  className="w-full text-left py-2 px-2.5 hover:bg-slate-100 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 flex items-center justify-between cursor-pointer"
                 >
                   <span>{cat.name}</span>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
@@ -512,39 +719,42 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             <div className="pt-4 border-t border-slate-200 space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">{t.nav.accountSettings}</h4>
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t.nav.accountSettings}</h4>
               {isAuthenticated ? (
                 <>
-                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 mb-2">
-                    <p className="text-xs font-bold text-slate-900">{user?.name}</p>
-                    <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 mb-2 flex items-center gap-2.5">
+                    {isAvatarUrl ? (
+                      <img
+                        src={user!.avatar}
+                        alt={user!.name}
+                        className="w-8 h-8 rounded-full object-cover border border-slate-200"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-[#0b5c37] text-xs font-bold flex items-center justify-center">
+                        {user?.name?.substring(0, 2).toUpperCase() || 'SC'}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">{user?.name}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+                    </div>
                   </div>
                   <button
                     onClick={() => {
                       onNavigate('account');
                       setIsMobileMenuOpen(false);
                     }}
-                    className="w-full text-left py-2 px-2 hover:bg-slate-50 rounded-md text-sm font-medium text-slate-800"
+                    className="w-full text-left py-2 px-2.5 hover:bg-slate-100 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 cursor-pointer"
                   >
                     Your Profile &amp; Addresses
                   </button>
-                  {ENABLE_ORDER_TRACKING && (
-                    <button
-                      onClick={() => {
-                        onNavigate('account', { tab: 'orders' });
-                        setIsMobileMenuOpen(false);
-                      }}
-                      className="w-full text-left py-2 px-2 hover:bg-slate-50 rounded-md text-sm font-medium text-slate-800"
-                    >
-                      Your Orders &amp; Tracking
-                    </button>
-                  )}
                   <button
                     onClick={() => {
                       onNavigate('account', { tab: 'wishlist' });
                       setIsMobileMenuOpen(false);
                     }}
-                    className="w-full text-left py-2 px-2 hover:bg-slate-50 rounded-md text-sm font-medium text-slate-800"
+                    className="w-full text-left py-2 px-2.5 hover:bg-slate-100 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 cursor-pointer"
                   >
                     Your Wishlist
                   </button>
@@ -554,7 +764,7 @@ export const Header: React.FC<HeaderProps> = ({
                       await logout();
                       onNavigate('home');
                     }}
-                    className="w-full text-left py-2 px-2 text-sm text-rose-600 hover:bg-rose-50 rounded-md font-semibold flex items-center gap-1.5"
+                    className="w-full text-left py-2 px-2.5 text-sm text-rose-600 hover:bg-rose-50 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Sign Out</span>
@@ -567,39 +777,28 @@ export const Header: React.FC<HeaderProps> = ({
                       onNavigate('login');
                       setIsMobileMenuOpen(false);
                     }}
-                    className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-xs text-center transition-colors"
+                    className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl text-center transition-colors cursor-pointer"
                   >
-                    Sign In to Shop Cart
+                    Sign In to Shopcart
                   </button>
                   <button
                     onClick={() => {
                       onNavigate('register');
                       setIsMobileMenuOpen(false);
                     }}
-                    className="w-full py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl text-center transition-colors"
+                    className="w-full py-2.5 px-3 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-bold rounded-xl text-center transition-colors cursor-pointer"
                   >
                     Create Free Account
                   </button>
                 </>
               )}
 
-              {ENABLE_ORDER_TRACKING && (
-                <button
-                  onClick={() => {
-                    onNavigate('track-order');
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className="w-full text-left py-2 px-2 text-sm font-medium text-slate-800 hover:bg-slate-50 rounded-md border-t border-slate-100 pt-3"
-                >
-                  Track Order by ID
-                </button>
-              )}
               <button
                 onClick={() => {
                   onNavigate('contact');
                   setIsMobileMenuOpen(false);
                 }}
-                className="w-full text-left py-2 px-2 text-sm text-slate-600 hover:text-slate-900"
+                className="w-full text-left py-2 px-2.5 text-sm text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 Customer Service
               </button>

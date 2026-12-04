@@ -1,4 +1,4 @@
-import React, { useState, useId, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useId, useRef, useMemo, useEffect } from 'react';
 import { useForm, SubmitHandler, SubmitErrorHandler } from 'react-hook-form';
 import {
   ShieldCheck,
@@ -21,6 +21,8 @@ import {
   MessageCircle,
   Phone,
   Mail,
+  Pencil,
+  Save,
 } from 'lucide-react';
 import { PageView, CartItem, SavedAddress } from '../types';
 import { useCart } from '../context/CartContext';
@@ -28,9 +30,14 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductImage } from '../components/common/ProductImage';
+import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
 import { formatPrice } from '../utils/format';
-import { addCustomerSavedAddress } from '../services/profileService';
+import {
+  addCustomerSavedAddress,
+  updateCustomerSavedAddress,
+} from '../services/profileService';
 import { buildProductShareUrl } from '../utils/share';
+import { savePendingCheckoutIntent } from '../utils/checkoutRedirect';
 import {
   WHATSAPP_BUSINESS_DISPLAY,
   buildWhatsAppOrderUrl,
@@ -106,6 +113,11 @@ const COUNTRIES = [
   'Other International',
 ];
 
+const DARK_INPUT_BASE =
+  'w-full px-3.5 py-2.5 min-h-[44px] text-sm text-slate-900 placeholder:text-slate-400 bg-slate-50 border rounded-xl transition-colors focus:outline-none focus:ring-2';
+const DARK_INPUT_NORMAL = 'border-slate-200 focus:border-[#0b5c37] focus:ring-[#0b5c37]/20';
+const DARK_INPUT_ERROR = 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20 bg-rose-50';
+
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   onNavigate,
   buyNowItem = null,
@@ -132,7 +144,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   React.useEffect(() => {
     void refreshCartProducts();
   }, [refreshCartProducts]);
-  const { user } = useAuth();
+
+  const { user, isAuthenticated, isLoading: isAuthLoading, signInWithGoogle, refreshProfile } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
@@ -144,6 +157,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   const submittingRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSavingAddressNow, setIsSavingAddressNow] = useState(false);
+  const [isGoogleGateLoading, setIsGoogleGateLoading] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [whatsappHandoff, setWhatsappHandoff] = useState<WhatsAppHandoffState | null>(null);
   const [copiedMessage, setCopiedMessage] = useState(false);
@@ -152,6 +167,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const hydratedUserIdRef = useRef<string | null>(null);
 
   const [selectedAddressId, setSelectedAddressId] = useState<string>('default');
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
   const [saveAddressToProfile, setSaveAddressToProfile] = useState<boolean>(true);
   const [couponInput, setCouponInput] = useState('');
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
@@ -296,16 +312,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     : /^[a-zA-Z0-9\-\s]{3,12}$/.test(watchedPinCode.trim());
   const canPlaceOrder = isValid && isPostalCodeValid && !isSubmitting;
 
-  // Re-validate phone & postal code cleanly when switching countries
   useEffect(() => {
     if (touchedFields.pinCode || dirtyFields.pinCode || touchedFields.phone || dirtyFields.phone) {
       void trigger(['pinCode', 'phone']);
     }
-  }, [watchedCountry, trigger, touchedFields.pinCode, dirtyFields.pinCode, touchedFields.phone, dirtyFields.phone]);
+  }, [
+    watchedCountry,
+    trigger,
+    touchedFields.pinCode,
+    dirtyFields.pinCode,
+    touchedFields.phone,
+    dirtyFields.phone,
+  ]);
 
   const [savedAddressValidationVisible, setSavedAddressValidationVisible] = useState(false);
 
-  // Sync user profile & saved addresses once per signed-in user session
+  // Auto-fill Google/Supabase profile (Full Name, Email) and Saved Address on checkout load
   React.useEffect(() => {
     if (!user) {
       hydratedUserIdRef.current = null;
@@ -326,18 +348,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       setSelectedAddressId(defaultSaved.id || 'default');
       const savedFlat = defaultSaved.flatHouseNumber || defaultSaved.houseBuilding || '';
       const savedBuilding = defaultSaved.buildingApartment || defaultSaved.apartment || '';
-      const hydratedPin = (
+      const isSavedIndia = (defaultSaved.country || 'India').trim().toLowerCase() === 'india';
+      const rawPin =
         current.pinCode ||
         defaultSaved.pinCode ||
         defaultSaved.postalCode ||
         user.address?.zipCode ||
-        ''
-      )
-        .replace(/\D/g, '')
-        .slice(0, 6);
+        '';
+      const hydratedPin = isSavedIndia ? rawPin.replace(/\D/g, '').slice(0, 6) : rawPin.slice(0, 12);
       reset({
         fullName: current.fullName || defaultSaved.fullName || user.name || '',
-        email: current.email || user.email || '',
+        email: current.email || user.email || defaultSaved.email || '',
         phone: current.phone || defaultSaved.phone || user.phone || '',
         flatHouseNumber: current.flatHouseNumber || savedFlat,
         buildingApartment: current.buildingApartment || savedBuilding,
@@ -371,18 +392,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     void trigger();
   }, [user, reset, getValues, trigger]);
 
-  const handleSelectSavedAddress = async (addr: SavedAddress) => {
+  const handleSelectSavedAddress = async (addr: SavedAddress, startEditing = false) => {
     setSelectedAddressId(addr.id);
+    setEditingAddressId(startEditing ? addr.id : null);
     setSavedAddressValidationVisible(true);
     const savedFlat = addr.flatHouseNumber || addr.houseBuilding || '';
     const savedBuilding = addr.buildingApartment || addr.apartment || '';
-    const pin = (addr.pinCode || addr.postalCode || '').replace(/\D/g, '').slice(0, 6);
+    const isAddrIndia = (addr.country || 'India').trim().toLowerCase() === 'india';
+    const rawPin = addr.pinCode || addr.postalCode || '';
+    const pin = isAddrIndia ? rawPin.replace(/\D/g, '').slice(0, 6) : rawPin.slice(0, 12);
     const current = getValues();
     reset(
       {
-        fullName: addr.fullName || current.fullName,
+        fullName: addr.fullName || current.fullName || user?.name || '',
         email: current.email || addr.email || user?.email || '',
-        phone: addr.phone || current.phone,
+        phone: addr.phone || current.phone || user?.phone || '',
         flatHouseNumber: savedFlat,
         buildingApartment: savedBuilding,
         streetArea: addr.streetArea || addr.street || '',
@@ -391,7 +415,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         district: addr.district || '',
         state: addr.state || '',
         pinCode: pin,
-        deliveryInstructions: addr.deliveryInstructions || current.deliveryInstructions || '',
+        deliveryInstructions: addr.deliveryInstructions || '',
         country: addr.country || 'India',
         paymentMethod: 'whatsapp',
       },
@@ -402,12 +426,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   const handleSelectNewAddress = () => {
     setSelectedAddressId('new');
+    setEditingAddressId(null);
     setSavedAddressValidationVisible(false);
     const current = getValues();
     reset({
-      fullName: current.fullName,
-      email: current.email,
-      phone: current.phone,
+      fullName: current.fullName || user?.name || '',
+      email: current.email || user?.email || '',
+      phone: current.phone || user?.phone || '',
       flatHouseNumber: '',
       buildingApartment: '',
       streetArea: '',
@@ -420,6 +445,88 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       deliveryInstructions: '',
       paymentMethod: 'whatsapp',
     });
+  };
+
+  // Explicit Save / Update Saved Address button right inside Checkout
+  const handleSaveAddressNow = async () => {
+    if (!user || user.id.startsWith('usr-demo')) return;
+    const valid = await trigger();
+    if (!valid || !isPostalCodeValid) {
+      showToast('Please complete all required delivery address fields before saving.', 'error');
+      return;
+    }
+
+    const vals = getValues();
+    const cleanCountry = (vals.country || 'India').trim();
+    const countryIsIndia = cleanCountry.toLowerCase() === 'india';
+    const rawPhoneDigits = vals.phone.replace(/[\s\-\+\(\)]/g, '');
+    const cleanPhone = countryIsIndia
+      ? rawPhoneDigits.replace(/^91(?=\d{10}$)/, '')
+      : rawPhoneDigits;
+    const cleanFlat = vals.flatHouseNumber.trim();
+    const cleanBuilding = vals.buildingApartment.trim();
+    const composedHouse = [cleanFlat, cleanBuilding].filter(Boolean).join(', ');
+
+    setIsSavingAddressNow(true);
+    try {
+      if (editingAddressId) {
+        const existingTarget = user.savedAddresses?.find((a) => a.id === editingAddressId);
+        const res = await updateCustomerSavedAddress(user.id, {
+          id: editingAddressId,
+          isDefault: existingTarget?.isDefault ?? true,
+          label: existingTarget?.label || 'Home',
+          fullName: vals.fullName.trim(),
+          phone: cleanPhone,
+          email: vals.email.trim(),
+          flatHouseNumber: cleanFlat,
+          buildingApartment: cleanBuilding,
+          houseBuilding: composedHouse,
+          streetArea: vals.streetArea.trim(),
+          landmark: (vals.landmark || '').trim(),
+          city: vals.city.trim(),
+          district: (vals.district || '').trim(),
+          state: vals.state.trim(),
+          pinCode: vals.pinCode.trim(),
+          country: cleanCountry,
+          deliveryInstructions: (vals.deliveryInstructions || '').trim(),
+        });
+        if (res.success) {
+          await refreshProfile();
+          setEditingAddressId(null);
+          showToast('Saved address updated in your profile!', 'success');
+        } else {
+          showToast(res.error || 'Could not update saved address.', 'error');
+        }
+      } else {
+        const res = await addCustomerSavedAddress(user.id, {
+          isDefault: (user.savedAddresses?.length || 0) === 0 || selectedAddressId === 'default',
+          label: 'Home',
+          fullName: vals.fullName.trim(),
+          phone: cleanPhone,
+          email: vals.email.trim(),
+          flatHouseNumber: cleanFlat,
+          buildingApartment: cleanBuilding,
+          houseBuilding: composedHouse,
+          streetArea: vals.streetArea.trim(),
+          landmark: (vals.landmark || '').trim(),
+          city: vals.city.trim(),
+          district: (vals.district || '').trim(),
+          state: vals.state.trim(),
+          pinCode: vals.pinCode.trim(),
+          country: cleanCountry,
+          deliveryInstructions: (vals.deliveryInstructions || '').trim(),
+        });
+        if (res.success && res.address) {
+          await refreshProfile();
+          setSelectedAddressId(res.address.id);
+          showToast('Address saved to your profile for faster future checkouts!', 'success');
+        } else {
+          showToast(res.error || 'Could not save address.', 'error');
+        }
+      }
+    } finally {
+      setIsSavingAddressNow(false);
+    }
   };
 
   const handleApplyCoupon = (e: React.FormEvent) => {
@@ -445,7 +552,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     );
   };
 
-  // DIRECT WHATSAPP ORDER HANDLER (No order backend, no database order insertion, no inventory deduction)
+  // DIRECT WHATSAPP ORDER HANDLER (Zero order backend, zero database order insertion, zero inventory deduction)
   const handleWhatsAppOrderSubmit: SubmitHandler<CheckoutFormState> = async (formData) => {
     if (submittingRef.current || isSubmitting) {
       return;
@@ -510,9 +617,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       const whatsappUrl = buildWhatsAppOrderUrl(waPayload);
       const whatsappMessage = formatWhatsAppOrderMessage(waPayload);
 
-      // Save address to customer profile (non-blocking, uses user's own Supabase profile RLS)
+      // Persist address in customer's own Supabase profile via RLS (non-blocking)
       if (user && saveAddressToProfile && !user.id.startsWith('usr-demo')) {
-        addCustomerSavedAddress(user.id, {
+        const addrPayload = {
           isDefault: selectedAddressId === 'default' || (user.savedAddresses?.length || 0) === 0,
           label: 'Home',
           fullName: cleanName,
@@ -529,13 +636,24 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
           pinCode: cleanPin,
           country: cleanCountry,
           deliveryInstructions: cleanInstructions,
-        }).catch((e) => console.warn('Non-blocking address save to profile error:', e));
+        };
+
+        const persistPromise = editingAddressId
+          ? updateCustomerSavedAddress(user.id, { ...addrPayload, id: editingAddressId })
+          : addCustomerSavedAddress(user.id, addrPayload);
+
+        persistPromise
+          .then((res) => {
+            if (res.success) {
+              void refreshProfile();
+            }
+          })
+          .catch((e) => console.warn('Non-blocking address save to profile error:', e));
       }
 
       // Open the native WhatsApp deep link directly
       openWhatsAppUrl(whatsappUrl);
 
-      // Present an honest WhatsApp handoff screen (without claiming an order was saved in a database)
       setWhatsappHandoff({
         customerName: cleanName,
         customerEmail: cleanEmail,
@@ -564,38 +682,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
       showToast('Opening WhatsApp with your pre-filled order message.', 'info');
     } catch (err: any) {
-      const message = err?.message || 'Unable to prepare your WhatsApp order message. Please verify your details and try again.';
+      const message =
+        err?.message ||
+        'Unable to prepare your WhatsApp order message. Please verify your details and try again.';
       setSubmissionError(message);
       showToast(message, 'error');
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
     }
-  };
-
-  // Sample auto-fill helper with Indian delivery address
-  const handleLoadDemoProfile = async () => {
-    reset(
-      {
-        fullName: 'Rahul Sharma',
-        phone: '9876543210',
-        email: 'rahul.sharma@example.in',
-        flatHouseNumber: 'Flat 402',
-        buildingApartment: 'Lotus Tower, 4th Floor',
-        streetArea: '100 Feet Road, Indiranagar',
-        landmark: 'Near Indiranagar Metro Station',
-        city: 'Bengaluru',
-        district: 'Bengaluru Urban',
-        state: 'Karnataka',
-        pinCode: '560038',
-        deliveryInstructions: 'Please call on arrival; leave with building security if unavailable.',
-        country: 'India',
-        paymentMethod: 'whatsapp',
-      },
-      { keepDirty: false, keepTouched: false }
-    );
-    await trigger();
-    showToast('Applied sample Indian delivery details', 'info');
   };
 
   const handleCopyWhatsAppMessage = () => {
@@ -606,28 +701,117 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     setTimeout(() => setCopiedMessage(false), 2500);
   };
 
-  // DIRECT WHATSAPP HANDOFF VIEW (Transparent — does not claim any backend order was saved)
+  const handleCheckoutGateGoogleSignIn = async () => {
+    savePendingCheckoutIntent(buyNowItem || null);
+    setIsGoogleGateLoading(true);
+    try {
+      const res = await signInWithGoogle('/checkout');
+      if (!res.success) {
+        showToast(res.message || 'Could not start Google Sign-In. Please try again.', 'error');
+        setIsGoogleGateLoading(false);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Google Sign-In failed.', 'error');
+      setIsGoogleGateLoading(false);
+    }
+  };
+
+  // Loading auth state check before rendering checkout gate
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-[65vh] bg-slate-50 flex items-center justify-center px-4 py-16">
+        <div className="flex items-center gap-3 text-sm text-slate-600">
+          <RefreshCw className="w-4 h-4 animate-spin text-slate-900" />
+          <span>Loading your Shopcart profile...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // AUTHENTICATION GATE: Require sign-in before showing checkout form
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-[75vh] bg-slate-50 flex items-center justify-center px-3 sm:px-4 py-10 sm:py-16 w-full max-w-full overflow-x-hidden">
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900">Sign In to Continue Checkout</h1>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Sign in with Google or your Shopcart account to auto-fill your name, email, and saved delivery address before placing your WhatsApp order.
+            </p>
+          </div>
+
+          {buyNowItem && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-3 text-left">
+              <div className="w-12 h-12 rounded-lg bg-slate-50 overflow-hidden shrink-0">
+                <ProductImage product={buyNowItem.product} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-slate-900 truncate">{buyNowItem.product.name}</p>
+                <p className="text-[11px] text-slate-600">
+                  Qty: {buyNowItem.quantity} · {formatPrice(buyNowItem.product.price * buyNowItem.quantity)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-3 pt-1">
+            <GoogleSignInButton
+              onClick={handleCheckoutGateGoogleSignIn}
+              isLoading={isGoogleGateLoading}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                savePendingCheckoutIntent(buyNowItem || null);
+                onNavigate('login');
+              }}
+              className="w-full min-h-[46px] py-3 bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm rounded-xl border border-slate-200 transition-colors cursor-pointer"
+            >
+              Sign In with Email &amp; Password
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                savePendingCheckoutIntent(buyNowItem || null);
+                onNavigate('register');
+              }}
+              className="w-full py-2 text-xs text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              New to Shopcart? <span className="font-bold text-slate-900 underline">Create an Account</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // DIRECT WHATSAPP HANDOFF VIEW
   if (whatsappHandoff) {
     return (
-      <div className="bg-slate-50/60 py-6 sm:py-12 w-full max-w-full overflow-x-hidden">
+      <div className="bg-slate-50 min-h-[75vh] py-6 sm:py-12 w-full max-w-full overflow-x-hidden">
         <div className="max-w-3xl mx-auto px-3 sm:px-6 space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-lg p-5 sm:p-8 space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-8 space-y-6">
             {/* Status Header */}
             <div className="text-center space-y-3">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-[#0b5c37] flex items-center justify-center mx-auto shadow-sm">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-300 text-[#0b5c37] flex items-center justify-center mx-auto">
                 <MessageCircle className="w-8 h-8" />
               </div>
 
               <div className="space-y-1.5">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-[#0b5c37] border border-emerald-200">
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>Direct WhatsApp Checkout</span>
-                </span>
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0b5c37]">
+                  Direct WhatsApp Checkout
+                </p>
 
-                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight pt-1">
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
                   Send Your Order on WhatsApp
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+                <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
                   WhatsApp has been opened with your pre-filled order message. Send the message to{' '}
                   <span className="font-mono font-bold text-slate-900">{WHATSAPP_BUSINESS_DISPLAY}</span>{' '}
                   to confirm stock, payment options, and delivery directly with Shopcart.
@@ -636,7 +820,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             </div>
 
             {/* Primary WhatsApp Order Action Card */}
-            <div className="p-4 sm:p-5 bg-emerald-50/70 rounded-2xl border border-emerald-200 space-y-4">
+            <div className="p-4 sm:p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -647,7 +831,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     Tap the button below to launch WhatsApp directly, or copy your formatted order message.
                   </p>
                 </div>
-                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-700 border border-slate-200 self-start sm:self-auto shrink-0">
+                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-200 self-start sm:self-auto shrink-0">
                   No Online Payment Charged
                 </span>
               </div>
@@ -657,7 +841,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   href={whatsappHandoff.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 py-3.5 px-5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
+                  className="flex-1 py-3.5 px-5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Open WhatsApp ({WHATSAPP_BUSINESS_DISPLAY})</span>
@@ -667,11 +851,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyWhatsAppMessage}
-                  className="py-3.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="py-3.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs rounded-xl border border-slate-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {copiedMessage ? (
                     <>
-                      <Check className="w-4 h-4 text-emerald-600" />
+                      <Check className="w-4 h-4 text-[#0b5c37]" />
                       <span>Copied Message</span>
                     </>
                   ) : (
@@ -686,24 +870,24 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
             {/* Order Summary & Delivery Details */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-[#0b5c37]" />
                   <span>Customer &amp; Delivery Address</span>
                 </h3>
-                <div className="space-y-1 text-slate-700">
+                <div className="space-y-1 text-slate-600">
                   <p className="font-bold text-slate-900">{whatsappHandoff.customerName}</p>
-                  <p className="flex items-center gap-1.5 text-slate-600">
-                    <Phone className="w-3 h-3 text-slate-400" />
+                  <p className="flex items-center gap-1.5">
+                    <Phone className="w-3 h-3 text-slate-500" />
                     <span>{whatsappHandoff.customerPhone}</span>
                   </p>
                   {whatsappHandoff.customerEmail && (
-                    <p className="flex items-center gap-1.5 text-slate-600">
-                      <Mail className="w-3 h-3 text-slate-400" />
+                    <p className="flex items-center gap-1.5">
+                      <Mail className="w-3 h-3 text-slate-500" />
                       <span className="truncate">{whatsappHandoff.customerEmail}</span>
                     </p>
                   )}
-                  <div className="pt-1.5 border-t border-slate-200/80 space-y-0.5">
+                  <div className="pt-1.5 border-t border-slate-200 space-y-0.5">
                     <p>{whatsappHandoff.houseBuilding}</p>
                     <p>{whatsappHandoff.street}</p>
                     {whatsappHandoff.landmark && (
@@ -715,7 +899,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </p>
                     <p>
                       {whatsappHandoff.state} —{' '}
-                      <span className="font-mono font-bold">{whatsappHandoff.pinCode}</span>
+                      <span className="font-mono font-bold text-slate-900">{whatsappHandoff.pinCode}</span>
                       {whatsappHandoff.country ? ` (${whatsappHandoff.country})` : ''}
                     </p>
                     {whatsappHandoff.deliveryInstructions && (
@@ -727,7 +911,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
               </div>
 
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
                   <ShoppingBag className="w-3.5 h-3.5 text-[#0b5c37]" />
                   <span>Price Summary</span>
@@ -740,7 +924,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </span>
                   </div>
                   {whatsappHandoff.discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-semibold">
+                    <div className="flex justify-between text-[#0b5c37] font-semibold">
                       <span>Discount:</span>
                       <span className="tabular-nums">-{formatPrice(whatsappHandoff.discountAmount)}</span>
                     </div>
@@ -766,7 +950,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </span>
                   </div>
                   <div className="pt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-                    <Clock className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>Order is finalized once you send the WhatsApp message</span>
                   </div>
                 </div>
@@ -774,19 +958,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             </div>
 
             {/* Ordered Items */}
-            <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
+            <div className="border border-slate-200 rounded-xl divide-y divide-slate-200 overflow-hidden">
               {whatsappHandoff.items.map((item, idx) => (
                 <div
                   key={`${item.product.id}-${idx}`}
-                  className="p-3.5 flex items-center justify-between gap-3 text-xs bg-white"
+                  className="p-3.5 flex items-center justify-between gap-3 text-xs bg-slate-50"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-xl bg-slate-100 overflow-hidden shrink-0">
+                    <div className="w-11 h-11 rounded-lg bg-slate-50 overflow-hidden shrink-0">
                       <ProductImage product={item.product} />
                     </div>
                     <div className="min-w-0">
                       <p className="font-bold text-slate-900 truncate">{item.product.name}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-600">
                         Qty: {item.quantity} · {formatPrice(item.product.price)} each
                       </p>
                     </div>
@@ -803,7 +987,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               <button
                 type="button"
                 onClick={() => setWhatsappHandoff(null)}
-                className="flex-1 py-3 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs rounded-xl border border-slate-200 transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Edit Delivery Details</span>
@@ -824,7 +1008,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   }
                   onNavigate('shop');
                 }}
-                className="flex-1 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="flex-1 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <span>Done · Continue Shopping</span>
                 <ChevronRight className="w-4 h-4" />
@@ -839,32 +1023,30 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   // Empty checkout items fallback
   if (activeItems.length === 0) {
     return (
-      <div className="w-full max-w-full overflow-x-hidden px-2.5 sm:px-4 py-8 sm:py-16">
-        <div className="w-full sm:max-w-2xl sm:mx-auto space-y-8">
-          <div className="text-center space-y-5">
-            <div className="w-20 h-20 bg-emerald-50 border border-emerald-200/60 rounded-2xl flex items-center justify-center mx-auto text-[#0b5c37]">
-              <ShoppingBag className="w-10 h-10" />
-            </div>
-            <div className="space-y-2">
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Your Cart is Empty</h1>
-              <p className="text-sm text-slate-500 max-w-md mx-auto">
-                You cannot proceed to checkout without any items. Explore our catalog to add products to your cart.
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center items-center pt-2">
-              <button
-                onClick={() => onNavigate('shop')}
-                className="w-full sm:w-auto px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer"
-              >
-                Explore Catalog
-              </button>
-              <button
-                onClick={() => onNavigate('home')}
-                className="w-full sm:w-auto px-6 py-3 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-              >
-                Go to Homepage
-              </button>
-            </div>
+      <div className="bg-slate-50 min-h-[65vh] w-full max-w-full overflow-x-hidden px-3 sm:px-4 py-12 sm:py-20">
+        <div className="w-full sm:max-w-lg sm:mx-auto text-center space-y-5 bg-white border border-slate-200 rounded-2xl p-8">
+          <div className="w-16 h-16 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center mx-auto text-slate-600">
+            <ShoppingBag className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Your Cart is Empty</h1>
+            <p className="text-sm text-slate-600">
+              Add products to your cart or use Buy Now on any product page to start WhatsApp checkout.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 justify-center items-center pt-2">
+            <button
+              onClick={() => onNavigate('shop')}
+              className="w-full sm:w-auto px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              Explore Catalog
+            </button>
+            <button
+              onClick={() => onNavigate('home')}
+              className="w-full sm:w-auto px-6 py-3 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-900 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+            >
+              Go to Homepage
+            </button>
           </div>
         </div>
       </div>
@@ -872,60 +1054,52 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   }
 
   return (
-    <div className="bg-slate-50/60 py-3 sm:py-8 w-full max-w-full overflow-x-hidden">
-      <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 space-y-4 sm:space-y-8">
+    <div className="bg-slate-50 min-h-screen py-4 sm:py-8 w-full max-w-full overflow-x-hidden">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-5 sm:space-y-7">
         {/* Navigation Breadcrumb */}
         <nav className="flex items-center gap-2 text-xs text-slate-500">
           <button
             onClick={() => onNavigate('home')}
-            className="hover:text-[#0b5c37] transition-colors cursor-pointer"
+            className="hover:text-slate-900 transition-colors cursor-pointer"
           >
             Home
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
           <button
             onClick={() => onNavigate('cart')}
-            className="hover:text-[#0b5c37] transition-colors cursor-pointer"
+            className="hover:text-slate-900 transition-colors cursor-pointer"
           >
             Cart
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-          <span className="text-slate-900 font-bold">WhatsApp Checkout</span>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+          <span className="text-slate-900 font-semibold">WhatsApp Checkout</span>
         </nav>
 
         {/* Page Header */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2.5 mb-1.5">
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#0b5c37] bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded">
-                Shop Cart WhatsApp Checkout
+            <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0b5c37]">
+                Shopcart WhatsApp Checkout
               </span>
-              <span className="text-xs text-slate-400">·</span>
-              <span className="text-xs text-slate-500 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-emerald-600" /> 256-Bit SSL Encrypted
+              <span className="text-xs text-slate-500">·</span>
+              <span className="text-xs text-slate-600 flex items-center gap-1">
+                <Lock className="w-3 h-3 text-[#0b5c37]" /> Signed in as {user?.email}
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
               {t.checkout.title}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            <p className="text-xs sm:text-sm text-slate-600 mt-1">
               {t.checkout.whatsappCheckoutSubtitle}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={handleLoadDemoProfile}
-              className="text-xs px-3.5 py-2 border border-slate-300 hover:border-[#0b5c37] hover:text-[#0b5c37] bg-white font-semibold rounded-lg text-slate-700 transition-colors cursor-pointer flex items-center gap-1.5"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#0b5c37]" />
-              <span>Auto-Fill Sample Info</span>
-            </button>
+          <div className="flex items-center gap-2.5 self-start md:self-auto">
             <button
               type="button"
               onClick={() => onNavigate('cart')}
-              className="text-xs px-3.5 py-2 border border-slate-200 hover:bg-slate-50 font-semibold rounded-lg text-slate-700 transition-colors cursor-pointer flex items-center gap-1.5"
+              className="text-xs px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 font-semibold rounded-xl text-slate-900 transition-colors cursor-pointer flex items-center gap-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{t.checkout.backToCart}</span>
@@ -934,29 +1108,33 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         </div>
 
         {/* Two-Column Checkout Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
-          {/* Left Column: Customer Info, Delivery Address & WhatsApp Checkout (React Hook Form) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+          {/* Left Column: Customer Info, Delivery Address & WhatsApp Checkout */}
           <form
             onSubmit={handleSubmit(handleWhatsAppOrderSubmit, handleInvalidOrderSubmit)}
             noValidate
-            className="lg:col-span-7 space-y-4 sm:space-y-6"
+            className="lg:col-span-7 space-y-5"
           >
             {/* SECTION 1: Customer Information */}
-            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4">
-              <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
-                  1
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Customer Information</h2>
-                  <p className="text-xs text-slate-500">Contact details for your WhatsApp order confirmation</p>
+            <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 space-y-4">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-3">
+                  <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center">
+                    1
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Customer Information</h2>
+                    <p className="text-xs text-slate-600">
+                      Auto-filled from your account — edit any field if needed
+                    </p>
+                  </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div className="sm:col-span-2">
-                  <label htmlFor="checkout-fullname" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.fullName} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-fullname" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.fullName} <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-fullname"
@@ -968,10 +1146,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       required: t.checkout.errNameRequired,
                       validate: (val) => val.trim().length >= 2 || t.checkout.errNameRequired,
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
+                    className={`${DARK_INPUT_BASE} ${
                       errors.fullName && (touchedFields.fullName || dirtyFields.fullName || isSubmitted)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
                   {errors.fullName && (touchedFields.fullName || dirtyFields.fullName || isSubmitted) && (
@@ -982,8 +1160,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-email" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.emailAddress} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-email" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.emailAddress} <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-email"
@@ -996,10 +1174,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       validate: (val) =>
                         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim()) || t.checkout.errEmailInvalid,
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
+                    className={`${DARK_INPUT_BASE} ${
                       errors.email && (touchedFields.email || dirtyFields.email || isSubmitted)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
                   {errors.email && (touchedFields.email || dirtyFields.email || isSubmitted) && (
@@ -1010,8 +1188,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-phone" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {isIndiaSelected ? t.checkout.mobileNumber : 'Mobile Number'} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-phone" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {isIndiaSelected ? t.checkout.mobileNumber : 'Mobile Number'}{' '}
+                    <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-phone"
@@ -1034,10 +1213,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         return /^\d{7,15}$/.test(raw) || 'Please enter a valid mobile number (7–15 digits)';
                       },
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
+                    className={`${DARK_INPUT_BASE} ${
                       errors.phone && (touchedFields.phone || dirtyFields.phone || isSubmitted)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
                   {errors.phone && (touchedFields.phone || dirtyFields.phone || isSubmitted) && (
@@ -1050,89 +1229,109 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             </section>
 
             {/* SECTION 2: Delivery Address */}
-            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4 sm:space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+            <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
                 <div className="flex items-center gap-3">
-                  <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center">
                     2
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-slate-900">Delivery Address</h2>
-                    <p className="text-xs text-slate-500">Destination address for package shipping and dispatch</p>
+                    <p className="text-xs text-slate-600">
+                      Saved addresses auto-fill automatically on every visit
+                    </p>
                   </div>
                 </div>
 
                 {user && (
-                  <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1 self-start sm:self-auto">
+                  <span className="text-[11px] font-medium text-[#0b5c37] flex items-center gap-1.5 self-start sm:self-auto">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Auto-Saved Profile Sync Active</span>
+                    <span>Profile Sync Active</span>
                   </span>
                 )}
               </div>
 
               {/* Saved Addresses Selector */}
               {user?.savedAddresses && user.savedAddresses.length > 0 && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Deliver to a Saved Address:
+                <div className="space-y-2.5">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Choose or Edit a Saved Address:
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {user.savedAddresses.map((addr) => {
                       const isSelected = selectedAddressId === addr.id;
+                      const isEditing = editingAddressId === addr.id;
                       return (
                         <div
                           key={addr.id}
-                          onClick={() => void handleSelectSavedAddress(addr)}
-                          className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between ${
+                          onClick={() => void handleSelectSavedAddress(addr, false)}
+                          className={`p-3.5 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between gap-2 ${
                             isSelected
-                              ? 'border-[#0b5c37] bg-emerald-50/60 ring-2 ring-[#0b5c37]/20 shadow-xs'
-                              : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                              ? 'border-[#0b5c37] bg-slate-100'
+                              : 'border-slate-200 bg-slate-50 hover:border-slate-400'
                           }`}
                         >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-[#0b5c37]" />
-                              <span>{addr.label || 'Home'}</span>
-                              {addr.isDefault && (
-                                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.2 rounded">
-                                  Default
-                                </span>
-                              )}
-                            </span>
-                            <input
-                              type="radio"
-                              name="savedAddressSelect"
-                              checked={isSelected}
-                              onChange={() => void handleSelectSavedAddress(addr)}
-                              className="accent-[#0b5c37] cursor-pointer"
-                            />
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                                <MapPin className="w-3.5 h-3.5 text-[#0b5c37]" />
+                                <span>{addr.label || 'Home'}</span>
+                                {addr.isDefault && (
+                                  <span className="text-[10px] text-[#0b5c37] font-semibold">
+                                    · Default
+                                  </span>
+                                )}
+                              </span>
+                              <input
+                                type="radio"
+                                name="savedAddressSelect"
+                                checked={isSelected}
+                                onChange={() => void handleSelectSavedAddress(addr, false)}
+                                className="accent-[#0b5c37] cursor-pointer"
+                              />
+                            </div>
+                            <p className="text-white/90 font-medium truncate">
+                              {addr.fullName || user.name} · {addr.phone || user.phone}
+                            </p>
+                            <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5 leading-relaxed">
+                              {[addr.flatHouseNumber, addr.buildingApartment].filter(Boolean).join(', ') ||
+                              addr.houseBuilding
+                                ? `${[addr.flatHouseNumber, addr.buildingApartment].filter(Boolean).join(', ') || addr.houseBuilding}, `
+                                : ''}
+                              {addr.streetArea ? `${addr.streetArea}, ` : ''}
+                              {addr.city}
+                              {addr.district ? `, ${addr.district}` : ''}, {addr.state} - {addr.pinCode}
+                            </p>
                           </div>
-                          <p className="text-slate-700 font-medium truncate">
-                            {addr.fullName || user.name} · {addr.phone || user.phone}
-                          </p>
-                          <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
-                            {[addr.flatHouseNumber, addr.buildingApartment].filter(Boolean).join(', ') || addr.houseBuilding
-                              ? `${[addr.flatHouseNumber, addr.buildingApartment].filter(Boolean).join(', ') || addr.houseBuilding}, `
-                              : ''}
-                            {addr.streetArea ? `${addr.streetArea}, ` : ''}
-                            {addr.city}
-                            {addr.district ? `, ${addr.district}` : ''}, {addr.state} - {addr.pinCode}
-                          </p>
+
+                          <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleSelectSavedAddress(addr, true);
+                              }}
+                              className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>{isEditing ? 'Editing below' : 'Edit address'}</span>
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
 
                     <div
                       onClick={handleSelectNewAddress}
-                      className={`p-3 rounded-xl border-2 border-dashed text-xs cursor-pointer transition-all flex flex-col items-center justify-center min-h-[90px] text-center ${
+                      className={`p-3.5 rounded-xl border border-dashed text-xs cursor-pointer transition-all flex flex-col items-center justify-center min-h-[100px] text-center ${
                         selectedAddressId === 'new'
-                          ? 'border-[#0b5c37] bg-emerald-50/40 text-[#0b5c37]'
-                          : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-600'
+                          ? 'border-[#0b5c37] bg-slate-100 text-slate-900'
+                          : 'border-slate-200 bg-slate-50 hover:border-slate-400 text-slate-600'
                       }`}
                     >
                       <Plus className="w-4 h-4 mb-1" />
-                      <span className="font-bold">Deliver to a Different Address</span>
-                      <span className="text-[10px] text-slate-400">Enter new location details</span>
+                      <span className="font-bold text-slate-900">Add New Delivery Address</span>
+                      <span className="text-[11px] text-slate-500">Enter a different location</span>
                     </div>
                   </div>
                 </div>
@@ -1141,8 +1340,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               {/* Delivery Address Input Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div>
-                  <label htmlFor="checkout-flat-house" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.flatHouseNumber} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-flat-house" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.flatHouseNumber} <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-flat-house"
@@ -1154,11 +1353,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       required: t.checkout.errFlatHouseRequired,
                       validate: (val) => val.trim().length >= 1 || t.checkout.errFlatHouseRequired,
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
+                    className={`${DARK_INPUT_BASE} ${
                       errors.flatHouseNumber &&
                       (touchedFields.flatHouseNumber || dirtyFields.flatHouseNumber || isSubmitted)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
                   {errors.flatHouseNumber &&
@@ -1170,7 +1369,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-building" className="block text-xs font-bold text-slate-800 mb-1.5">
+                  <label htmlFor="checkout-building" className="block text-xs font-semibold text-slate-600 mb-1.5">
                     {t.checkout.buildingApartment}
                   </label>
                   <input
@@ -1184,7 +1383,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         message: 'Building / Apartment name must be 120 characters or fewer',
                       },
                     })}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                    className={`${DARK_INPUT_BASE} ${DARK_INPUT_NORMAL}`}
                   />
                   {errors.buildingApartment && (
                     <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
@@ -1194,8 +1393,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label htmlFor="checkout-street" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.streetRoad} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-street" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.streetRoad} <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-street"
@@ -1207,11 +1406,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       required: t.checkout.errStreetRequired,
                       validate: (val) => val.trim().length >= 2 || t.checkout.errStreetRequired,
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
+                    className={`${DARK_INPUT_BASE} ${
                       errors.streetArea &&
                       (touchedFields.streetArea || dirtyFields.streetArea || isSubmitted)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
                   {errors.streetArea &&
@@ -1223,8 +1422,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-landmark" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.landmark} <span className="text-slate-400 font-normal">(Optional)</span>
+                  <label htmlFor="checkout-landmark" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.landmark} <span className="text-slate-500 font-normal">(Optional)</span>
                   </label>
                   <input
                     id="checkout-landmark"
@@ -1236,13 +1435,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         message: 'Landmark must be 120 characters or fewer',
                       },
                     })}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                    className={`${DARK_INPUT_BASE} ${DARK_INPUT_NORMAL}`}
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-city" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.townCity} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-city" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.townCity} <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-city"
@@ -1254,22 +1453,24 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       required: t.checkout.errCityRequired,
                       validate: (val) => val.trim().length >= 2 || t.checkout.errCityRequired,
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.city && (touchedFields.city || dirtyFields.city || isSubmitted || savedAddressValidationVisible)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                    className={`${DARK_INPUT_BASE} ${
+                      errors.city &&
+                      (touchedFields.city || dirtyFields.city || isSubmitted || savedAddressValidationVisible)
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
-                  {errors.city && (touchedFields.city || dirtyFields.city || isSubmitted || savedAddressValidationVisible) && (
-                    <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.city.message}
-                    </p>
-                  )}
+                  {errors.city &&
+                    (touchedFields.city || dirtyFields.city || isSubmitted || savedAddressValidationVisible) && (
+                      <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" /> {errors.city.message}
+                      </p>
+                    )}
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-district" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.districtLabel} <span className="text-slate-400 font-normal">(Optional)</span>
+                  <label htmlFor="checkout-district" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.districtLabel} <span className="text-slate-500 font-normal">(Optional)</span>
                   </label>
                   <input
                     id="checkout-district"
@@ -1281,13 +1482,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         message: 'District must be 80 characters or fewer',
                       },
                     })}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                    className={`${DARK_INPUT_BASE} ${DARK_INPUT_NORMAL}`}
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-state" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {t.checkout.stateLabel} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-state" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {t.checkout.stateLabel} <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="checkout-state"
@@ -1299,22 +1500,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       required: t.checkout.errStateRequired,
                       validate: (val) => val.trim().length >= 2 || t.checkout.errStateRequired,
                     })}
-                    className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg transition-colors focus:outline-none focus:ring-2 ${
-                      errors.state && (touchedFields.state || dirtyFields.state || isSubmitted || savedAddressValidationVisible)
-                        ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
-                        : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                    className={`${DARK_INPUT_BASE} ${
+                      errors.state &&
+                      (touchedFields.state || dirtyFields.state || isSubmitted || savedAddressValidationVisible)
+                        ? DARK_INPUT_ERROR
+                        : DARK_INPUT_NORMAL
                     }`}
                   />
-                  {errors.state && (touchedFields.state || dirtyFields.state || isSubmitted || savedAddressValidationVisible) && (
-                    <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.state.message}
-                    </p>
-                  )}
+                  {errors.state &&
+                    (touchedFields.state || dirtyFields.state || isSubmitted || savedAddressValidationVisible) && (
+                      <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" /> {errors.state.message}
+                      </p>
+                    )}
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-pincode" className="block text-xs font-bold text-slate-800 mb-1.5">
-                    {isIndiaSelected ? t.checkout.pinCode : 'Postal / ZIP Code'} <span className="text-rose-500">*</span>
+                  <label htmlFor="checkout-pincode" className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    {isIndiaSelected ? t.checkout.pinCode : 'Postal / ZIP Code'}{' '}
+                    <span className="text-rose-600">*</span>
                   </label>
                   {(() => {
                     const pinRegister = register('pinCode', {
@@ -1358,12 +1562,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                             }
                             pinRegister.onChange(e);
                           }}
-                          className={`w-full px-3.5 py-2.5 min-h-[42px] text-sm font-semibold text-slate-900 placeholder:text-slate-400 bg-white border rounded-lg font-mono tracking-wider transition-colors focus:outline-none focus:ring-2 ${
+                          className={`${DARK_INPUT_BASE} font-semibold font-mono tracking-wider ${
                             showPinError
-                              ? 'border-rose-400 focus:ring-rose-200 bg-rose-50/30'
+                              ? DARK_INPUT_ERROR
                               : isPostalCodeValid
-                                ? 'border-emerald-400 focus:ring-emerald-200 focus:border-[#0b5c37]'
-                                : 'border-slate-300 focus:ring-emerald-200 focus:border-[#0b5c37]'
+                                ? 'border-[#0b5c37] focus:border-[#0b5c37] focus:ring-[#0b5c37]/20'
+                                : DARK_INPUT_NORMAL
                           }`}
                         />
                         {showPinError ? (
@@ -1371,7 +1575,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                             <AlertCircle className="w-3 h-3 shrink-0" /> {errors.pinCode?.message}
                           </p>
                         ) : isPostalCodeValid ? (
-                          <p className="mt-1 text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                          <p className="mt-1 text-[11px] text-[#0b5c37] font-medium flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 shrink-0" />{' '}
                             {isIndiaSelected ? 'Valid 6-digit PIN code' : 'Valid postal code'}
                           </p>
@@ -1382,16 +1586,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="checkout-country" className="block text-xs font-bold text-slate-800 mb-1.5">
+                  <label htmlFor="checkout-country" className="block text-xs font-semibold text-slate-600 mb-1.5">
                     {t.checkout.countryLabel}
                   </label>
                   <select
                     id="checkout-country"
                     {...register('country')}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                    className={`${DARK_INPUT_BASE} ${DARK_INPUT_NORMAL}`}
                   >
                     {COUNTRIES.map((c) => (
-                      <option key={c} value={c}>
+                      <option key={c} value={c} className="bg-slate-50 text-slate-900">
                         {c}
                       </option>
                     ))}
@@ -1399,63 +1603,77 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label htmlFor="checkout-notes" className="block text-xs font-bold text-slate-800 mb-1.5">
+                  <label htmlFor="checkout-notes" className="block text-xs font-semibold text-slate-600 mb-1.5">
                     {t.checkout.deliveryInstructions}
                   </label>
                   <input
                     id="checkout-notes"
                     type="text"
-                    placeholder="e.g. Please ring doorbell twice; leave with security if unavailable"
+                    placeholder="e.g. Please call on arrival; leave with security if unavailable"
                     {...register('deliveryInstructions')}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-[#0b5c37]"
+                    className={`${DARK_INPUT_BASE} ${DARK_INPUT_NORMAL}`}
                   />
                 </div>
 
                 {user && (
-                  <div className="sm:col-span-2 pt-2">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 select-none">
+                  <div className="sm:col-span-2 pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-200">
+                    <label className="flex items-center gap-2.5 cursor-pointer text-xs text-slate-600 select-none">
                       <input
                         type="checkbox"
                         checked={saveAddressToProfile}
                         onChange={(e) => setSaveAddressToProfile(e.target.checked)}
-                        className="w-4 h-4 rounded text-[#0b5c37] accent-[#0b5c37] cursor-pointer"
+                        className="w-4 h-4 rounded bg-slate-50 border-slate-200 accent-[#0b5c37] cursor-pointer"
                       />
-                      <span className="font-medium flex items-center gap-1.5">
+                      <span className="font-medium flex items-center gap-1.5 text-slate-900">
                         <Bookmark className="w-3.5 h-3.5 text-[#0b5c37]" />
                         <span>{t.checkout.saveAddressToProfile}</span>
                       </span>
                     </label>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveAddressNow()}
+                      disabled={isSavingAddressNow}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-900 text-xs font-semibold rounded-xl border border-slate-200 transition-colors cursor-pointer self-start sm:self-auto"
+                    >
+                      {isSavingAddressNow ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5 text-[#0b5c37]" />
+                      )}
+                      <span>{editingAddressId ? 'Update Saved Address' : 'Save Address Now'}</span>
+                    </button>
                   </div>
                 )}
               </div>
             </section>
 
             {/* SECTION 3: WHATSAPP CHECKOUT CONFIRMATION */}
-            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-7 shadow-xs space-y-4 sm:space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
+            <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-4 sm:p-7 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-2">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center">
                     3
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-slate-900">{t.checkout.whatsappCheckoutTitle}</h2>
-                    <p className="text-xs text-slate-500">{t.checkout.whatsappCheckoutSubtitle}</p>
+                    <p className="text-xs text-slate-600">{t.checkout.whatsappCheckoutSubtitle}</p>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1.5 self-start sm:self-auto">
+                <span className="text-[11px] font-mono font-semibold text-[#0b5c37] flex items-center gap-1.5 self-start sm:self-auto">
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>Direct WhatsApp Order</span>
                 </span>
               </div>
 
-              <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
+              <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#0b5c37] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0b5c37] flex items-center justify-center shrink-0">
                       <MessageCircle className="w-5 h-5" />
                     </div>
                     <div>
-                      <span className="text-[10px] font-semibold uppercase text-slate-400 block tracking-wider">
+                      <span className="text-[10px] font-semibold uppercase text-slate-500 block tracking-wider">
                         {t.checkout.whatsappBusinessNumberLabel}
                       </span>
                       <span className="text-sm font-mono font-bold text-slate-900">
@@ -1464,8 +1682,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs self-start sm:self-auto">
-                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <div className="flex items-center gap-3 bg-white px-3.5 py-2 rounded-xl border border-slate-200 self-start sm:self-auto">
+                    <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider">
                       {t.checkout.payableTotal}:
                     </span>
                     <span className="text-base font-black text-[#0b5c37] font-mono tabular-nums">
@@ -1474,7 +1692,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 text-slate-700 text-xs space-y-1.5 shadow-2xs">
+                <div className="p-3.5 bg-white rounded-xl border border-slate-200 text-xs space-y-1.5">
                   <h4 className="font-bold text-slate-900 text-xs">How WhatsApp Checkout Works:</h4>
                   <ol className="list-decimal list-inside space-y-1 text-slate-600 text-[11px] leading-relaxed">
                     <li>{t.checkout.whatsappStep1}</li>
@@ -1483,11 +1701,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   </ol>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {submissionError && !isSubmitting && (
                     <div
                       role="alert"
-                      className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+                      className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-medium flex items-start gap-2"
                     >
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                       <span>{submissionError}</span>
@@ -1498,7 +1716,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     type="submit"
                     disabled={!canPlaceOrder}
                     aria-busy={isSubmitting}
-                    className="w-full py-3.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full min-h-[48px] py-3.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {isSubmitting ? (
                       <>
@@ -1507,7 +1725,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       </>
                     ) : (
                       <>
-                        <MessageCircle className="w-4 h-4 text-emerald-200" />
+                        <MessageCircle className="w-4 h-4" />
                         <span>
                           {t.checkout.placeOrderOnWhatsApp} ({formatPrice(finalPayableTotal)})
                         </span>
@@ -1516,8 +1734,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   </button>
 
                   {!canPlaceOrder && !isSubmitting && (
-                    <p className="text-[11px] font-medium flex items-center gap-1.5 px-1 text-amber-700">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                    <p className="text-[11px] font-medium flex items-center gap-1.5 px-1 text-amber-800">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                       <span>
                         {!isPostalCodeValid
                           ? isIndiaSelected
@@ -1533,19 +1751,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
           </form>
 
           {/* Right Column: Order Summary */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="lg:col-span-5 space-y-5">
             {/* Ordered Products */}
-            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-3">
-                  <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-slate-900 font-bold text-xs flex items-center justify-center">
                     <ShoppingBag className="w-3.5 h-3.5" />
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
                       {isSingleBuyNow ? 'Buy Now on WhatsApp' : 'Ordered Products'}
                     </h2>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-600">
                       {isSingleBuyNow
                         ? 'Direct single-product WhatsApp checkout'
                         : `${activeItems.length} ${activeItems.length === 1 ? 'item' : 'items'} ready for WhatsApp order`}
@@ -1559,7 +1777,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       onClearBuyNow?.();
                       onNavigate('product', { productId: buyNowItem?.product.id });
                     }}
-                    className="text-xs text-[#0b5c37] hover:underline font-semibold cursor-pointer"
+                    className="text-xs text-slate-600 hover:text-slate-900 hover:underline font-semibold cursor-pointer"
                   >
                     Back to Product
                   </button>
@@ -1567,14 +1785,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('cart')}
-                    className="text-xs text-[#0b5c37] hover:underline font-semibold cursor-pointer"
+                    className="text-xs text-slate-600 hover:text-slate-900 hover:underline font-semibold cursor-pointer"
                   >
                     Edit Cart
                   </button>
                 )}
               </div>
 
-              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+              <div className="divide-y divide-slate-200 max-h-72 overflow-y-auto pr-1">
                 {activeItems.map((item) => {
                   const hasValidGst =
                     typeof item.product.gstRate === 'number' &&
@@ -1587,23 +1805,19 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       className="py-3 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 overflow-hidden shrink-0">
+                        <div className="w-12 h-12 rounded-xl bg-slate-50 overflow-hidden shrink-0">
                           <ProductImage product={item.product} />
                         </div>
                         <div className="min-w-0 space-y-0.5">
                           <h4 className="font-bold text-slate-900 line-clamp-1">{item.product.name}</h4>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
                             <span>
                               Qty: {item.quantity} · {formatPrice(item.product.price)} each
                             </span>
-                            {item.selectedColor && (
-                              <span className="text-slate-500">· {item.selectedColor}</span>
-                            )}
-                            {item.selectedSize && (
-                              <span className="text-slate-500">· {item.selectedSize}</span>
-                            )}
+                            {item.selectedColor && <span>· {item.selectedColor}</span>}
+                            {item.selectedSize && <span>· {item.selectedSize}</span>}
                             {hasValidGst && (
-                              <span className="px-1.5 py-0.2 bg-slate-100 border border-slate-200 text-slate-700 font-semibold rounded text-[10px]">
+                              <span className="px-1.5 py-0.2 bg-slate-50 border border-slate-200 text-slate-600 font-semibold rounded text-[10px]">
                                 GST {item.product.gstRate}%
                               </span>
                             )}
@@ -1620,22 +1834,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             </section>
 
             {/* Coupons & Vouchers */}
-            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+            <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
                 <Tag className="w-4 h-4 text-[#0b5c37]" />
                 <span>Coupon Code / Voucher</span>
               </div>
 
               {coupon ? (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between text-xs">
+                <div className="bg-slate-50 border border-emerald-300 rounded-xl p-3 flex items-center justify-between text-xs">
                   <div>
-                    <span className="font-mono font-bold text-emerald-950">{coupon.code}</span>
-                    <span className="text-emerald-700 text-[11px] ml-2">(-{formatPrice(discountAmount)})</span>
+                    <span className="font-mono font-bold text-slate-900">{coupon.code}</span>
+                    <span className="text-[#0b5c37] text-[11px] ml-2">(-{formatPrice(discountAmount)})</span>
                   </div>
                   <button
                     type="button"
                     onClick={removeCoupon}
-                    className="text-rose-600 hover:text-rose-800 text-[11px] font-bold cursor-pointer"
+                    className="text-rose-600 hover:text-rose-700 text-[11px] font-bold cursor-pointer"
                   >
                     Remove
                   </button>
@@ -1648,13 +1862,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value)}
                     placeholder="e.g. SHOPCART10"
-                    className="flex-1 px-3 py-2 text-xs uppercase bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#0b5c37] font-mono"
+                    className="flex-1 px-3 py-2.5 text-xs uppercase bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] font-mono"
                   />
                   <button
                     type="button"
                     onClick={handleApplyCoupon}
                     disabled={isApplyingCoupon || !couponInput.trim()}
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                    className="px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"
                   >
                     Apply
                   </button>
@@ -1663,14 +1877,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             </section>
 
             {/* Order Summary & Grand Total */}
-            <section className="w-full max-w-full overflow-x-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                <div className="w-7 h-7 rounded-lg bg-[#0b5c37] text-white font-black text-xs flex items-center justify-center">
+            <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
+                <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-[#0b5c37] font-bold text-xs flex items-center justify-center">
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Order Summary &amp; Total</h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     {hasConfiguredGst ? 'Includes delivery and applicable GST' : 'Includes product prices and delivery'}
                   </p>
                 </div>
@@ -1684,7 +1898,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
                 {discountAmount > 0 && (
                   <>
-                    <div className="flex justify-between items-center text-emerald-600 font-semibold">
+                    <div className="flex justify-between items-center text-[#0b5c37] font-semibold">
                       <span>Discount Savings</span>
                       <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
                     </div>
@@ -1703,7 +1917,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   <span>Delivery Charges</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
                     {computedShippingFee === 0 ? (
-                      <span className="text-emerald-600 font-bold">FREE</span>
+                      <span className="text-[#0b5c37] font-bold">FREE</span>
                     ) : (
                       formatPrice(computedShippingFee)
                     )}
@@ -1720,14 +1934,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </div>
 
                     {gstBreakdown.length > 0 && (
-                      <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 space-y-1 text-[11px] text-slate-600">
+                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1 text-[11px] text-slate-600">
                         {gstBreakdown.map((entry) => (
                           <div key={entry.gstRate} className="flex justify-between items-center gap-2">
                             <span>
                               GST @ {entry.gstRate}%{' '}
-                              <span className="text-slate-400">({formatPrice(entry.taxableAmount)} taxable)</span>
+                              <span className="text-slate-500">({formatPrice(entry.taxableAmount)} taxable)</span>
                             </span>
-                            <span className="font-semibold text-slate-800 tabular-nums">
+                            <span className="font-semibold text-slate-900 tabular-nums">
                               {formatPrice(entry.taxAmount)}
                             </span>
                           </div>
@@ -1746,7 +1960,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <div className="pt-3 border-t border-slate-200 flex justify-between items-baseline">
                   <div>
                     <span className="text-sm font-extrabold text-slate-900 block">Final Payable Total</span>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-slate-500">
                       {hasConfiguredGst
                         ? 'Includes delivery & applicable GST · INR (₹)'
                         : 'Includes product prices & delivery · INR (₹)'}
@@ -1758,14 +1972,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-[11px] text-slate-500 flex items-center justify-between">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Buyer Protection Guaranteed</span>
+                  <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+                  <span>Direct WhatsApp Support</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-blue-600" />
-                  <span>Insured Shipping</span>
+                  <Truck className="w-4 h-4 text-slate-600" />
+                  <span>Tracked Delivery</span>
                 </div>
               </div>
             </section>

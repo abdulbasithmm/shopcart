@@ -199,6 +199,111 @@ export async function fetchProducts(filters?: FetchProductsFilter): Promise<{
   }
 }
 
+export interface SearchProductsParams {
+  query: string;
+  category?: string;
+  sortBy?: 'featured' | 'price-low' | 'price-high' | 'rating' | 'newest';
+  limit?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Live server-side / Supabase product search across active products (name, brand, category, SKU).
+ * Avoids loading the full catalog into the browser for search-bar autocomplete.
+ */
+export async function searchProducts(params: SearchProductsParams): Promise<{
+  products: Product[];
+  total: number;
+}> {
+  const cleanQuery = (params.query || '').trim();
+  const cleanCategory = params.category && params.category !== 'all' ? params.category.trim() : '';
+  const limit = Math.max(1, Math.min(50, params.limit || 24));
+  const sortBy = params.sortBy || 'featured';
+
+  // 1. Primary path: server-side /api/products/search endpoint
+  try {
+    const urlParams = new URLSearchParams();
+    if (cleanQuery) urlParams.set('q', cleanQuery);
+    if (cleanCategory) urlParams.set('category', cleanCategory);
+    urlParams.set('sort', sortBy);
+    urlParams.set('limit', String(limit));
+
+    const res = await fetch(`/api/products/search?${urlParams.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: params.signal,
+    });
+
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.products)) {
+        const mapped = json.products.map((item: any) => {
+          const invCount = Array.isArray(item.inventory)
+            ? item.inventory[0]?.stock_count
+            : item.inventory?.stock_count;
+          return mapSupabaseProductToDomain(item, invCount);
+        });
+        return { products: mapped, total: Number(json.total ?? mapped.length) };
+      }
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+  }
+
+  // 2. Fallback: direct targeted Supabase query (never fetches entire catalog)
+  if (!isSupabaseConfigured()) {
+    return { products: [], total: 0 };
+  }
+
+  try {
+    const sanitized = cleanQuery.replace(/[,()*%\\'"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const runDirectQuery = (includeSku: boolean) => {
+      let qBuilder = supabase
+        .from('products')
+        .select('*, inventory(stock_count)')
+        .eq('is_active', true);
+
+      if (cleanCategory) {
+        qBuilder = qBuilder.ilike('category_name', cleanCategory);
+      }
+
+      if (sanitized) {
+        const pattern = `%${sanitized}%`;
+        const clauses = [
+          `name.ilike.${pattern}`,
+          `brand.ilike.${pattern}`,
+          `category_name.ilike.${pattern}`,
+        ];
+        if (includeSku) clauses.push(`sku.ilike.${pattern}`);
+        qBuilder = qBuilder.or(clauses.join(','));
+      }
+
+      return qBuilder.order('created_at', { ascending: false }).limit(limit);
+    };
+
+    let result = await runDirectQuery(true);
+    if (result.error && /sku/i.test(result.error.message || '')) {
+      result = await runDirectQuery(false);
+    }
+
+    if (result.error || !Array.isArray(result.data)) {
+      return { products: [], total: 0 };
+    }
+
+    const mapped = result.data.map((item: any) => {
+      const invCount = Array.isArray(item.inventory)
+        ? item.inventory[0]?.stock_count
+        : item.inventory?.stock_count;
+      return mapSupabaseProductToDomain(item, invCount);
+    });
+    return { products: mapped, total: mapped.length };
+  } catch {
+    return { products: [], total: 0 };
+  }
+}
+
 /**
  * Fetch all administrative products (active & archived) strictly from Supabase, ordered newest first.
  */

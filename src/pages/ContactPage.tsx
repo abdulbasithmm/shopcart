@@ -213,637 +213,542 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden">
+    <div className="w-full max-w-full overflow-x-hidden bg-slate-50 text-slate-900">
       <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-12 w-full">
-      {/* Breadcrumb Navigation */}
-      <nav className="flex items-center gap-2 text-xs text-slate-500">
-        <button onClick={() => onNavigate('home')} className="hover:text-[#0b5c37] cursor-pointer">
-          {t.nav.home}
-        </button>
-        <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-        <span className="text-slate-900 font-semibold">{t.contact.title}</span>
-      </nav>
+        {/* Breadcrumb Navigation */}
+        <nav className="flex items-center gap-2 text-xs text-slate-500">
+          <button onClick={() => onNavigate('home')} className="hover:text-slate-900 cursor-pointer">
+            {t.nav.home}
+          </button>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+          <span className="text-slate-900 font-semibold">{t.contact.title}</span>
+        </nav>
 
-      {/* Hero Header Banner */}
-      <ScrollReveal animation="fade-up" className="text-center max-w-3xl mx-auto space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#0b5c37] text-xs font-bold uppercase tracking-wider shadow-2xs">
-          <Sparkles className="w-3.5 h-3.5 text-[#0b5c37]" />
-          <span>{t.nav.customerService}</span>
-        </div>
-        <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-slate-900 tracking-tight">
-          {t.contact.title}
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl mx-auto">
-          {t.contact.subtitle} <strong>{t.contact.supportHours}: {SUPPORT_HOURS}</strong>
-        </p>
-      </ScrollReveal>
-
-      {/* ===================================================================== */}
-      {/* 4 PRIMARY CONTACT CHANNELS STRIP */}
-      {/* ===================================================================== */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-        
-        {/* 1. CALL CUSTOMER SUPPORT */}
-        <ScrollReveal animation="fade-up" delay={50} className="p-4 sm:p-6 bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4 hover:border-emerald-300 transition-all">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#0b5c37] flex items-center justify-center shadow-xs">
-                <Phone className="w-5 h-5 stroke-[2.2]" />
-              </div>
-              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1 ${
-                isCurrentlyOpen
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${isCurrentlyOpen ? 'bg-emerald-600' : 'bg-amber-600'}`} />
-                <span>{isCurrentlyOpen ? 'Open Now' : 'Closed'}</span>
-              </span>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Call Support</h3>
-              <p className="text-base font-black text-slate-900 mt-0.5 tracking-tight font-mono">
-                {SUPPORT_PHONE}
-              </p>
-            </div>
-
-            <div className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-3">
-              <div className="flex items-center gap-1.5 font-medium text-slate-700">
-                <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                <span>Hours: {SUPPORT_HOURS}</span>
-              </div>
-              <p className="text-[11px] text-slate-400">Direct phone line with zero IVR delay</p>
-            </div>
+        {/* Hero Header Banner */}
+        <ScrollReveal animation="fade-up" className="text-center max-w-3xl mx-auto space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-white border border-slate-200 text-[#0b5c37] text-xs font-bold uppercase tracking-wider">
+            <Sparkles className="w-3.5 h-3.5 text-[#0b5c37]" />
+            <span>{t.nav.customerService}</span>
           </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <a
-              href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`}
-              className="flex-1 py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-xs transition-colors text-center inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>Call Now</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => handleCopy(SUPPORT_PHONE, 'phone')}
-              className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-              title="Copy phone number"
-            >
-              {copiedPhone ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-            </button>
-          </div>
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-slate-900 tracking-tight">
+            {t.contact.title}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl mx-auto">
+            {t.contact.subtitle} <strong className="text-slate-900">{t.contact.supportHours}: {SUPPORT_HOURS}</strong>
+          </p>
         </ScrollReveal>
 
-        {/* 2. EMAIL SUPPORT */}
-        <ScrollReveal animation="fade-up" delay={100} className="p-4 sm:p-6 bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4 hover:border-emerald-300 transition-all">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center shadow-xs">
-                <Mail className="w-5 h-5 stroke-[2.2]" />
+        {/* 4 PRIMARY CONTACT CHANNELS STRIP */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+          {/* 1. CALL CUSTOMER SUPPORT */}
+          <ScrollReveal animation="fade-up" delay={50} className="p-4 sm:p-6 bg-white rounded-xl border border-slate-200 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center">
+                  <Phone className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1 ${
+                  isCurrentlyOpen
+                    ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isCurrentlyOpen ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span>{isCurrentlyOpen ? 'Open Now' : 'Closed'}</span>
+                </span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
-                24/7 Monitored
-              </span>
-            </div>
 
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Email Inquiries</h3>
-              <p className="text-sm sm:text-base font-black text-slate-900 mt-0.5 break-all tracking-tight font-mono">
-                {SUPPORT_EMAIL}
-              </p>
-            </div>
-
-            <div className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-3">
-              <p className="font-medium text-slate-700">Official customer inbox</p>
-              <p className="text-[11px] text-slate-400">Priority replies within 2–4 hours</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <a
-              href={`mailto:${SUPPORT_EMAIL}?subject=Shopcart%20Customer%20Support%20Inquiry`}
-              className="flex-1 py-2.5 px-3 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors text-center inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Email Us</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => handleCopy(SUPPORT_EMAIL, 'email')}
-              className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-              title="Copy email address"
-            >
-              {copiedEmail ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-            </button>
-          </div>
-        </ScrollReveal>
-
-        {/* 3. INSTANT LIVE CHAT */}
-        <ScrollReveal animation="fade-up" delay={150} className="p-4 sm:p-6 bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4 hover:border-emerald-300 transition-all">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-2xl bg-[#25D366]/15 text-[#128C7E] flex items-center justify-center shadow-xs">
-                <MessageCircle className="w-5 h-5 stroke-[2.2]" />
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                <span>Live Chat</span>
-              </span>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Instant Live Chat</h3>
-              <p className="text-sm font-black text-slate-900 mt-0.5">
-                WhatsApp &amp; Direct Desk
-              </p>
-            </div>
-
-            <div className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-3">
-              <p className="font-medium text-slate-700">Real support agents available</p>
-              <p className="text-[11px] text-slate-400">Average response time: &lt; 2 minutes</p>
-            </div>
-          </div>
-
-          <div className="pt-1 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => setIsLiveChatOpen(true)}
-              className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-xs transition-colors text-center inline-flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>Start Instant Live Chat</span>
-            </button>
-          </div>
-        </ScrollReveal>
-
-        {/* 4. DISTRIBUTION & FULFILLMENT CENTRE */}
-        <ScrollReveal animation="fade-up" delay={200} className="p-4 sm:p-6 bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-4 hover:border-emerald-300 transition-all">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center shadow-xs">
-                <Building2 className="w-5 h-5 stroke-[2.2]" />
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-                Kerala Hub
-              </span>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Distribution Centre</h3>
-              <p className="text-sm font-black text-slate-900 mt-0.5">
-                {DISTRIBUTION_CENTRE}
-              </p>
-            </div>
-
-            <div className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-3">
-              <div className="flex items-center gap-1 text-slate-700 font-medium">
-                <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>PIN: {DISTRIBUTION_PIN}</span>
-              </div>
-              <p className="text-[11px] text-slate-400">Primary fulfillment &amp; return intake hub</p>
-            </div>
-          </div>
-
-          <div className="pt-1">
-            <a
-              href="https://maps.google.com/?q=Kondotty+Malappuram+Kerala+India"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-colors text-center inline-flex items-center justify-center gap-1.5"
-            >
-              <MapPin className="w-3.5 h-3.5 text-amber-600" />
-              <span>Locate on Maps</span>
-              <ExternalLink className="w-3 h-3 text-slate-400 ml-0.5" />
-            </a>
-          </div>
-        </ScrollReveal>
-      </div>
-
-      {/* ===================================================================== */}
-      {/* 3. DEDICATED INSTANT LIVE CHAT SECTION */}
-      {/* ===================================================================== */}
-      <ScrollReveal animation="fade-up" className="bg-gradient-to-br from-emerald-900 via-[#0b5c37] to-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-xl">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                Instant Live Chat Support
-              </span>
-              <span className="text-xs text-slate-300 font-mono">
-                ● Hours: {SUPPORT_HOURS}
-              </span>
-            </div>
-
-            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Chat in Real-Time with our Kerala Support Desk
-            </h2>
-
-            <p className="text-xs sm:text-sm text-emerald-100/90 leading-relaxed">
-              No simulated AI chatbots or automated scripts. Connect directly with our genuine customer service specialists via WhatsApp or in-app live chat for order updates, instant cancellations, and technical product support.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-emerald-200 pt-1">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Average response: &lt; 2 minutes</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Direct WhatsApp live connection</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Zero wait times</span>
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row md:flex-col gap-3 w-full md:w-auto shrink-0">
-            <a
-              href={`https://wa.me/${SUPPORT_PHONE_CLEAN}?text=${encodeURIComponent('Hello Shopcart Customer Support, I would like to chat with a support agent.')}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="py-3 px-6 bg-[#25D366] hover:bg-[#20ba59] text-white font-bold text-xs sm:text-sm rounded-2xl shadow-lg transition-all text-center inline-flex items-center justify-center gap-2 active:scale-[0.98]"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>Open WhatsApp Live Chat</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={() => setIsLiveChatOpen(true)}
-              className="py-3 px-6 bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm rounded-2xl backdrop-blur-md border border-white/20 transition-all text-center inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>Start In-App Live Chat</span>
-            </button>
-          </div>
-        </div>
-      </ScrollReveal>
-
-      {/* ===================================================================== */}
-      {/* 5. DIRECT MESSAGE FORM & FAQ ACCORDION */}
-      {/* ===================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
-        {/* Left Column: Direct Message Contact Form */}
-        <ScrollReveal animation="slide-left" className="lg:col-span-7 bg-white p-4 sm:p-8 rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xs space-y-5 sm:space-y-6">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-[#0b5c37] uppercase tracking-wider">
-              <Send className="w-4 h-4" />
-              <span>Direct Support Dispatch</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
-              Send a Direct Message
-            </h2>
-            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-              When you submit this form, your inquiry is securely dispatched directly to <strong>{SUPPORT_EMAIL}</strong> and logged with a permanent support ticket.
-            </p>
-          </div>
-
-          {submissionResult ? (
-            <div className="p-6 bg-emerald-50 rounded-2xl border border-emerald-200 text-center space-y-4">
-              <div className="w-12 h-12 bg-emerald-100 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto shadow-2xs">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
               <div>
-                <h3 className="text-base font-bold text-emerald-950">
-                  Thank You, {formData.fullName}!
-                </h3>
-                <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
-                  Your message has been assigned Ticket <strong className="text-emerald-950 font-mono">#{submissionResult.ticketId}</strong> and dispatched to <strong>{SUPPORT_EMAIL}</strong>.
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Call Support</h3>
+                <p className="text-base font-black text-slate-900 mt-0.5 tracking-tight font-mono">
+                  {SUPPORT_PHONE}
                 </p>
               </div>
 
-              <div className="p-3.5 bg-white/90 rounded-xl border border-emerald-200/80 text-xs text-slate-700 text-left space-y-1.5">
-                <p className="font-bold text-slate-900">Ticket Details:</p>
-                <p className="text-slate-600"><strong>Subject:</strong> {formData.subject}</p>
-                <p className="text-slate-600"><strong>Customer Email:</strong> {formData.email}</p>
-                <p className="text-slate-600"><strong>Phone:</strong> {formData.phone}</p>
-                <p className="text-slate-600"><strong>Target Inbox:</strong> {SUPPORT_EMAIL}</p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                <a
-                  href={`mailto:${SUPPORT_EMAIL}?subject=[${submissionResult.ticketId}]%20${encodeURIComponent(formData.subject)}&body=${encodeURIComponent(`Customer: ${formData.fullName}\nPhone: ${formData.phone}\nEmail: ${formData.email}\nTicket: ${submissionResult.ticketId}\n\nMessage:\n${formData.message}`)}`}
-                  className="flex-1 py-2.5 px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-xs transition-colors text-center inline-flex items-center justify-center gap-1.5"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Open in Mail App</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubmissionResult(null);
-                    setFormData({
-                      fullName: '',
-                      email: '',
-                      phone: '',
-                      subject: '',
-                      message: '',
-                      hp_field: '',
-                    });
-                  }}
-                  className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-colors cursor-pointer text-center"
-                >
-                  Send Another Inquiry
-                </button>
+              <div className="text-xs text-slate-600 space-y-1 border-t border-slate-200 pt-3">
+                <div className="flex items-center gap-1.5 font-medium text-slate-900">
+                  <Clock className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
+                  <span>Hours: {SUPPORT_HOURS}</span>
+                </div>
+                <p className="text-[11px] text-slate-500">Direct phone line with zero IVR delay</p>
               </div>
             </div>
-          ) : (
-            <form onSubmit={handleDirectMessageSubmit} className="space-y-4">
-              {/* Anti-spam honeypot (hidden from real users) */}
-              <div className="hidden" aria-hidden="true">
-                <input
-                  type="text"
-                  name="hp_bot_field"
-                  tabIndex={-1}
-                  autoComplete="off"
-                  value={formData.hp_field}
-                  onChange={(e) => setFormData({ ...formData, hp_field: e.target.value })}
-                />
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Full Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Alex Morgan"
-                    value={formData.fullName}
-                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] transition-all"
-                  />
-                </div>
+            <div className="flex items-center gap-2 pt-1">
+              <a
+                href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`}
+                className="flex-1 py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>Call Now</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => handleCopy(SUPPORT_PHONE, 'phone')}
+                className="p-2.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                title="Copy phone number"
+              >
+                {copiedPhone ? <Check className="w-4 h-4 text-[#0b5c37]" /> : <Copy className="w-4 h-4" />}
+              </button>
+            </div>
+          </ScrollReveal>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Email Address <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    inputMode="email"
-                    autoCapitalize="none"
-                    placeholder="e.g. alex@example.com"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] transition-all"
-                  />
+          {/* 2. EMAIL SUPPORT */}
+          <ScrollReveal animation="fade-up" delay={100} className="p-4 sm:p-6 bg-white rounded-xl border border-slate-200 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-sky-600 flex items-center justify-center">
+                  <Mail className="w-5 h-5 stroke-[2.2]" />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Phone Number <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    inputMode="tel"
-                    placeholder="e.g. +91 9496660968"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] transition-all"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Subject <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Order Tracking #SC-10482"
-                    value={formData.subject}
-                    onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] transition-all"
-                  />
-                </div>
+                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-50 text-slate-600 border border-slate-200">
+                  24/7 Monitored
+                </span>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Message <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={4}
-                  placeholder="How can our customer support team assist you with your order, return, warranty, or delivery inquiry?"
-                  value={formData.message}
-                  onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] transition-all leading-relaxed"
-                />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Email Inquiries</h3>
+                <p className="text-sm sm:text-base font-black text-slate-900 mt-0.5 break-all tracking-tight font-mono">
+                  {SUPPORT_EMAIL}
+                </p>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                <span className="flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Direct email dispatch to {SUPPORT_EMAIL}</span>
-                </span>
-                <span>Protected against spam</span>
+              <div className="text-xs text-slate-600 space-y-1 border-t border-slate-200 pt-3">
+                <p className="font-medium text-slate-900">Official customer inbox</p>
+                <p className="text-[11px] text-slate-500">Priority replies within 2–4 hours</p>
               </div>
+            </div>
 
-              <button
-                type="submit"
-                disabled={isSending}
-                className="w-full min-h-[46px] py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed active:scale-[0.98]"
+            <div className="flex items-center gap-2 pt-1">
+              <a
+                href={`mailto:${SUPPORT_EMAIL}?subject=Shopcart%20Customer%20Support%20Inquiry`}
+                className="flex-1 py-2.5 px-3 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-900 text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
               >
-                {isSending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Dispatching Message to Support...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Send Message to {SUPPORT_EMAIL}</span>
-                  </>
-                )}
-              </button>
-            </form>
-          )}
-        </ScrollReveal>
-
-        {/* Right Column: FAQ Accordion */}
-        <ScrollReveal animation="slide-right" className="lg:col-span-5 space-y-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <HelpCircle className="w-5 h-5 text-[#0b5c37]" />
-              <h2 className="text-xl font-bold text-slate-900">Frequently Asked</h2>
-            </div>
-            <span className="text-xs text-slate-400 font-mono">Instant Answers</span>
-          </div>
-
-          <div className="space-y-3">
-            {FAQ_ITEMS.map((faq, index) => (
-              <div
-                key={index}
-                className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-2xs transition-all hover:border-slate-300"
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleFaq(index)}
-                  className="w-full p-4 text-left flex items-center justify-between gap-3 font-bold text-xs sm:text-sm text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer"
-                >
-                  <span className="leading-snug">{faq.question}</span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
-                      openFaqIndex === index ? 'rotate-180 text-[#0b5c37]' : ''
-                    }`}
-                  />
-                </button>
-                {openFaqIndex === index && (
-                  <div className="px-4 pb-4 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3 animate-in fade-in duration-200">
-                    {faq.answer}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {/* Quick Notice Card */}
-          <div className="p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200/80 space-y-2 text-xs">
-            <div className="flex items-center gap-2 text-[#0b5c37] font-bold">
-              <Clock className="w-4 h-4" />
-              <span>Customer Service Hours: {SUPPORT_HOURS}</span>
-            </div>
-            <p className="text-slate-600 leading-relaxed text-[11px]">
-              Outside of customer service hours, inquiries dispatched to <strong>{SUPPORT_EMAIL}</strong> are logged with highest priority for the 9:00 AM opening shift.
-            </p>
-          </div>
-        </ScrollReveal>
-      </div>
-
-      {/* ===================================================================== */}
-      {/* 4. VERIFIED PRODUCT REVIEWS POLICY NOTICE */}
-      {/* ===================================================================== */}
-      <ScrollReveal animation="fade-up" className="pt-4 border-t border-slate-200">
-        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl sm:rounded-3xl p-4 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0b5c37]">
-              <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
-              <span>{t.product.verifiedPurchaseBadge}</span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.product.customerReviews}</h2>
-            <p className="text-xs text-slate-600 leading-relaxed">{t.contact.verifiedBuyersNote}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('shop')}
-            className="shrink-0 px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            {t.common.exploreCatalog}
-          </button>
-        </div>
-      </ScrollReveal>
-
-      {/* ===================================================================== */}
-      {/* MODAL 1: INSTANT LIVE CHAT DIALOG */}
-      {/* ===================================================================== */}
-      {isLiveChatOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-[#0b5c37] flex items-center justify-center shrink-0">
-                  <MessageCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base text-slate-900">Instant Live Chat Concierge</h3>
-                  <p className="text-xs text-slate-500">Shopcart Kerala Distribution Support Desk</p>
-                </div>
-              </div>
+                <Mail className="w-3.5 h-3.5" />
+                <span>Email Us</span>
+              </a>
               <button
                 type="button"
-                onClick={() => {
-                  setIsLiveChatOpen(false);
-                  setLiveChatSent(false);
-                  setLiveChatWaUrl('');
-                }}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                onClick={() => handleCopy(SUPPORT_EMAIL, 'email')}
+                className="p-2.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                title="Copy email address"
               >
-                <X className="w-5 h-5" />
+                {copiedEmail ? <Check className="w-4 h-4 text-[#0b5c37]" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
+          </ScrollReveal>
 
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 text-xs text-slate-700 space-y-1">
-              <div className="flex items-center gap-2 text-[#0b5c37] font-bold">
-                <Clock className="w-4 h-4" />
-                <span>Operational Hours: {SUPPORT_HOURS}</span>
+          {/* 3. INSTANT LIVE CHAT */}
+          <ScrollReveal animation="fade-up" delay={150} className="p-4 sm:p-6 bg-white rounded-xl border border-slate-200 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center">
+                  <MessageCircle className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span>Live Chat</span>
+                </span>
               </div>
-              <p className="text-[11px] text-slate-600">
-                You will be connected directly with our Kerala live desk representatives via WhatsApp or direct live messaging.
+
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Instant Live Chat</h3>
+                <p className="text-sm font-black text-slate-900 mt-0.5">
+                  WhatsApp &amp; Direct Desk
+                </p>
+              </div>
+
+              <div className="text-xs text-slate-600 space-y-1 border-t border-slate-200 pt-3">
+                <p className="font-medium text-slate-900">Real support agents available</p>
+                <p className="text-[11px] text-slate-500">Average response time: &lt; 2 minutes</p>
+              </div>
+            </div>
+
+            <div className="pt-1 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setIsLiveChatOpen(true)}
+                className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Start Instant Live Chat</span>
+              </button>
+            </div>
+          </ScrollReveal>
+
+          {/* 4. DISTRIBUTION & FULFILLMENT CENTRE */}
+          <ScrollReveal animation="fade-up" delay={200} className="p-4 sm:p-6 bg-white rounded-xl border border-slate-200 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-amber-400 flex items-center justify-center">
+                  <Building2 className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-50 text-amber-800 border border-slate-200">
+                  Kerala Hub
+                </span>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Distribution Centre</h3>
+                <p className="text-sm font-black text-slate-900 mt-0.5">
+                  {DISTRIBUTION_CENTRE}
+                </p>
+              </div>
+
+              <div className="text-xs text-slate-600 space-y-1 border-t border-slate-200 pt-3">
+                <div className="flex items-center gap-1 text-slate-900 font-medium">
+                  <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>PIN: {DISTRIBUTION_PIN}</span>
+                </div>
+                <p className="text-[11px] text-slate-500">Primary fulfillment &amp; return intake hub</p>
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <a
+                href="https://maps.google.com/?q=Kondotty+Malappuram+Kerala+India"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-3 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-900 text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                <span>Locate on Maps</span>
+                <ExternalLink className="w-3 h-3 text-slate-500 ml-0.5" />
+              </a>
+            </div>
+          </ScrollReveal>
+        </div>
+
+        {/* DEDICATED INSTANT LIVE CHAT SECTION */}
+        <ScrollReveal animation="fade-up" className="bg-slate-50 rounded-xl p-5 sm:p-8 text-slate-900 border border-slate-200 relative overflow-hidden">
+          <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="space-y-3 max-w-xl">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-[#0b5c37]">
+                  Instant Live Chat Support
+                </span>
+                <span className="text-xs text-slate-500 font-mono">
+                  · Hours: {SUPPORT_HOURS}
+                </span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                Chat in Real-Time with our Kerala Support Desk
+              </h2>
+
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Connect directly with our genuine customer service specialists via WhatsApp or in-app live chat for order updates, instant cancellations, and technical product support.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 pt-1">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#0b5c37]" />
+                  <span>Average response: &lt; 2 minutes</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#0b5c37]" />
+                  <span>Direct WhatsApp live connection</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#0b5c37]" />
+                  <span>Zero wait times</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row md:flex-col gap-3 w-full md:w-auto shrink-0">
+              <a
+                href={`https://wa.me/${SUPPORT_PHONE_CLEAN}?text=${encodeURIComponent('Hello Shopcart Customer Support, I would like to chat with a support agent.')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-3 px-6 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs sm:text-sm rounded-lg transition-all text-center inline-flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Open WhatsApp Live Chat</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => setIsLiveChatOpen(true)}
+                className="py-3 px-6 bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm rounded-lg border border-slate-200 transition-all text-center inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Start In-App Live Chat</span>
+              </button>
+            </div>
+          </div>
+        </ScrollReveal>
+
+        {/* DIRECT MESSAGE FORM & FAQ ACCORDION */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+          {/* Left Column: Direct Message Contact Form */}
+          <ScrollReveal animation="slide-left" className="lg:col-span-7 bg-white p-4 sm:p-8 rounded-xl border border-slate-200 space-y-5 sm:space-y-6">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold text-[#0b5c37] uppercase tracking-wider">
+                <Send className="w-4 h-4" />
+                <span>Direct Support Dispatch</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
+                Send a Direct Message
+              </h2>
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                When you submit this form, your inquiry is securely dispatched directly to <strong className="text-slate-900">{SUPPORT_EMAIL}</strong> and logged with a permanent support ticket.
               </p>
             </div>
 
-            <form onSubmit={handleLiveChatSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Your Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Alex"
-                  value={liveChatCustomerName}
-                  onChange={(e) => setLiveChatCustomerName(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Inquiry Topic</label>
-                <select
-                  value={liveChatTopic}
-                  onChange={(e) => setLiveChatTopic(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37]"
-                >
-                  <option value="order_status">Order Tracking &amp; Delivery ETA</option>
-                  <option value="cancellation">Order Cancellation &amp; Return Request</option>
-                  <option value="product">Product Details, Compatibility &amp; Warranty</option>
-                  <option value="payment">UPI / Cash on Delivery Payment Inquiry</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  How can we help you right now? <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  placeholder="Type your question or mention your order #..."
-                  value={liveChatMessage}
-                  onChange={(e) => setLiveChatMessage(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#0b5c37]"
-                />
-              </div>
-
-              {liveChatSent && liveChatWaUrl && (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2">
-                  <p className="text-xs font-bold text-[#0b5c37]">
-                    Support message ready! Continue on WhatsApp:
-                  </p>
-                  <a
-                    href={liveChatWaUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2.5 px-4 bg-[#25D366] hover:bg-[#20ba59] text-white text-xs font-bold rounded-xl shadow-xs transition-colors inline-flex items-center justify-center gap-2"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Open WhatsApp Support Desk ({SUPPORT_PHONE})</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+            {submissionResult ? (
+              <div className="p-6 bg-slate-50 rounded-xl border border-emerald-300 text-center space-y-4">
+                <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto">
+                  <CheckCircle2 className="w-7 h-7" />
                 </div>
-              )}
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Thank You, {formData.fullName}!
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Your message has been assigned Ticket <strong className="text-[#0b5c37] font-mono">#{submissionResult.ticketId}</strong> and dispatched to <strong className="text-slate-900">{SUPPORT_EMAIL}</strong>.
+                  </p>
+                </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+                <div className="p-3.5 bg-white rounded-lg border border-slate-200 text-xs text-slate-600 text-left space-y-1.5">
+                  <p className="font-bold text-slate-900">Ticket Details:</p>
+                  <p><strong className="text-slate-900">Subject:</strong> {formData.subject}</p>
+                  <p><strong className="text-slate-900">Customer Email:</strong> {formData.email}</p>
+                  <p><strong className="text-slate-900">Phone:</strong> {formData.phone}</p>
+                  <p><strong className="text-slate-900">Target Inbox:</strong> {SUPPORT_EMAIL}</p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}?subject=[${submissionResult.ticketId}]%20${encodeURIComponent(formData.subject)}&body=${encodeURIComponent(`Customer: ${formData.fullName}\nPhone: ${formData.phone}\nEmail: ${formData.email}\nTicket: ${submissionResult.ticketId}\n\nMessage:\n${formData.message}`)}`}
+                    className="flex-1 py-2.5 px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Open in Mail App</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmissionResult(null);
+                      setFormData({
+                        fullName: '',
+                        email: '',
+                        phone: '',
+                        subject: '',
+                        message: '',
+                        hp_field: '',
+                      });
+                    }}
+                    className="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-900 text-xs font-bold rounded-lg transition-colors cursor-pointer text-center"
+                  >
+                    Send Another Inquiry
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleDirectMessageSubmit} className="space-y-4">
+                {/* Anti-spam honeypot */}
+                <div className="hidden" aria-hidden="true">
+                  <input
+                    type="text"
+                    name="hp_bot_field"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={formData.hp_field}
+                    onChange={(e) => setFormData({ ...formData, hp_field: e.target.value })}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                      Full Name <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Alex Morgan"
+                      value={formData.fullName}
+                      onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                      Email Address <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      inputMode="email"
+                      autoCapitalize="none"
+                      placeholder="e.g. alex@example.com"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                      Phone Number <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      inputMode="tel"
+                      placeholder="e.g. +91 9496660968"
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                      Subject <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Order Tracking #SC-10482"
+                      value={formData.subject}
+                      onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                    Message <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={4}
+                    placeholder="How can our customer support team assist you with your order, return, warranty, or delivery inquiry?"
+                    value={formData.message}
+                    onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all leading-relaxed"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                  <span className="flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
+                    <span>Direct email dispatch to {SUPPORT_EMAIL}</span>
+                  </span>
+                  <span>Protected against spam</span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSending}
+                  className="w-full min-h-[46px] py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                >
+                  {isSending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Dispatching Message to Support...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span>Send Message to {SUPPORT_EMAIL}</span>
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
+          </ScrollReveal>
+
+          {/* Right Column: FAQ Accordion */}
+          <ScrollReveal animation="slide-right" className="lg:col-span-5 space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-5 h-5 text-[#0b5c37]" />
+                <h2 className="text-xl font-bold text-slate-900">Frequently Asked</h2>
+              </div>
+              <span className="text-xs text-slate-500 font-mono">Instant Answers</span>
+            </div>
+
+            <div className="space-y-3">
+              {FAQ_ITEMS.map((faq, index) => (
+                <div
+                  key={index}
+                  className="bg-white rounded-xl border border-slate-200 overflow-hidden transition-all hover:border-slate-300"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleFaq(index)}
+                    className="w-full p-4 text-left flex items-center justify-between gap-3 font-bold text-xs sm:text-sm text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer"
+                  >
+                    <span className="leading-snug">{faq.question}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
+                        openFaqIndex === index ? 'rotate-180 text-[#0b5c37]' : ''
+                      }`}
+                    />
+                  </button>
+                  {openFaqIndex === index && (
+                    <div className="px-4 pb-4 text-xs text-slate-600 leading-relaxed border-t border-slate-200 pt-3">
+                      {faq.answer}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Quick Notice Card */}
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
+              <div className="flex items-center gap-2 text-[#0b5c37] font-bold">
+                <Clock className="w-4 h-4" />
+                <span>Customer Service Hours: {SUPPORT_HOURS}</span>
+              </div>
+              <p className="text-slate-600 leading-relaxed text-[11px]">
+                Outside of customer service hours, inquiries dispatched to <strong className="text-slate-900">{SUPPORT_EMAIL}</strong> are logged with highest priority for the 9:00 AM opening shift.
+              </p>
+            </div>
+          </ScrollReveal>
+        </div>
+
+        {/* VERIFIED PRODUCT REVIEWS POLICY NOTICE */}
+        <ScrollReveal animation="fade-up" className="pt-4 border-t border-slate-200">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0b5c37]">
+                <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+                <span>{t.product.verifiedPurchaseBadge}</span>
+              </div>
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.product.customerReviews}</h2>
+              <p className="text-xs text-slate-600 leading-relaxed">{t.contact.verifiedBuyersNote}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="shrink-0 px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            >
+              {t.common.exploreCatalog}
+            </button>
+          </div>
+        </ScrollReveal>
+
+        {/* MODAL: INSTANT LIVE CHAT DIALOG */}
+        {isLiveChatOpen && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white rounded-xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center shrink-0">
+                    <MessageCircle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">Instant Live Chat Concierge</h3>
+                    <p className="text-xs text-slate-600">Shopcart Kerala Distribution Support Desk</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -851,23 +756,104 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                     setLiveChatSent(false);
                     setLiveChatWaUrl('');
                   }}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                  className="text-slate-500 hover:text-slate-900 p-1 rounded-lg cursor-pointer"
                 >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Prepare Live Chat</span>
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
 
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-1">
+                <div className="flex items-center gap-2 text-[#0b5c37] font-bold">
+                  <Clock className="w-4 h-4" />
+                  <span>Operational Hours: {SUPPORT_HOURS}</span>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  You will be connected directly with our Kerala live desk representatives via WhatsApp or direct live messaging.
+                </p>
+              </div>
+
+              <form onSubmit={handleLiveChatSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Your Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Alex"
+                    value={liveChatCustomerName}
+                    onChange={(e) => setLiveChatCustomerName(e.target.value)}
+                    className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Inquiry Topic</label>
+                  <select
+                    value={liveChatTopic}
+                    onChange={(e) => setLiveChatTopic(e.target.value)}
+                    className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37]"
+                  >
+                    <option value="order_status">Order Tracking &amp; Delivery ETA</option>
+                    <option value="cancellation">Order Cancellation &amp; Return Request</option>
+                    <option value="product">Product Details, Compatibility &amp; Warranty</option>
+                    <option value="payment">Payment &amp; Billing Assistance</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    How can we help you right now? <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    placeholder="Type your question or mention your order #..."
+                    value={liveChatMessage}
+                    onChange={(e) => setLiveChatMessage(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37]"
+                  />
+                </div>
+
+                {liveChatSent && liveChatWaUrl && (
+                  <div className="p-3.5 bg-slate-50 border border-emerald-300 rounded-xl space-y-2">
+                    <p className="text-xs font-bold text-[#0b5c37]">
+                      Support message ready! Continue on WhatsApp:
+                    </p>
+                    <a
+                      href={liveChatWaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-2.5 px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Open WhatsApp Support Desk ({SUPPORT_PHONE})</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLiveChatOpen(false);
+                      setLiveChatSent(false);
+                      setLiveChatWaUrl('');
+                    }}
+                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Prepare Live Chat</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

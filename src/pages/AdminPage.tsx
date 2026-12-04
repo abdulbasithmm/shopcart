@@ -120,8 +120,8 @@ import {
   createAdminVideo,
   updateAdminVideo,
   deleteAdminVideo,
-  uploadDemoVideoFile,
 } from '../services/videoService';
+import { parseInstagramReelUrl } from '../utils/instagram';
 import {
   fetchAdminReviews,
   moderateAdminReview,
@@ -408,13 +408,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [newCatSlug, setNewCatSlug] = useState('');
   const [newCatDesc, setNewCatDesc] = useState('');
 
-  // Demo Videos CRUD State
+  // Product Videos (Instagram Reels) CRUD State
   const [adminVideos, setAdminVideos] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
   const [videoMigrationPending, setVideoMigrationPending] = useState(false);
   const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
-  const [isUploadingVideoFile, setIsUploadingVideoFile] = useState(false);
   const [isSavingVideo, setIsSavingVideo] = useState(false);
   const [videoForm, setVideoForm] = useState({
     title: '',
@@ -422,6 +421,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     videoUrl: '',
     thumbnailUrl: '',
     productId: '',
+    displayOrder: 0,
     isActive: true,
   });
 
@@ -1841,6 +1841,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   }, [activeSection]);
 
   const handleOpenCreateVideoModal = () => {
+    const nextOrder =
+      adminVideos.length > 0
+        ? Math.max(...adminVideos.map((v) => Number(v.displayOrder || 0))) + 1
+        : 1;
     setEditingVideo(null);
     setVideoForm({
       title: '',
@@ -1848,6 +1852,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       videoUrl: '',
       thumbnailUrl: '',
       productId: '',
+      displayOrder: nextOrder,
       isActive: true,
     });
     setIsVideoModalOpen(true);
@@ -1861,43 +1866,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       videoUrl: vid.videoUrl || '',
       thumbnailUrl: vid.thumbnailUrl || '',
       productId: vid.productId || '',
+      displayOrder: Number.isFinite(Number(vid.displayOrder)) ? Number(vid.displayOrder) : 0,
       isActive: vid.isActive !== false,
     });
     setIsVideoModalOpen(true);
   };
 
-  const handleUploadVideoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingVideoFile(true);
-    try {
-      const res = await uploadDemoVideoFile(file);
-      if (res.success && res.url) {
-        setVideoForm((prev) => ({ ...prev, videoUrl: res.url! }));
-        showToast('Video uploaded successfully!', 'success');
-      } else {
-        showToast(res.error || 'Video upload failed', 'error');
-      }
-    } finally {
-      setIsUploadingVideoFile(false);
-      e.target.value = '';
-    }
-  };
-
   const handleSaveAdminVideo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!videoForm.title.trim() || !videoForm.videoUrl.trim()) {
-      showToast('Video title and video URL/file are required.', 'error');
+    if (!videoForm.title.trim()) {
+      showToast('Video title is required.', 'error');
       return;
     }
+    const parsedIg = parseInstagramReelUrl(videoForm.videoUrl);
+    if (!parsedIg.valid) {
+      showToast(parsedIg.error, 'error');
+      return;
+    }
+
     setIsSavingVideo(true);
     try {
       const payload = {
         title: videoForm.title.trim(),
         description: videoForm.description.trim(),
-        videoUrl: videoForm.videoUrl.trim(),
+        videoUrl: parsedIg.canonicalUrl,
         thumbnailUrl: videoForm.thumbnailUrl.trim() || null,
         productId: videoForm.productId.trim() || null,
+        displayOrder: Math.max(0, Math.floor(Number(videoForm.displayOrder) || 0)),
         isActive: videoForm.isActive,
       };
       const res = editingVideo
@@ -1905,12 +1900,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         : await createAdminVideo(payload);
 
       if (res.success) {
-        showToast(editingVideo ? 'Demo video updated.' : 'Demo video published!', 'success');
+        showToast(editingVideo ? 'Instagram Reel updated.' : 'Instagram Reel published!', 'success');
         setIsVideoModalOpen(false);
         setEditingVideo(null);
         loadAdminVideos();
       } else {
-        showToast(res.error || 'Failed to save demo video', 'error');
+        showToast(res.error || 'Failed to save Instagram Reel', 'error');
       }
     } finally {
       setIsSavingVideo(false);
@@ -1920,17 +1915,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const handleToggleVideoActive = async (vid: VideoItem) => {
     const res = await updateAdminVideo(vid.id, { isActive: !vid.isActive });
     if (res.success) {
-      showToast(`Video ${!vid.isActive ? 'activated' : 'hidden'}.`, 'success');
+      showToast(`Video ${!vid.isActive ? 'activated' : 'set to inactive'}.`, 'success');
       loadAdminVideos();
     } else {
       showToast(res.error || 'Failed to update video status', 'error');
     }
   };
 
+  const handleAdjustVideoOrder = async (vid: VideoItem, delta: number) => {
+    const nextOrder = Math.max(0, Number(vid.displayOrder || 0) + delta);
+    const res = await updateAdminVideo(vid.id, { displayOrder: nextOrder });
+    if (res.success) {
+      loadAdminVideos();
+    } else {
+      showToast(res.error || 'Failed to update display order', 'error');
+    }
+  };
+
   const handleDeleteVideo = async (vid: VideoItem) => {
     const res = await deleteAdminVideo(vid.id);
     if (res.success) {
-      showToast('Demo video deleted.', 'success');
+      showToast('Product video deleted.', 'success');
       setAdminVideos((prev) => prev.filter((v) => v.id !== vid.id));
     } else {
       showToast(res.error || 'Failed to delete video', 'error');
@@ -1981,7 +1986,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     ...(ENABLE_ADMIN_ORDER_MANAGEMENT
       ? [{ id: 'payments' as AdminSection, label: 'Payments', icon: CreditCard, badge: pendingUpiPayments.length > 0 ? `${pendingUpiPayments.length} Check` : null }]
       : []),
-    { id: 'videos', label: 'Demo Videos', icon: Video },
+    { id: 'videos', label: 'Product Videos', icon: Video, count: adminVideos.length || undefined },
     { id: 'reviews', label: 'Product Reviews', icon: MessageSquare },
     ...(ENABLE_ADMIN_ORDER_MANAGEMENT
       ? [{ id: 'analytics' as AdminSection, label: 'Sales Analytics', icon: BarChart3 }]
@@ -2016,7 +2021,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => onNavigate('shop')}
-            className="text-xs font-semibold px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg flex items-center gap-1 transition-colors"
+            className="text-xs font-semibold px-2.5 py-1 bg-slate-800 hover:bg-slate-800/70 text-slate-300 rounded-lg flex items-center gap-1 transition-colors"
           >
             <Store className="w-3.5 h-3.5 text-emerald-500" />
             <span className="text-[11px]">Store</span>
@@ -2043,7 +2048,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* SIDEBAR NAVIGATION (DARK NAVY AMAZON/ENTERPRISE MERCHANT STYLE) */}
       {/* --------------------------------------------------------------------- */}
       <aside
-        className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 border-r border-slate-800/90 shrink-0 flex flex-col justify-between transition-transform duration-200 ease-in-out md:translate-x-0 ${
+        className={`fixed md:static inset-y-0 left-0 z-50 w-64 bg-slate-900 border-r border-slate-800 shrink-0 flex flex-col justify-between transition-transform duration-200 ease-in-out md:translate-x-0 ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -2078,7 +2083,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {/* Admin Identity Card */}
           <div className="p-3 bg-slate-950/80 rounded-2xl border border-slate-800 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 border border-[#0b5c37]/20 flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 flex items-center justify-center font-bold text-xs shrink-0">
               {user?.avatar || (user?.name || 'AD').substring(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
@@ -2094,7 +2099,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           {/* Navigation Links */}
           <nav className="space-y-1">
-            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 px-3 py-1">
+            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 px-3 py-1">
               Operations &amp; Catalog
             </div>
 
@@ -2140,7 +2145,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <div className="p-4 border-t border-slate-800 space-y-2 bg-slate-950/40">
           <button
             onClick={() => onNavigate('shop')}
-            className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer"
+            className="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-800/70 text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2">
               <Store className="w-3.5 h-3.5 text-emerald-500" />
@@ -2171,7 +2176,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* --------------------------------------------------------------------- */}
       <main className="flex-1 overflow-y-auto max-h-screen p-4 sm:p-6 lg:p-8 space-y-6 bg-slate-50 text-slate-900">
         {/* Top Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/90 bg-white -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8 px-4 sm:px-6 lg:px-8 pt-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 bg-white -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8 px-4 sm:px-6 lg:px-8 pt-5">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xs uppercase font-mono font-bold tracking-wider text-[#0b5c37]">
@@ -2197,7 +2202,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <button
               onClick={loadAdminData}
               disabled={isLoading}
-              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 shadow-2xs transition-colors flex items-center gap-2 cursor-pointer"
+              className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 shadow-2xs transition-colors flex items-center gap-2 cursor-pointer"
               title="Refresh store orders, inventory, and customers"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-[#0b5c37]' : 'text-slate-500'}`} />
@@ -2240,7 +2245,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {activeSection === 'dashboard' && !ENABLE_ADMIN_ORDER_MANAGEMENT && (
           <div className="space-y-6">
             {/* Direct WhatsApp Ordering Mode Banner */}
-            <div className="p-4 sm:p-5 bg-emerald-50/80 rounded-2xl border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="p-4 sm:p-5 bg-emerald-50 rounded-2xl border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 border border-emerald-300 text-[#0b5c37] flex items-center justify-center shrink-0">
                   <MessageCircle className="w-5 h-5" />
@@ -2249,7 +2254,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <h3 className="text-sm font-bold text-slate-900">
                     Direct WhatsApp Ordering Active ({SHOPCART_WHATSAPP_NUMBER_DISPLAY})
                   </h3>
-                  <p className="text-xs text-slate-600 max-w-2xl">
+                  <p className="text-xs text-slate-500 max-w-2xl">
                     Customer Buy Now and Cart checkouts open WhatsApp directly with product links, prices, and delivery addresses. Manage your storefront catalog, categories, images, and stock levels below.
                   </p>
                 </div>
@@ -2268,7 +2273,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
             {/* Catalog & Store KPI Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Total Products</span>
                   <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#0b5c37] flex items-center justify-center">
@@ -2282,7 +2287,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Categories</span>
                   <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -2298,7 +2303,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </button>
               </div>
 
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Registered Users</span>
                   <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -2314,7 +2319,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </button>
               </div>
 
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Low Stock (≤ 5)</span>
                   <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
@@ -2334,7 +2339,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
 
             {/* Recent Products Quick-Manage Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Recent Catalog Products</h3>
@@ -2360,7 +2365,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3 px-4 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {products.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
@@ -2373,7 +2378,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <td className="py-3 px-4 font-bold text-slate-900 max-w-[240px] truncate">
                             {prod.name}
                           </td>
-                          <td className="py-3 px-4 text-slate-600">{prod.category}</td>
+                          <td className="py-3 px-4 text-slate-500">{prod.category}</td>
                           <td className="py-3 px-4 font-bold text-[#0b5c37] tabular-nums">
                             {formatPrice(prod.price)}
                           </td>
@@ -2384,8 +2389,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                 prod.isActive !== false
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                  ? 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                                  : 'bg-slate-50 text-slate-500 border border-slate-200'
                               }`}
                             >
                               {prod.isActive !== false ? 'Active' : 'Archived'}
@@ -2394,7 +2399,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <td className="py-3 px-4 text-right">
                             <button
                               onClick={() => handleStartEditProduct(prod)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-[#0b5c37] hover:text-white text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
+                              className="px-2.5 py-1 bg-slate-50 hover:bg-[#08482b] hover:text-slate-900 text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
                             >
                               Edit
                             </button>
@@ -2414,24 +2419,24 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {/* 7 Core KPI Cards Grid */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {/* 1. Total Revenue */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Total Revenue</span>
-                  <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#0b5c37] flex items-center justify-center">
                     <IndianRupee className="w-4 h-4" />
                   </div>
                 </div>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">
                   {formatPrice(totalRevenue)}
                 </div>
-                <div className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
+                <div className="text-[11px] text-[#0b5c37] font-semibold flex items-center gap-1">
                   <TrendingUp className="w-3.5 h-3.5" />
                   <span>Gross settled transactions</span>
                 </div>
               </div>
 
               {/* 2. Total Orders */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Total Orders</span>
                   <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -2443,7 +2448,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* 3. Pending Orders */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Pending Orders</span>
                   <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -2457,7 +2462,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* 4. Delivered Orders */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Delivered Orders</span>
                   <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
@@ -2469,7 +2474,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* 5. Total Products */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Total Products</span>
                   <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#0b5c37] flex items-center justify-center">
@@ -2481,7 +2486,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* 6. Total Customers */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">Total Customers</span>
                   <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -2493,7 +2498,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* 7. Low Stock Products */}
-              <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-2 col-span-2 lg:col-span-2">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-2 col-span-2 lg:col-span-2">
                 <div className="flex items-center justify-between text-slate-500">
                   <span className="text-xs font-bold uppercase tracking-wider">
                     Low Stock Products (≤ 5 units)
@@ -2521,13 +2526,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
             {/* Quick Action Banner: Pending Order Confirmation & Verification */}
             {pendingUpiPayments.length > 0 && (
-              <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 text-amber-700 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center shrink-0">
                     <MessageCircle className="w-5 h-5" />
                   </div>
                   <div className="space-y-0.5">
-                    <h3 className="text-xs font-bold text-amber-900">
+                    <h3 className="text-xs font-bold text-amber-800">
                       {pendingUpiPayments.length} Order(s) Awaiting Confirmation &amp; Payment Verification
                     </h3>
                     <p className="text-[11px] text-amber-800 max-w-xl">
@@ -2546,7 +2551,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             )}
 
             {/* Recent Orders Preview */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden space-y-4 p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Recent Customer Orders</h3>
@@ -2572,7 +2577,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3 px-4">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {orders.slice(0, 5).map((ord) => {
                       const pay = ord.payment_records?.[0] || {};
                       const isVerified = pay.payment_status === 'verified' || ord.paymentStatus === 'verified';
@@ -2592,7 +2597,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <td className="py-3 px-4 font-mono font-bold text-slate-900">
                             #{ord.order_number || ord.id?.slice(0, 8)}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-slate-800">
+                          <td className="py-3 px-4 font-semibold text-slate-700">
                             {ord.shipping_address?.fullName || ord.guest_email || 'Customer'}
                           </td>
                           <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">
@@ -2606,15 +2611,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                                 isVerified
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  ? 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
                               }`}
                             >
                               {isVerified ? 'Paid' : 'Pending Confirmation'}
                             </span>
                           </td>
                           <td className="py-3 px-4">
-                            <span className="capitalize px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                            <span className="capitalize px-2 py-0.5 rounded text-[10px] font-bold bg-slate-50 text-slate-700">
                               {ord.status === 'order_placed'
                                 ? 'Pending Confirmation'
                                 : ord.status?.replace(/_/g, ' ') || 'pending'}
@@ -2644,13 +2649,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2 ${
                     orderViewMode === 'active'
                       ? 'bg-[#0b5c37] text-white shadow-xs'
-                      : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
+                      : 'bg-white text-slate-500 hover:text-slate-900 border border-slate-200'
                   }`}
                 >
                   <Package className="w-4 h-4" />
                   <span>Active Orders Pipeline</span>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                    orderViewMode === 'active' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    orderViewMode === 'active' ? 'bg-white/20 text-slate-900' : 'bg-slate-50 text-slate-500'
                   }`}>
                     {activeOrdersCount}
                   </span>
@@ -2661,13 +2666,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2 ${
                     orderViewMode === 'archived'
                       ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
+                      : 'bg-white text-slate-500 hover:text-slate-900 border border-slate-200'
                   }`}
                 >
                   <Archive className="w-4 h-4" />
                   <span>Archived Orders</span>
                   <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                    orderViewMode === 'archived' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    orderViewMode === 'archived' ? 'bg-white/20 text-slate-900' : 'bg-slate-50 text-slate-500'
                   }`}>
                     {archivedOrdersCount}
                   </span>
@@ -2676,14 +2681,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               {orderViewMode === 'archived' && (
                 <span className="text-[11px] text-slate-500 inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
                   <span>Archived orders maintain permanent financial &amp; ledger integrity.</span>
                 </span>
               )}
             </div>
 
             {/* Filter & Search Bar */}
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
               <div className="relative w-full sm:w-72">
                 <input
                   type="text"
@@ -2713,7 +2718,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                       orderStatusFilter === st.id
                         ? 'bg-[#0b5c37] text-white shadow-2xs'
-                        : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                        : 'bg-slate-50 text-slate-500 hover:text-slate-900 hover:bg-slate-200'
                     }`}
                   >
                     {st.label}
@@ -2724,7 +2729,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
             {ordersLoadError && (
               <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                <div className="flex items-start gap-2.5 text-xs text-rose-700">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold">Unable to load customer orders</p>
@@ -2742,7 +2747,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             )}
 
             {/* Orders Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
@@ -2757,7 +2762,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3.5 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {isLoading && orders.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="py-12 text-center text-xs text-slate-500">
@@ -2785,7 +2790,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   setOrderSearchQuery('');
                                   setOrderStatusFilter('all');
                                 }}
-                                className="mt-2 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
+                                className="mt-2 px-3 py-1 bg-slate-50 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
                               >
                                 Clear Filters
                               </button>
@@ -2837,7 +2842,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <tr
                             key={ord.id || ord.order_number}
                             onClick={() => setSelectedOrderDetails(ord)}
-                            className="hover:bg-emerald-50/40 transition-colors cursor-pointer group"
+                            className="hover:bg-emerald-50/60 transition-colors cursor-pointer group"
                             title="Click row to view full order details"
                           >
                             <td className="py-3.5 px-4 font-mono">
@@ -2851,7 +2856,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <td className="py-3.5 px-4">
                               <div className="font-bold text-slate-900">{customerName}</div>
                               {customerPhone && (
-                                <div className="text-[11px] text-slate-600 flex items-center gap-1.5 flex-wrap">
+                                <div className="text-[11px] text-slate-500 flex items-center gap-1.5 flex-wrap">
                                   <span className="inline-flex items-center gap-1">
                                     <Phone className="w-3 h-3 text-slate-400" />
                                     <span>{customerPhone}</span>
@@ -2894,9 +2899,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               {Array.isArray(ord.order_items) && ord.order_items.length > 0 ? (
                                 <div className="space-y-0.5 max-w-[200px]">
                                   {ord.order_items.slice(0, 2).map((it: any, idx: number) => (
-                                    <div key={it.id || idx} className="text-[11px] font-semibold text-slate-800 truncate" title={`${it.product_name} × ${it.quantity}`}>
+                                    <div key={it.id || idx} className="text-[11px] font-semibold text-slate-700 truncate" title={`${it.product_name} × ${it.quantity}`}>
                                       {it.product_name || 'Product'}{' '}
-                                      <span className="font-mono text-emerald-700">×{it.quantity || 1}</span>
+                                      <span className="font-mono text-[#0b5c37]">×{it.quantity || 1}</span>
                                     </div>
                                   ))}
                                   {ord.order_items.length > 2 && (
@@ -2920,7 +2925,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <td className="py-3.5 px-4">
                               {ord.tracking_number ? (
                                 <div>
-                                  <div className="flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800">
+                                  <div className="flex items-center gap-1 font-mono text-[11px] font-bold text-slate-700">
                                     <Truck className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
                                     <span>{ord.tracking_number}</span>
                                   </div>
@@ -2936,13 +2941,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </td>
                             <td className="py-3.5 px-4">
                               {isVerified && (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 bg-emerald-50 text-[#0b5c37] border border-emerald-200">
                                   <CheckCircle2 className="w-3 h-3" />
                                   <span>Verified</span>
                                 </span>
                               )}
                               {isPending && (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 bg-amber-50 text-amber-700 border border-amber-200">
+                                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 bg-amber-50 text-amber-800 border border-amber-200">
                                   <Clock className="w-3 h-3" />
                                   <span>{pStatus === 'not_required_yet' || isWhatsappOrder ? 'Not Required Yet' : 'Pending'}</span>
                                 </span>
@@ -2964,7 +2969,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <select
                                 value={currentStatus === 'order_placed' ? 'pending_confirmation' : currentStatus}
                                 onChange={(e) => handleUpdateOrderStatus(ord.id || ord.order_number, e.target.value)}
-                                className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer font-medium"
+                                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer font-medium"
                               >
                                 <option value="pending_confirmation">Pending Confirmation</option>
                                 <option value="confirmed">Confirmed</option>
@@ -2990,7 +2995,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setSelectedOrderDetails(ord)}
-                                className="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#08482b] border border-emerald-200 font-bold text-[11px] rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                className="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] border border-emerald-200 font-bold text-[11px] rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
                               >
                                 <Eye className="w-3.5 h-3.5 text-[#0b5c37]" />
                                 <span>View Details</span>
@@ -3003,7 +3008,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer inline-flex items-center gap-1 ${
                                   ord.is_archived_by_admin
                                     ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
-                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                                    : 'bg-slate-50 hover:bg-slate-200 text-slate-700 border-slate-200'
                                 }`}
                                 title={ord.is_archived_by_admin ? 'Restore to active pipeline' : 'Archive order from active view'}
                               >
@@ -3043,7 +3048,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               {/* Pagination Bar */}
               {filteredOrders.length > 0 && (
-                <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+                <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
                   <div className="flex items-center gap-3">
                     <span>
                       Showing{' '}
@@ -3059,7 +3064,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <select
                       value={ordersPageSize}
                       onChange={(e) => setOrdersPageSize(Number(e.target.value))}
-                      className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                      className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                       aria-label="Orders per page"
                     >
                       <option value={10}>10 / page</option>
@@ -3074,7 +3079,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       type="button"
                       disabled={safeOrdersPage <= 1}
                       onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                       <span>Prev</span>
@@ -3086,7 +3091,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       type="button"
                       disabled={safeOrdersPage >= totalOrderPages}
                       onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <span>Next</span>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -3105,7 +3110,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <div className="space-y-5">
             {missingGstProducts.length > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                <div className="flex items-start gap-2.5 text-xs text-amber-900">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold">
@@ -3132,7 +3137,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             )}
 
             {/* Filter & Search Bar */}
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
               <div className="relative w-full sm:w-72">
                 <input
                   type="text"
@@ -3148,7 +3153,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <select
                   value={productVisibilityFilter}
                   onChange={(e) => setProductVisibilityFilter(e.target.value as any)}
-                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                 >
                   <option value="all">All Visibility ({products.length})</option>
                   <option value="active">Active ({products.filter((p) => p.isActive !== false).length})</option>
@@ -3158,7 +3163,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <select
                   value={productGstFilter}
                   onChange={(e) => setProductGstFilter(e.target.value as any)}
-                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                 >
                   <option value="all">All GST Statuses</option>
                   <option value="missing_gst">Missing GST ({missingGstProducts.length})</option>
@@ -3168,7 +3173,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <select
                   value={productCategoryFilter}
                   onChange={(e) => setProductCategoryFilter(e.target.value)}
-                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                 >
                   <option value="all">All Categories</option>
                   {categories.map((c) => (
@@ -3189,7 +3194,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
 
             {/* Product Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
@@ -3204,7 +3209,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3.5 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {filteredProducts.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="py-12 text-center text-xs text-slate-500">
@@ -3240,7 +3245,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-600">{p.category}</td>
+                        <td className="py-3.5 px-4 text-slate-500">{p.category}</td>
                         <td className="py-3.5 px-4 tabular-nums">
                           <div className="font-bold text-slate-900">{formatPrice(p.price)}</div>
                           {p.originalPrice > p.price && (
@@ -3254,7 +3259,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <button
                               type="button"
                               onClick={() => handleStartEditProduct(p)}
-                              className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                              className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-[#0b5c37] border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
                               title="Edit product GST rate"
                             >
                               {p.gstRate}% GST
@@ -3285,8 +3290,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                               isProdActive
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-100 text-slate-600 border-slate-300'
+                                ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
+                                : 'bg-slate-50 text-slate-500 border-slate-200'
                             }`}
                           >
                             {isProdActive ? 'Active' : 'Archived'}
@@ -3299,7 +3304,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               setRestockProduct(p);
                               setRestockAmount(10);
                             }}
-                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 bg-slate-50 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
                             title="Restock Inventory"
                           >
                             <Boxes className="w-3.5 h-3.5" />
@@ -3309,8 +3314,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             onClick={() => handleToggleProductActive(p)}
                             className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                               isProdActive
-                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-700'
-                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37]'
                             }`}
                             title={isProdActive ? 'Archive Product (hide from storefront)' : 'Unarchive Product (restore to storefront)'}
                           >
@@ -3319,7 +3324,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <button
                             type="button"
                             onClick={() => handleStartEditProduct(p)}
-                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 bg-slate-50 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors cursor-pointer"
                             title="Edit Product"
                           >
                             <Edit className="w-3.5 h-3.5" />
@@ -3350,7 +3355,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* ===================================================================== */}
         {activeSection === 'categories' && (
           <div className="space-y-5">
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Store Departments &amp; Catalog Taxonomy</h3>
                 <p className="text-xs text-slate-500">Manage categories, URL slugs, and navigation taxonomy</p>
@@ -3370,7 +3375,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 return (
                   <div
                     key={c.id || c.name}
-                    className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-3"
+                    className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-3"
                   >
                     <div className="flex items-center justify-between">
                       <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center justify-center font-bold">
@@ -3384,14 +3389,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             setEditCatSlug(c.slug || '');
                             setEditCatDesc(c.description || '');
                           }}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
                           title="Edit Category"
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => setDeletingCategory(c)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
                           title="Delete Category"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -3402,7 +3407,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div>
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-bold text-slate-900">{c.name}</h3>
-                        <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                        <span className="text-[10px] font-mono text-slate-500 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                           /{c.slug || c.id}
                         </span>
                       </div>
@@ -3411,7 +3416,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </p>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                    <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
                       <span>{countInCat} Active Products</span>
                       <button
                         onClick={() => {
@@ -3435,7 +3440,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* ===================================================================== */}
         {activeSection === 'customers' && (
           <div className="space-y-5">
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
               <div className="relative w-full sm:w-72">
                 <input
                   type="text"
@@ -3451,7 +3456,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </span>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
@@ -3469,7 +3474,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       )}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {filteredCustomers.length === 0 ? (
                       <tr>
                         <td
@@ -3494,13 +3499,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <td className="py-3.5 px-4 font-bold text-slate-900">
                               {c.full_name || 'Customer'}
                             </td>
-                            <td className="py-3.5 px-4 font-mono text-slate-600">{c.email}</td>
+                            <td className="py-3.5 px-4 font-mono text-slate-500">{c.email}</td>
                             <td className="py-3.5 px-4">
                               <span
                                 className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
                                   c.role === 'admin'
                                     ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                    : 'bg-slate-100 text-slate-700'
+                                    : 'bg-slate-50 text-slate-700'
                                 }`}
                               >
                                 {c.role || 'customer'}
@@ -3523,7 +3528,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 <td className="py-3.5 px-4 text-right">
                                   <button
                                     onClick={() => setViewingCustomer(c)}
-                                    className="px-2.5 py-1 bg-slate-100 hover:bg-[#0b5c37] hover:text-white text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
+                                    className="px-2.5 py-1 bg-slate-50 hover:bg-[#08482b] hover:text-slate-900 text-slate-700 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
                                   >
                                     View History
                                   </button>
@@ -3547,7 +3552,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {activeSection === 'inventory' && (
           <div className="space-y-5">
             {/* Filter & Search Bar */}
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
+            <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 justify-between items-center">
               <div className="relative w-full sm:w-72">
                 <input
                   type="text"
@@ -3571,7 +3576,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                       inventoryFilter === f.id
                         ? 'bg-[#0b5c37] text-white shadow-2xs'
-                        : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                        : 'bg-slate-50 text-slate-500 hover:text-slate-900 hover:bg-slate-200'
                     }`}
                   >
                     {f.label}
@@ -3580,7 +3585,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="p-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Product Stock &amp; Warehouse Inventory</h3>
@@ -3588,7 +3593,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     Live inventory counts with automated stock deduction on checkout
                   </p>
                 </div>
-                <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5">
+                <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                   <span>Low Stock Alert: ≤ 5 units</span>
                 </div>
@@ -3606,7 +3611,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3.5 px-4 text-right">Quick Stock Adjustment</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {filteredInventoryProducts.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-12 text-center text-xs text-slate-400">
@@ -3624,8 +3629,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <span className="font-bold text-slate-900 block">{p.name}</span>
                               <span className="text-[11px] text-slate-500">{p.brand}</span>
                             </td>
-                            <td className="py-3.5 px-4 text-slate-600">{p.category}</td>
-                            <td className="py-3.5 px-4 font-bold text-slate-800 tabular-nums">
+                            <td className="py-3.5 px-4 text-slate-500">{p.category}</td>
+                            <td className="py-3.5 px-4 font-bold text-slate-700 tabular-nums">
                               {formatPrice(p.price)}
                             </td>
                             <td className="py-3.5 px-4 tabular-nums font-mono font-bold text-sm">
@@ -3635,7 +3640,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     ? 'text-rose-600'
                                     : isLow
                                     ? 'text-amber-600'
-                                    : 'text-emerald-700'
+                                    : 'text-[#0b5c37]'
                                 }
                               >
                                 {p.stockCount}
@@ -3647,8 +3652,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   isOut
                                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
                                     : isLow
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    : 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
                                 }`}
                               >
                                 {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
@@ -3657,7 +3662,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <td className="py-3.5 px-4 text-right space-x-1.5">
                               <button
                                 onClick={() => handleStockAdjust(p.id, -1)}
-                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-mono font-bold cursor-pointer transition-colors"
+                                className="px-2 py-1 bg-slate-50 hover:bg-slate-200 text-slate-700 rounded font-mono font-bold cursor-pointer transition-colors"
                                 title="Decrease by 1"
                               >
                                 -1
@@ -3697,7 +3702,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {ENABLE_ADMIN_ORDER_MANAGEMENT && activeSection === 'payments' && (
           <div className="space-y-5">
             {/* Filter Tabs, Search & Guide Banner */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs space-y-4">
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center justify-center">
@@ -3713,7 +3718,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2">
                   {/* Gateway Filter Tabs (WhatsApp primary + historical read-only audit filters) */}
-                  <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
+                  <div className="flex flex-wrap items-center gap-1 bg-slate-50 p-1 rounded-xl text-xs">
                     {[
                       { id: 'all', label: 'All Methods' },
                       { id: 'whatsapp', label: 'WhatsApp Orders' },
@@ -3730,7 +3735,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         className={`px-2.5 py-1 font-bold rounded-lg transition-colors cursor-pointer text-xs ${
                           paymentGatewayFilter === tab.id
                             ? 'bg-white text-slate-900 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                            : 'text-slate-500 hover:text-slate-900'
                         }`}
                       >
                         {tab.label}
@@ -3741,7 +3746,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* Status Filter & Search Bar */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-slate-200">
                 {/* Search Input */}
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -3755,7 +3760,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   {paymentSearchQuery && (
                     <button
                       onClick={() => setPaymentSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -3779,7 +3784,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       className={`px-2.5 py-1 text-xs rounded-lg font-semibold transition-all cursor-pointer whitespace-nowrap ${
                         paymentStatusFilter === st.id
                           ? 'bg-[#0b5c37] text-white shadow-2xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          : 'bg-slate-50 text-slate-500 hover:bg-slate-200'
                       }`}
                     >
                       {st.label}
@@ -3789,7 +3794,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* Protocol Alert */}
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-800 flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
                   <strong>Order &amp; Payment Verification Protocol:</strong> WhatsApp checkout orders (+91 8547515968) remain in <em>Pending Confirmation</em> until an administrator confirms the customer message, collects settlement, and manually marks the order as <strong>Paid / Confirmed</strong>. Historical UPI orders still display their 12-digit UTR for audit.
@@ -3798,7 +3803,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
 
             {/* Payments Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
@@ -3815,7 +3820,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {filteredPaymentOrders.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-12 text-center text-xs text-slate-400">
@@ -3888,7 +3893,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <span>Paytm</span>
                                 </span>
                               ) : isBhim ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                   <QrCode className="w-3 h-3 text-amber-600" />
                                   <span>BHIM UPI</span>
                                 </span>
@@ -3912,7 +3917,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <img
                                     src={screenshotUrl}
                                     alt="Payment Receipt"
-                                    className="w-10 h-10 rounded-lg object-cover border border-slate-300 shadow-2xs group-hover:opacity-80 transition-opacity"
+                                    className="w-10 h-10 rounded-lg object-cover border border-slate-200 shadow-2xs group-hover:opacity-80 transition-opacity"
                                   />
                                   <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity">
                                     <Eye className="w-3.5 h-3.5" />
@@ -3932,7 +3937,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                       : aiAnalysis.recommended_action === 'REVIEW_REQUIRED'
                                       ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                      : 'bg-rose-50 text-rose-800 border border-rose-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
                                   }`}>
                                     <Sparkles className="w-3 h-3" />
                                     <span>
@@ -3953,8 +3958,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </td>
 
                             {/* Reference / UTR with Copy button */}
-                            <td className="py-3.5 px-4 font-mono font-bold text-slate-800 whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                            <td className="py-3.5 px-4 font-mono font-bold text-slate-700 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
                                 <span className="tracking-wide text-xs">{displayUtr}</span>
                                 {!isWhatsapp && utrRef && (
                                   <button
@@ -3962,7 +3967,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       navigator.clipboard?.writeText(utrRef);
                                       showToast(`Copied UTR: ${utrRef}`, 'success');
                                     }}
-                                    className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
+                                    className="text-slate-400 hover:text-slate-900 cursor-pointer p-0.5"
                                     title="Copy UTR to check bank ledger"
                                   >
                                     <Copy className="w-3 h-3" />
@@ -3984,7 +3989,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             {/* Status */}
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               {isVerified ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 w-fit">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center gap-1 w-fit">
                                   <CheckCircle2 className="w-3 h-3" />
                                   <span>Verified</span>
                                 </span>
@@ -3994,7 +3999,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <span>Rejected</span>
                                 </span>
                               ) : (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1 w-fit">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1 w-fit">
                                   <Clock className="w-3 h-3" />
                                   <span>Pending</span>
                                 </span>
@@ -4006,7 +4011,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   onClick={() => setViewingPaymentOrder(ord)}
-                                  className="px-2.5 py-1 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                                  className="px-2.5 py-1 text-slate-500 hover:text-slate-900 bg-slate-50 hover:bg-slate-200 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
                                   title="View Payment Details"
                                 >
                                   View Details
@@ -4030,7 +4035,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                           setRequestingScreenshotOrder(ord);
                                           setRequestMessage('');
                                         }}
-                                        className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                                        className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs rounded-lg transition-colors cursor-pointer"
                                         title="Request clearer or replacement receipt screenshot"
                                       >
                                         Req Receipt
@@ -4067,13 +4072,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {ENABLE_ADMIN_ORDER_MANAGEMENT && activeSection === 'analytics' && (
           <div className="space-y-6">
             {/* Range Toggle & KPI Summary */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h3 className="font-bold text-base text-slate-900">Commercial Performance Analytics</h3>
                 <p className="text-xs text-slate-500">Live aggregations computed directly from customer orders</p>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl">
                 {(['7d', '30d', 'all'] as const).map((r) => (
                   <button
                     key={r}
@@ -4081,7 +4086,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`px-3 py-1 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                       analyticsRange === r
                         ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     {r === '7d' ? 'Last 7 Days' : r === '30d' ? 'Last 30 Days' : 'All Time'}
@@ -4092,15 +4097,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
             {/* Time Period Revenue Breakdowns (Today, Week, Month, Year) */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Today's Revenue</span>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">
                   {formatPrice(periodRevenueStats.todayRev)}
                 </div>
-                <div className="text-[10px] text-emerald-600 font-semibold">Today's settled gross</div>
+                <div className="text-[10px] text-[#0b5c37] font-semibold">Today's settled gross</div>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">This Week (7 Days)</span>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">
                   {formatPrice(periodRevenueStats.weekRev)}
@@ -4108,7 +4113,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="text-[10px] text-slate-500">Trailing 7-day volume</div>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">This Month (30 Days)</span>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">
                   {formatPrice(periodRevenueStats.monthRev)}
@@ -4116,24 +4121,24 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="text-[10px] text-slate-500">Trailing 30-day volume</div>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Year-to-Date Gross</span>
                 <div className="text-2xl font-black text-[#0b5c37] tabular-nums">
                   {formatPrice(periodRevenueStats.yearRev)}
                 </div>
-                <div className="text-[10px] text-emerald-700 font-semibold">Calendar year cumulative</div>
+                <div className="text-[10px] text-[#0b5c37] font-semibold">Calendar year cumulative</div>
               </div>
             </div>
 
             {/* Core Commercial Ratios */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Revenue</span>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">{formatPrice(totalRevenue)}</div>
                 <div className="text-[10px] text-slate-500">All-time settled orders</div>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Average Order Value (AOV)</span>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">
                   {formatPrice(totalOrders > 0 ? totalRevenue / totalOrders : 0)}
@@ -4141,9 +4146,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="text-[10px] text-slate-500">Mean spend per checkout</div>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Payment Settlement Rate</span>
-                <div className="text-2xl font-black text-emerald-600 tabular-nums">
+                <div className="text-2xl font-black text-[#0b5c37] tabular-nums">
                   {totalOrders > 0
                     ? Math.round(((totalOrders - pendingUpiPayments.length) / totalOrders) * 100)
                     : 100}%
@@ -4151,7 +4156,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="text-[10px] text-slate-500">Confirmed &amp; captured funds</div>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-1">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-1">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Fulfillment Rate</span>
                 <div className="text-2xl font-black text-blue-600 tabular-nums">
                   {totalOrders > 0 ? Math.round((deliveredOrders / totalOrders) * 100) : 0}%
@@ -4163,7 +4168,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {/* Dynamic Charts Row */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Chart 1: Real Daily Revenue Trajectory */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="font-bold text-sm text-slate-900">Revenue Trajectory</h4>
@@ -4176,8 +4181,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 {orders.length === 0 ? (
                   <div className="h-56 flex flex-col items-center justify-center text-center p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 space-y-2">
-                    <BarChart3 className="w-8 h-8 text-slate-300" />
-                    <p className="text-xs font-bold text-slate-600">No Sales Transactions Recorded</p>
+                    <BarChart3 className="w-8 h-8 text-slate-700" />
+                    <p className="text-xs font-bold text-slate-500">No Sales Transactions Recorded</p>
                     <p className="text-[11px] text-slate-400 max-w-xs">
                       When customers complete orders, daily revenue trajectories will appear here dynamically.
                     </p>
@@ -4201,10 +4206,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   className={`w-full max-w-[40px] rounded-t-lg transition-all ${
                                     d.total > 0
                                       ? 'bg-gradient-to-t from-[#0b5c37] to-emerald-500 hover:to-emerald-400'
-                                      : 'bg-slate-100'
+                                      : 'bg-slate-50'
                                   }`}
                                 />
-                                <span className="text-[10px] font-bold text-slate-600 truncate mt-1">
+                                <span className="text-[10px] font-bold text-slate-500 truncate mt-1">
                                   {d.dayLabel}
                                 </span>
                               </div>
@@ -4218,7 +4223,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* Chart 2: Dynamic Category Sales Breakdown */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
                 <div>
                   <h4 className="font-bold text-sm text-slate-900">Department Sales Breakdown</h4>
                   <p className="text-[11px] text-slate-500">Revenue generation across active catalog categories</p>
@@ -4226,8 +4231,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 {categoryRevenueBreakdown.length === 0 ? (
                   <div className="h-56 flex flex-col items-center justify-center text-center p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 space-y-2">
-                    <PieChart className="w-8 h-8 text-slate-300" />
-                    <p className="text-xs font-bold text-slate-600">No Category Breakdown Yet</p>
+                    <PieChart className="w-8 h-8 text-slate-700" />
+                    <p className="text-xs font-bold text-slate-500">No Category Breakdown Yet</p>
                     <p className="text-[11px] text-slate-400 max-w-xs">
                       Category share distribution will populate once customer orders are placed.
                     </p>
@@ -4237,7 +4242,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {categoryRevenueBreakdown.map((cat, i) => (
                       <div key={i} className="space-y-1">
                         <div className="flex justify-between text-xs">
-                          <span className="font-semibold text-slate-800">{cat.name}</span>
+                          <span className="font-semibold text-slate-700">{cat.name}</span>
                           <div className="space-x-2">
                             <span className="font-bold text-slate-900 tabular-nums">
                               {formatPrice(cat.total)}
@@ -4245,7 +4250,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <span className="text-slate-400 text-[11px]">({cat.percentage}%)</span>
                           </div>
                         </div>
-                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div className="w-full h-2 bg-slate-50 rounded-full overflow-hidden">
                           <div
                             className={`h-full ${cat.color} rounded-full transition-all`}
                             style={{ width: `${Math.max(5, cat.percentage)}%` }}
@@ -4259,7 +4264,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
 
             {/* Dynamic Top Selling Products Leaderboard */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-3">
               <h4 className="font-bold text-sm text-slate-900">Top Selling Products</h4>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -4273,7 +4278,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-2.5 px-3 text-right">Gross Sales</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {topSellingProducts.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-8 text-center text-xs text-slate-400">
@@ -4287,11 +4292,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <span className="text-slate-400 font-mono mr-2">#{idx + 1}</span>
                             {p.name}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600">{p.category}</td>
+                          <td className="py-2.5 px-3 text-slate-500">{p.category}</td>
                           <td className="py-2.5 px-3 font-bold text-slate-900 tabular-nums">
                             {formatPrice(p.price)}
                           </td>
-                          <td className="py-2.5 px-3 tabular-nums text-slate-600">{p.stockCount} units</td>
+                          <td className="py-2.5 px-3 tabular-nums text-slate-500">{p.stockCount} units</td>
                           <td className="py-2.5 px-3 text-right font-bold text-[#0b5c37] tabular-nums">
                             {p.unitsSold} sold
                           </td>
@@ -4314,7 +4319,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {activeSection === 'settings' && (
           <div className="space-y-6 max-w-4xl">
             {/* Admin Profile Card */}
-            <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs space-y-5">
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-5">
               <div className="flex items-center justify-between pb-4 border-b border-slate-200">
                 <div className="flex items-center gap-3.5">
                   <div className="w-14 h-14 rounded-2xl bg-[#0b5c37] text-white font-black text-lg flex items-center justify-center shadow-md shadow-emerald-900/10">
@@ -4327,7 +4332,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <span className="text-[10px] uppercase font-mono font-bold tracking-wider px-2 py-0.5 bg-purple-50 text-purple-700 rounded border border-purple-200">
                         Role: {user?.role || 'admin'}
                       </span>
-                      <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold">
+                      <span className="text-[10px] text-[#0b5c37] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold">
                         RBAC Authorized
                       </span>
                     </div>
@@ -4353,33 +4358,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
-                    <label className="block text-slate-600 font-bold mb-1">Full Name</label>
+                    <label className="block text-slate-500 font-bold mb-1">Full Name</label>
                     <input
                       type="text"
                       value={adminFullName}
                       onChange={(e) => setAdminFullName(e.target.value)}
                       placeholder="e.g. Sarah Connor"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-600 font-bold mb-1">Phone Number</label>
+                    <label className="block text-slate-500 font-bold mb-1">Phone Number</label>
                     <input
                       type="tel"
                       value={adminPhone}
                       onChange={(e) => setAdminPhone(e.target.value)}
                       placeholder="e.g. +1 (555) 234-5678"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-600 font-bold mb-1">Avatar Initials / Icon</label>
+                    <label className="block text-slate-500 font-bold mb-1">Avatar Initials / Icon</label>
                     <input
                       type="text"
                       value={adminAvatar}
                       onChange={(e) => setAdminAvatar(e.target.value)}
                       placeholder="e.g. SC or URL"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                     />
                   </div>
                 </div>
@@ -4428,7 +4433,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
                     <span className="text-slate-500 block text-[10px] uppercase font-mono">Status</span>
-                    <strong className="text-emerald-700 font-bold flex items-center gap-1 mt-0.5">
+                    <strong className="text-[#0b5c37] font-bold flex items-center gap-1 mt-0.5">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{isSupabaseConfigured() ? 'Connected & Verified' : 'Local Sandbox Mode'}</span>
                     </strong>
@@ -4450,7 +4455,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
 
             {/* Storefront Parameters Box */}
-            <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs space-y-4">
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900">Store Parameters &amp; Shipping Rates</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
@@ -4493,12 +4498,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
 
             {/* Supabase Security Status */}
-            <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs space-y-3">
-              <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-3">
+              <div className="flex items-center gap-2 text-[#0b5c37] font-bold text-sm">
+                <ShieldCheck className="w-5 h-5 text-[#0b5c37]" />
                 <span>Security &amp; Authorization Enforcements</span>
               </div>
-              <ul className="text-xs text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+              <ul className="text-xs text-slate-500 space-y-2 list-disc list-inside leading-relaxed">
                 <li>Server-side role verification queries PostgreSQL profiles table directly.</li>
                 <li>Admin credentials and sensitive service role keys are never sent to the client browser.</li>
                 <li>RLS policies block customers from accessing foreign orders or administrative inventory tables.</li>
@@ -4510,19 +4515,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         )}
 
         {/* ===================================================================== */}
-        {/* 10. DEMO VIDEOS MANAGEMENT                                            */}
+        {/* 10. PRODUCT VIDEOS MANAGEMENT (INSTAGRAM REELS)                       */}
         {/* ===================================================================== */}
         {activeSection === 'videos' && (
           <div className="space-y-5">
-            <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center justify-center">
                   <Video className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">Product Demo Videos &amp; Reels</h3>
+                  <h3 className="font-bold text-sm text-slate-900">Product Videos · Instagram Reels</h3>
                   <p className="text-xs text-slate-500">
-                    Upload MP4/WebM/MOV files or link YouTube/Vimeo demo videos synced to Play &amp; Homepage
+                    Embed public Instagram Reel URLs linked to Shopcart products — zero video files stored in Supabase Storage
                   </p>
                 </div>
               </div>
@@ -4530,7 +4535,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={loadAdminVideos}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  className="px-3 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoadingVideos ? 'animate-spin' : ''}`} />
                   <span>Refresh</span>
@@ -4541,90 +4546,147 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add Demo Video</span>
+                  <span>Add Instagram Reel</span>
                 </button>
               </div>
             </div>
 
             {videoMigrationPending && (
-              <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900">
-                <strong>Database Migration Notice:</strong> Run <code>supabase/upgrade_migration.sql</code> in Supabase SQL Editor to create <code>public.videos</code>, <code>public.video_likes</code>, and the <code>product-videos</code> storage bucket.
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800">
+                <strong>Database Migration Notice:</strong> Run <code>supabase/instagram_reels_migration.sql</code> in Supabase SQL Editor to create <code>public.videos</code> (with <code>display_order</code>) and <code>public.video_likes</code> while keeping RLS enabled.
               </div>
             )}
 
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
                     <tr>
-                      <th className="py-3 px-4">Video</th>
-                      <th className="py-3 px-4">Linked Product</th>
-                      <th className="py-3 px-4">Likes</th>
+                      <th className="py-3 px-4">Order</th>
+                      <th className="py-3 px-4">Title &amp; Instagram Reel URL</th>
+                      <th className="py-3 px-4">Associated Product</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {isLoadingVideos ? (
                       <tr>
                         <td colSpan={5} className="py-10 text-center text-slate-400">
-                          Loading demo videos...
+                          Loading Instagram Reels...
                         </td>
                       </tr>
                     ) : adminVideos.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-10 text-center text-slate-400">
-                          No demo videos uploaded yet. Click &ldquo;Add Demo Video&rdquo; to publish your first showcase.
+                          No Instagram Reels added yet. Click &ldquo;Add Instagram Reel&rdquo; to embed your first product video.
                         </td>
                       </tr>
                     ) : (
-                      adminVideos.map((vid) => (
-                        <tr key={vid.id} className="hover:bg-slate-50/70">
-                          <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-900">{vid.title}</div>
-                            <div className="text-[11px] text-slate-500 line-clamp-1 max-w-xs">{vid.description}</div>
-                            <div className="text-[10px] font-mono text-slate-400 truncate max-w-xs">{vid.videoUrl}</div>
-                          </td>
-                          <td className="py-3.5 px-4 text-slate-700 font-medium">
-                            {vid.product?.name || vid.productId || 'General Showcase'}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span className="inline-flex items-center gap-1 font-bold text-rose-600 tabular-nums">
-                              <Heart className="w-3.5 h-3.5 fill-current" />
-                              <span>{vid.likesCount}</span>
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleVideoActive(vid)}
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border cursor-pointer ${
-                                vid.isActive
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200'
-                              }`}
-                            >
-                              {vid.isActive ? 'Active' : 'Hidden'}
-                            </button>
-                          </td>
-                          <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditVideoModal(vid)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg cursor-pointer"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteVideo(vid)}
-                              className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-lg cursor-pointer"
-                            >
-                              Delete
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                      adminVideos.map((vid) => {
+                        const igInfo = parseInstagramReelUrl(vid.videoUrl);
+                        const matchedProduct =
+                          vid.product || products.find((p) => p.id === vid.productId);
+                        return (
+                          <tr key={vid.id} className="hover:bg-slate-50/70">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-50 text-slate-700 font-mono font-bold text-[11px]">
+                                  #{Number(vid.displayOrder || 0)}
+                                </span>
+                                <div className="flex flex-col">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdjustVideoOrder(vid, -1)}
+                                    title="Move earlier"
+                                    className="text-[10px] leading-none text-slate-500 hover:text-slate-900 cursor-pointer px-1"
+                                  >
+                                    ▲
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdjustVideoOrder(vid, 1)}
+                                    title="Move later"
+                                    className="text-[10px] leading-none text-slate-500 hover:text-slate-900 cursor-pointer px-1"
+                                  >
+                                    ▼
+                                  </button>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-bold text-slate-900">{vid.title}</div>
+                              {vid.description && (
+                                <div className="text-[11px] text-slate-500 line-clamp-1 max-w-sm">
+                                  {vid.description}
+                                </div>
+                              )}
+                              <div className="flex items-center gap-2 mt-1">
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                    igInfo.valid
+                                      ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                >
+                                  {igInfo.valid ? 'Instagram Embed Ready' : 'Fallback Mode'}
+                                </span>
+                                <a
+                                  href={igInfo.valid ? igInfo.canonicalUrl : vid.videoUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[10px] font-mono text-[#0b5c37] hover:underline truncate max-w-[220px]"
+                                >
+                                  {vid.videoUrl}
+                                </a>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-700 font-medium">
+                              {matchedProduct ? (
+                                <div>
+                                  <div className="font-semibold text-slate-900 truncate max-w-[180px]">
+                                    {matchedProduct.name}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {formatPrice(matchedProduct.price)}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">General Showcase</span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleVideoActive(vid)}
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border cursor-pointer ${
+                                  vid.isActive
+                                    ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {vid.isActive ? 'Active' : 'Inactive'}
+                              </button>
+                            </td>
+                            <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditVideoModal(vid)}
+                                className="px-2.5 py-1 bg-slate-50 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteVideo(vid)}
+                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-lg cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -4638,9 +4700,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* ===================================================================== */}
         {activeSection === 'reviews' && (
           <div className="space-y-5">
-            <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center justify-center">
                   <MessageSquare className="w-5 h-5" />
                 </div>
                 <div>
@@ -4659,7 +4721,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize cursor-pointer ${
                       reviewStatusFilter === st
                         ? 'bg-[#0b5c37] text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        : 'bg-slate-50 text-slate-500 hover:bg-slate-200'
                     }`}
                   >
                     {st}
@@ -4668,7 +4730,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={loadAdminReviews}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1"
+                  className="px-3 py-1.5 bg-slate-50 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReviews ? 'animate-spin' : ''}`} />
                   <span>Refresh</span>
@@ -4676,7 +4738,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-mono tracking-wider text-[10px] border-b border-slate-200">
@@ -4688,7 +4750,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-3 px-4 text-right">Moderation</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {isLoadingReviews ? (
                       <tr>
                         <td colSpan={5} className="py-10 text-center text-slate-400">
@@ -4729,16 +4791,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 </span>
                               </td>
                               <td className="py-3.5 px-4 max-w-sm">
-                                {rev.title && <div className="font-bold text-slate-800">{rev.title}</div>}
-                                <p className="text-slate-600 line-clamp-2">{rev.comment}</p>
+                                {rev.title && <div className="font-bold text-slate-700">{rev.title}</div>}
+                                <p className="text-slate-500 line-clamp-2">{rev.comment}</p>
                               </td>
                               <td className="py-3.5 px-4">
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
                                     st === 'approved'
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
                                       : st === 'hidden'
-                                      ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                      ? 'bg-slate-50 text-slate-500 border-slate-200'
                                       : 'bg-rose-50 text-rose-700 border-rose-200'
                                   }`}
                                 >
@@ -4759,7 +4821,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleModerateReview(rev.id, 'hidden')}
-                                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer inline-flex items-center gap-1"
+                                    className="px-2.5 py-1 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer inline-flex items-center gap-1"
                                   >
                                     <EyeOff className="w-3 h-3" />
                                     <span>Hide</span>
@@ -4857,11 +4919,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-mono uppercase text-[#08482b] font-bold bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                      <span className="text-[11px] font-mono uppercase text-[#0b5c37] font-bold bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                         Admin Order Console
                       </span>
                       <span className="text-xs text-slate-500 font-mono">
-                        Date: <strong className="text-slate-800">{orderDateStr}</strong>
+                        Date: <strong className="text-slate-700">{orderDateStr}</strong>
                       </span>
                     </div>
                     <div className="flex items-center gap-2 mt-1">
@@ -4874,7 +4936,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           navigator.clipboard.writeText(selectedOrderDetails.order_number || selectedOrderDetails.id);
                           showToast('Order number copied to clipboard', 'info');
                         }}
-                        className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors cursor-pointer"
+                        className="text-slate-400 hover:text-slate-700 p-1 rounded-md transition-colors cursor-pointer"
                         title="Copy Order ID"
                       >
                         <Copy className="w-3.5 h-3.5" />
@@ -4898,7 +4960,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
+                    className="px-3 py-1.5 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
                     title="Print Customer Invoice"
                   >
                     <Printer className="w-3.5 h-3.5" />
@@ -4907,7 +4969,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedOrderDetails(null)}
-                    className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                    className="p-2 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
                     aria-label="Close modal"
                   >
                     <X className="w-5 h-5" />
@@ -4921,7 +4983,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div>
                     <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Order Status</span>
                     <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-slate-900 text-white shadow-2xs">
-                      <Package className="w-3.5 h-3.5 text-emerald-400" />
+                      <Package className="w-3.5 h-3.5 text-[#0b5c37]" />
                       <span>{getStatusMeta(currentStatus).label}</span>
                     </span>
                   </div>
@@ -4929,25 +4991,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div>
                     <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 block mb-0.5">Payment Status</span>
                     {isVerified && (
-                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-emerald-100 text-[#08482b] border border-emerald-300">
+                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-emerald-100 text-[#0b5c37] border border-emerald-300">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Payment Verified</span>
                       </span>
                     )}
                     {isPending && (
-                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-amber-100 text-amber-900 border border-amber-300">
+                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-amber-100 text-amber-800 border border-amber-300">
                         <Clock className="w-3.5 h-3.5" />
                         <span>{pStatus === 'not_required_yet' || pMethod.includes('whatsapp') ? 'Not Required Yet (WhatsApp)' : 'Pending Verification'}</span>
                       </span>
                     )}
                     {isFailed && (
-                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-rose-100 text-rose-900 border border-rose-300">
+                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-rose-100 text-rose-700 border border-rose-300">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         <span>Payment Failed</span>
                       </span>
                     )}
                     {isRefunded && (
-                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-purple-100 text-purple-900 border border-purple-300">
+                      <span className="px-3 py-1 rounded-xl text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 bg-purple-100 text-purple-700 border border-purple-300">
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Refunded</span>
                       </span>
@@ -4978,7 +5040,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
 
                 {currentStatus === 'cancelled' || currentStatus === 'refunded' ? (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-800">
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-700">
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                     <span>This order has been marked as {currentStatus.toUpperCase()}. Normal delivery progression is paused.</span>
                   </div>
@@ -4992,9 +5054,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           key={step.key}
                           className={`p-2.5 rounded-xl border text-center transition-all ${
                             isCurrent
-                              ? 'bg-[#0b5c37] text-white border-[#08482b] shadow-sm font-bold scale-[1.02]'
+                              ? 'bg-[#0b5c37] text-white border-emerald-300 shadow-sm font-bold scale-[1.02]'
                               : isComplete
-                              ? 'bg-emerald-100/70 text-emerald-950 border-emerald-300 font-semibold'
+                              ? 'bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold'
                               : 'bg-white text-slate-400 border-slate-200'
                           }`}
                         >
@@ -5012,9 +5074,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* Order Status Controller */}
-              <div className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
+              <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 uppercase font-mono tracking-wider flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-700 uppercase font-mono tracking-wider flex items-center gap-1.5">
                     <SlidersHorizontal className="w-3.5 h-3.5 text-[#0b5c37]" />
                     <span>Status Management &amp; Audit</span>
                   </span>
@@ -5023,7 +5085,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
                   <div>
-                    <label className="block text-[11px] text-slate-600 mb-1 font-medium">Change Order Status</label>
+                    <label className="block text-[11px] text-slate-500 mb-1 font-medium">Change Order Status</label>
                     <select
                       value={currentStatus}
                       onChange={(e) =>
@@ -5032,7 +5094,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           e.target.value
                         )
                       }
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 font-bold focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 font-bold focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                     >
                       <option value="order_placed">1. Pending Confirmation</option>
                       <option value="confirmed">2. Confirmed</option>
@@ -5045,7 +5107,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </select>
                   </div>
 
-                  <div className="sm:col-span-2 text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 leading-relaxed">
+                  <div className="sm:col-span-2 text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-200 leading-relaxed">
                     <strong className="text-slate-700 block mb-0.5">Order &amp; Payment Separation Rule:</strong>
                     A pending payment does not automatically cancel an order, nor does changing delivery status automatically mark a payment as paid. Every action is audited.
                   </div>
@@ -5057,14 +5119,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 
                 {/* CARD 1: COMPLETE CUSTOMER INFORMATION */}
                 <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                     <div className="flex items-center gap-2">
                       <Users className="w-4 h-4 text-[#0b5c37]" />
                       <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
                         Customer &amp; Delivery Information
                       </h4>
                     </div>
-                    <span className="text-[10px] font-mono text-emerald-800 bg-emerald-100/70 px-2 py-0.5 rounded-md font-bold">
+                    <span className="text-[10px] font-mono text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md font-bold">
                       {selectedOrderDetails.user_id ? 'Registered Account' : 'Guest Checkout'}
                     </span>
                   </div>
@@ -5081,7 +5143,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         {customerEmail ? (
                           <a
                             href={`mailto:${customerEmail}`}
-                            className="text-slate-800 font-semibold hover:text-emerald-700 transition-colors flex items-center gap-1 mt-0.5 truncate"
+                            className="text-slate-700 font-semibold hover:text-[#08482b] transition-colors flex items-center gap-1 mt-0.5 truncate"
                           >
                             <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             <span className="truncate">{customerEmail}</span>
@@ -5096,7 +5158,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         {customerPhone ? (
                           <a
                             href={`tel:${customerPhone}`}
-                            className="text-slate-800 font-semibold hover:text-emerald-700 transition-colors flex items-center gap-1 mt-0.5"
+                            className="text-slate-700 font-semibold hover:text-[#08482b] transition-colors flex items-center gap-1 mt-0.5"
                           >
                             <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             <span>{customerPhone}</span>
@@ -5107,7 +5169,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-200/70">
+                    <div className="pt-2 border-t border-slate-200">
                       <span className="text-[10px] uppercase font-mono text-slate-400 block mb-1">
                         Complete Delivery Address
                       </span>
@@ -5120,7 +5182,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               </p>
                             )}
                             {shipAddr.buildingApartment && (
-                              <p className="font-semibold text-slate-800">
+                              <p className="font-semibold text-slate-700">
                                 Building / Apartment: {shipAddr.buildingApartment}
                               </p>
                             )}
@@ -5143,7 +5205,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <span>Landmark: {shipAddr.landmark}</span>
                           </p>
                         )}
-                        <p className="text-slate-800 font-semibold">
+                        <p className="text-slate-700 font-semibold">
                           {shipAddr.city || 'City'}
                           {shipAddr.district ? `, District: ${shipAddr.district}` : ''}, {shipAddr.state || 'State'} —{' '}
                           <span className="font-mono text-emerald-800">{shipAddr.pinCode || shipAddr.postalCode || 'PIN'}</span>
@@ -5151,7 +5213,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <p className="text-[11px] text-slate-500">{shipAddr.country || 'India'}</p>
 
                         {(shipAddr.deliveryInstructions || selectedOrderDetails.customer_notes) && (
-                          <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-600 italic">
+                          <div className="mt-2 pt-2 border-t border-slate-200 text-[11px] text-slate-500 italic">
                             &quot;{shipAddr.deliveryInstructions || selectedOrderDetails.customer_notes}&quot;
                           </div>
                         )}
@@ -5167,7 +5229,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     (!pMethod && (!utrRef || utrRef === 'N/A'));
                   return (
                     <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                         <div className="flex items-center gap-2">
                           <CreditCard className="w-4 h-4 text-[#0b5c37]" />
                           <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
@@ -5212,16 +5274,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <div className="mt-1">
                               {isVerified ? (
                                 <span className="font-bold text-emerald-800 flex items-center gap-1">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#0b5c37]" />
                                   <span>Paid &amp; Confirmed</span>
                                 </span>
                               ) : isFailed ? (
-                                <span className="font-bold text-rose-800 flex items-center gap-1">
+                                <span className="font-bold text-rose-700 flex items-center gap-1">
                                   <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
                                   <span>Rejected / Unpaid</span>
                                 </span>
                               ) : isRefunded ? (
-                                <span className="font-bold text-purple-800 flex items-center gap-1">
+                                <span className="font-bold text-purple-700 flex items-center gap-1">
                                   <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
                                   <span>Refunded</span>
                                 </span>
@@ -5236,12 +5298,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </div>
 
                         {isWhatsappOrder ? (
-                          <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 text-[11px] text-emerald-950 space-y-1">
+                          <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-[11px] text-emerald-900 space-y-1">
                             <span className="font-bold flex items-center gap-1.5 text-[#0b5c37]">
                               <MessageCircle className="w-3.5 h-3.5" />
                               <span>WhatsApp Business (+91 8547515968)</span>
                             </span>
-                            <p className="text-slate-600 leading-relaxed">
+                            <p className="text-slate-500 leading-relaxed">
                               Customer sends order details via WhatsApp. Confirm order and collect payment before marking paid.
                             </p>
                           </div>
@@ -5258,7 +5320,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   navigator.clipboard.writeText(utrRef);
                                   showToast(`UTR ${utrRef} copied`, 'info');
                                 }}
-                                className="text-slate-400 hover:text-slate-700 p-1 rounded-md transition-colors cursor-pointer"
+                                className="text-slate-400 hover:text-slate-900 p-1 rounded-md transition-colors cursor-pointer"
                                 title="Copy UTR Reference"
                               >
                                 <Copy className="w-3.5 h-3.5" />
@@ -5269,7 +5331,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                         {/* Screenshot Preview (Legacy UPI) */}
                         {selectedOrderDetails.screenshot_url && (
-                          <div className="pt-2 border-t border-slate-200/70">
+                          <div className="pt-2 border-t border-slate-200">
                             <span className="text-[10px] uppercase font-mono text-slate-400 block mb-1">
                               Payment Screenshot Receipt
                             </span>
@@ -5281,11 +5343,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 className="w-14 h-14 object-cover rounded-lg border border-slate-200 cursor-zoom-in hover:opacity-90 transition-opacity"
                               />
                               <div className="flex-1 min-w-0">
-                                <span className="font-bold text-slate-800 block text-xs">Customer Uploaded Receipt</span>
+                                <span className="font-bold text-slate-700 block text-xs">Customer Uploaded Receipt</span>
                                 <button
                                   type="button"
                                   onClick={() => setAdminZoomScreenshot(selectedOrderDetails.screenshot_url)}
-                                  className="text-[11px] text-emerald-700 hover:underline mt-0.5 inline-flex items-center gap-1 font-semibold cursor-pointer"
+                                  className="text-[11px] text-[#0b5c37] hover:underline mt-0.5 inline-flex items-center gap-1 font-semibold cursor-pointer"
                                 >
                                   <Eye className="w-3 h-3" />
                                   <span>Click to inspect full screenshot</span>
@@ -5296,7 +5358,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         )}
 
                         {/* Action Buttons */}
-                        <div className="pt-3 border-t border-slate-200/70 flex items-center gap-2 flex-wrap">
+                        <div className="pt-3 border-t border-slate-200 flex items-center gap-2 flex-wrap">
                           {isPending && (
                             <>
                               <button
@@ -5338,7 +5400,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               {/* CARD 3: ORDERED PRODUCT DETAILS & COST BREAKDOWN */}
               <div className="space-y-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                   <div className="flex items-center gap-2">
                     <Package className="w-4 h-4 text-[#0b5c37]" />
                     <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
@@ -5359,7 +5421,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <th className="py-2.5 px-3 text-right">Subtotal</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-200">
                       {rawItems.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="py-6 text-center text-xs text-slate-400">
@@ -5378,10 +5440,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             '/placeholder-product.png';
 
                           return (
-                            <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
+                            <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
                               <td className="py-3 px-3">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                                     <img
                                       src={pImg}
                                       alt={it.product_name}
@@ -5404,15 +5466,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   </div>
                                 </div>
                               </td>
-                              <td className="py-3 px-3 font-mono text-slate-600 font-medium text-[11px]">
+                              <td className="py-3 px-3 font-mono text-slate-500 font-medium text-[11px]">
                                 {it.product_id || 'N/A'}
                               </td>
                               <td className="py-3 px-3 text-center">
-                                <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold text-slate-800 text-[11px] font-mono">
+                                <span className="px-2 py-0.5 rounded-full bg-slate-50 font-bold text-slate-700 text-[11px] font-mono">
                                   {qty}
                                 </span>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono font-medium text-slate-800">
+                              <td className="py-3 px-3 text-right font-mono font-medium text-slate-700">
                                 {formatPrice(unitPrice)}
                               </td>
                               <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
@@ -5428,16 +5490,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 {/* Cost Breakdown Summary Card */}
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 max-w-sm ml-auto space-y-2 text-xs">
-                  <div className="flex justify-between text-slate-600">
+                  <div className="flex justify-between text-slate-500">
                     <span>Items Subtotal:</span>
-                    <span className="font-mono font-semibold text-slate-800">
+                    <span className="font-mono font-semibold text-slate-700">
                       {formatPrice(Number(selectedOrderDetails.subtotal || 0))}
                     </span>
                   </div>
 
-                  <div className="flex justify-between text-slate-600">
+                  <div className="flex justify-between text-slate-500">
                     <span>Shipping Charges:</span>
-                    <span className="font-mono font-semibold text-slate-800">
+                    <span className="font-mono font-semibold text-slate-700">
                       {Number(selectedOrderDetails.shipping_fee || 0) > 0
                         ? formatPrice(Number(selectedOrderDetails.shipping_fee))
                         : 'Free Delivery'}
@@ -5445,16 +5507,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
 
                   {Number(selectedOrderDetails.tax_amount || 0) > 0 && (
-                    <div className="flex justify-between text-slate-600">
+                    <div className="flex justify-between text-slate-500">
                       <span>GST / Tax:</span>
-                      <span className="font-mono font-semibold text-slate-800">
+                      <span className="font-mono font-semibold text-slate-700">
                         {formatPrice(Number(selectedOrderDetails.tax_amount))}
                       </span>
                     </div>
                   )}
 
                   {Number(selectedOrderDetails.discount_amount || 0) > 0 && (
-                    <div className="flex justify-between text-emerald-700">
+                    <div className="flex justify-between text-[#0b5c37]">
                       <span>Discount ({selectedOrderDetails.coupon_code || 'Promo'}):</span>
                       <span className="font-mono font-semibold">
                         -{formatPrice(Number(selectedOrderDetails.discount_amount))}
@@ -5473,7 +5535,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               {/* CARD 4: LOGISTICS & SHIPMENT TRACKING */}
               <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                   <div className="flex items-center gap-2">
                     <Truck className="w-4 h-4 text-[#0b5c37]" />
                     <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
@@ -5485,11 +5547,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-600 mb-1 font-medium">Carrier Partner</label>
+                    <label className="block text-[11px] text-slate-500 mb-1 font-medium">Carrier Partner</label>
                     <select
                       value={carrierInput}
                       onChange={(e) => setCarrierInput(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#0b5c37]"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#0b5c37]"
                     >
                       <option value="Shop Cart Express">Shop Cart Express</option>
                       <option value="BlueDart">BlueDart</option>
@@ -5501,23 +5563,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] text-slate-600 mb-1 font-medium">Tracking Number / AWB</label>
+                    <label className="block text-[11px] text-slate-500 mb-1 font-medium">Tracking Number / AWB</label>
                     <input
                       type="text"
                       value={trackingNumberInput}
                       onChange={(e) => setTrackingNumberInput(e.target.value)}
                       placeholder="e.g. SC-TRK-8492019482"
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] text-slate-600 mb-1 font-medium">Estimated Delivery Date</label>
+                    <label className="block text-[11px] text-slate-500 mb-1 font-medium">Estimated Delivery Date</label>
                     <input
                       type="date"
                       value={estDeliveryDateInput}
                       onChange={(e) => setEstDeliveryDateInput(e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#0b5c37]"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#0b5c37]"
                     />
                   </div>
                 </div>
@@ -5547,7 +5609,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               {/* CARD 5: TIMELINE & REAL-TIME SHIPMENT MILESTONES */}
               <div className="space-y-4">
                 <form onSubmit={handlePublishShipmentUpdate} className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                     <div className="flex items-center gap-2">
                       <Send className="w-4 h-4 text-[#0b5c37]" />
                       <h4 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
@@ -5559,11 +5621,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1 font-medium">Milestone Status</label>
+                      <label className="block text-[11px] text-slate-500 mb-1 font-medium">Milestone Status</label>
                       <select
                         value={updateStatusInput}
                         onChange={(e) => setUpdateStatusInput(e.target.value as OrderStatus)}
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#0b5c37] font-medium"
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#0b5c37] font-medium"
                       >
                         <option value="order_placed">Order Placed</option>
                         <option value="confirmed">Confirmed</option>
@@ -5577,38 +5639,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] text-slate-600 mb-1 font-medium">Event Title</label>
+                      <label className="block text-[11px] text-slate-500 mb-1 font-medium">Event Title</label>
                       <input
                         type="text"
                         required
                         value={updateTitleInput}
                         onChange={(e) => setUpdateTitleInput(e.target.value)}
                         placeholder="e.g. Package arrived at local carrier facility in Bengaluru"
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1 font-medium">Location (City, Facility)</label>
+                      <label className="block text-[11px] text-slate-500 mb-1 font-medium">Location (City, Facility)</label>
                       <input
                         type="text"
                         value={updateLocationInput}
                         onChange={(e) => setUpdateLocationInput(e.target.value)}
                         placeholder="e.g. Bengaluru Central Hub, Karnataka"
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1 font-medium">Courier Notes / Details</label>
+                      <label className="block text-[11px] text-slate-500 mb-1 font-medium">Courier Notes / Details</label>
                       <input
                         type="text"
                         value={updateDescriptionInput}
                         onChange={(e) => setUpdateDescriptionInput(e.target.value)}
                         placeholder="e.g. Loaded onto delivery vehicle for recipient address"
-                        className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
                       />
                     </div>
                   </div>
@@ -5652,7 +5714,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       [...selectedOrderDetails.shipment_updates]
                         .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
                         .map((evt: any, idx: number) => (
-                          <div key={idx} className="p-3 text-xs flex items-start gap-3 hover:bg-slate-50/60 transition-colors">
+                          <div key={idx} className="p-3 text-xs flex items-start gap-3 hover:bg-slate-50/70 transition-colors">
                             <div className="w-7 h-7 rounded-lg bg-emerald-100 text-[#0b5c37] flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
                               <Truck className="w-3.5 h-3.5" />
                             </div>
@@ -5664,7 +5726,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 </span>
                               </div>
                               {evt.description && (
-                                <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{evt.description}</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">{evt.description}</p>
                               )}
                               {evt.location && (
                                 <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1 font-mono">
@@ -5686,7 +5748,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <Ban className="w-4 h-4" />
                       <span>Order Cancellation Details</span>
                     </div>
-                    <p className="text-xs text-rose-950 font-medium">
+                    <p className="text-xs text-rose-900 font-medium">
                       Reason: <span className="font-semibold">{selectedOrderDetails.cancellation_reason || 'Administrative cancellation'}</span>
                     </p>
                     <div className="flex items-center gap-3 text-[11px] text-rose-600 font-mono">
@@ -5699,13 +5761,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 )}
 
                 {/* Internal Admin Notes Card */}
-                <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 space-y-2.5">
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-amber-900 font-bold text-xs">
-                      <FileText className="w-4 h-4 text-amber-700" />
+                    <div className="flex items-center gap-1.5 text-amber-800 font-bold text-xs">
+                      <FileText className="w-4 h-4 text-amber-800" />
                       <span>Internal Admin Notes (Private)</span>
                     </div>
-                    <span className="text-[10px] text-amber-700 font-mono">Staff &amp; Ledger only</span>
+                    <span className="text-[10px] text-amber-800 font-mono">Staff &amp; Ledger only</span>
                   </div>
                   <textarea
                     key={selectedOrderDetails.id || selectedOrderDetails.order_number}
@@ -5713,7 +5775,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     id={`admin-notes-${selectedOrderDetails.id}`}
                     rows={2}
                     placeholder="Add internal notes, bank reconciliation remarks, logistics exceptions..."
-                    className="w-full text-xs p-2.5 rounded-xl border border-amber-300 bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-500"
+                    className="w-full text-xs p-2.5 rounded-xl border border-amber-300 bg-white text-slate-700 placeholder:text-slate-400 focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-500"
                   />
                   <div className="flex justify-end">
                     <button
@@ -5736,15 +5798,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 {/* Status History Audit Trail */}
                 {selectedOrderDetails.status_history && selectedOrderDetails.status_history.length > 0 && (
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-slate-800 font-bold text-xs">
-                      <History className="w-4 h-4 text-slate-600" />
+                    <div className="flex items-center gap-1.5 text-slate-700 font-bold text-xs">
+                      <History className="w-4 h-4 text-slate-500" />
                       <span>Status Change Audit History ({selectedOrderDetails.status_history.length})</span>
                     </div>
                     <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white max-h-48 overflow-y-auto">
                       {selectedOrderDetails.status_history.map((hist: any, hIdx: number) => (
                         <div key={hIdx} className="p-2.5 text-xs flex items-center justify-between gap-2">
                           <div>
-                            <span className="font-bold text-slate-800 capitalize">
+                            <span className="font-bold text-slate-700 capitalize">
                               {hist.status?.replace('_', ' ')}
                             </span>
                             {hist.note && (
@@ -5773,7 +5835,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {adminCancellingOrder && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                   <Ban className="w-5 h-5" />
@@ -5786,7 +5848,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminCancellingOrder(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                className="text-slate-400 hover:text-slate-900 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -5800,7 +5862,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <select
                   value={adminCancellationReason}
                   onChange={(e) => setAdminCancellationReason(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:border-rose-600 focus:bg-white"
+                  className="w-full text-xs p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:border-rose-600 focus:bg-white"
                 >
                   <option value="Customer requested cancellation">Customer requested cancellation</option>
                   <option value="Fraudulent transaction / unverified payment">Fraudulent transaction / unverified payment</option>
@@ -5821,7 +5883,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   onChange={(e) => setAdminCancellationNotes(e.target.value)}
                   placeholder="Internal remarks for ledger reconciliation..."
                   rows={2}
-                  className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:border-rose-600 focus:bg-white"
+                  className="w-full text-xs p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:border-rose-600 focus:bg-white"
                 />
               </div>
 
@@ -5833,7 +5895,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setAdminCancellingOrder(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                  className="px-4 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
                 >
                   Back
                 </button>
@@ -5856,9 +5918,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {adminArchivingOrder && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0">
                   <Archive className="w-5 h-5" />
                 </div>
                 <div>
@@ -5875,14 +5937,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminArchivingOrder(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                className="text-slate-400 hover:text-slate-900 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-1">
-              <p className="font-bold text-slate-800">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-500 space-y-1">
+              <p className="font-bold text-slate-700">
                 Financial Record Preservation Guarantee:
               </p>
               <p>
@@ -5894,7 +5956,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminArchivingOrder(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                className="px-4 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -5921,7 +5983,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {adminDeletingOrder && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl max-w-md w-full border border-rose-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />
@@ -5938,13 +6000,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminDeletingOrder(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                className="text-slate-400 hover:text-slate-900 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-900 space-y-1.5">
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-700 space-y-1.5">
               <p className="font-bold">This action cannot be undone.</p>
               <p>
                 Deleting this unpaid pending order will permanently remove the order record and restore its deducted product inventory. If you want to keep a historical record instead, cancel and use <strong>Archive</strong>.
@@ -5970,7 +6032,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminDeletingOrder(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                className="px-4 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -6009,7 +6071,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         return (
           <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
             <div className="bg-white rounded-3xl max-w-2xl w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-3">
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                     isPhonePe ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-[#0b5c37]'
@@ -6025,7 +6087,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <button
                   onClick={() => setViewingPaymentOrder(null)}
-                  className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                  className="text-slate-400 hover:text-slate-900 p-1 rounded-lg cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -6034,13 +6096,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               {/* Status Banner */}
               <div className={`p-3.5 rounded-2xl border flex items-center gap-3 text-xs ${
                 isVerified
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                   : isRejected
-                  ? 'bg-rose-50 border-rose-200 text-rose-900'
-                  : 'bg-amber-50 border-amber-200 text-amber-900'
+                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
               }`}>
                 {isVerified ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 text-[#0b5c37] shrink-0" />
                 ) : isRejected ? (
                   <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
                 ) : (
@@ -6071,8 +6133,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               {/* Legacy Receipt & AI Fraud Section (Only shown when screenshot/AI data exists or non-WhatsApp) */}
               {(!isWhatsapp || screenshotUrl || aiAnalysis) && (
                 <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                    <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-[#0b5c37]" />
                       <span>Receipt Screenshot &amp; Preliminary Screening</span>
                     </span>
@@ -6088,7 +6150,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <div className="shrink-0 space-y-1">
                         <div
                           onClick={() => setAdminZoomScreenshot(screenshotUrl)}
-                          className="w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-slate-300 relative group cursor-pointer shadow-xs bg-slate-900 flex items-center justify-center"
+                          className="w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-slate-200 relative group cursor-pointer shadow-xs bg-slate-900 flex items-center justify-center"
                         >
                           <img
                             src={screenshotUrl}
@@ -6109,7 +6171,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <div className="w-28 h-28 rounded-xl border-2 border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-slate-400 p-2 text-center text-[10px]">
+                      <div className="w-28 h-28 rounded-xl border-2 border-dashed border-slate-200 bg-white flex flex-col items-center justify-center text-slate-400 p-2 text-center text-[10px]">
                         <FileImage className="w-6 h-6 mb-1 opacity-50" />
                         <span>No Screenshot Uploaded</span>
                       </div>
@@ -6120,10 +6182,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <div className="space-y-2">
                           <div className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold ${
                             aiAnalysis.recommended_action === 'DETAILS_MATCH'
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                               : aiAnalysis.recommended_action === 'REVIEW_REQUIRED'
-                              ? 'bg-amber-50 border-amber-200 text-amber-950'
-                              : 'bg-rose-50 border-rose-200 text-rose-950'
+                              ? 'bg-amber-50 border-amber-200 text-amber-900'
+                              : 'bg-rose-50 border-rose-200 text-rose-900'
                           }`}>
                             <span>AI Recommendation: {aiAnalysis.recommended_action.replace('_', ' ')}</span>
                             <span className="font-mono">{aiAnalysis.confidence_score}%</span>
@@ -6136,7 +6198,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </div>
                             <div className="bg-white p-2 rounded-lg border border-slate-200">
                               <span className="text-slate-500 block text-[10px] font-mono uppercase">Amount Verification</span>
-                              <strong className={aiAnalysis.amount_matches ? 'text-emerald-700' : 'text-rose-700 font-bold'}>
+                              <strong className={aiAnalysis.amount_matches ? 'text-[#0b5c37]' : 'text-rose-700 font-bold'}>
                                 {aiAnalysis.amount_matches ? 'Matches Total' : `₹${aiAnalysis.extracted_amount} (Mismatch)`}
                               </strong>
                             </div>
@@ -6148,14 +6210,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             </div>
                             <div className="bg-white p-2 rounded-lg border border-slate-200">
                               <span className="text-slate-500 block text-[10px] font-mono uppercase">Payee Check</span>
-                              <strong className={aiAnalysis.merchant_matches ? 'text-emerald-700' : 'text-amber-700'}>
+                              <strong className={aiAnalysis.merchant_matches ? 'text-[#0b5c37]' : 'text-amber-800'}>
                                 {aiAnalysis.merchant_matches ? 'Merchant Matches' : 'Unconfirmed Payee'}
                               </strong>
                             </div>
                           </div>
 
                           {aiAnalysis.ai_summary && (
-                            <p className="text-[11px] text-slate-600 bg-white p-2 rounded-lg border border-slate-200 leading-relaxed">
+                            <p className="text-[11px] text-slate-500 bg-white p-2 rounded-lg border border-slate-200 leading-relaxed">
                               <strong>AI Analysis:</strong> {aiAnalysis.ai_summary}
                             </p>
                           )}
@@ -6195,7 +6257,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             navigator.clipboard?.writeText(utrRef);
                             showToast(`Copied UTR: ${utrRef}`, 'success');
                           }}
-                          className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                          className="text-slate-400 hover:text-slate-900 cursor-pointer"
                           title="Copy UTR"
                         >
                           <Copy className="w-3.5 h-3.5" />
@@ -6231,7 +6293,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                 )}
                 {raw.adminNotes && (
-                  <div className="pt-1 border-t border-slate-200 text-slate-600">
+                  <div className="pt-1 border-t border-slate-200 text-slate-500">
                     <span className="text-slate-500 block mb-0.5">Admin Notes:</span>
                     <p className="bg-white p-2 rounded-lg border border-slate-200 text-[11px] font-mono">{raw.adminNotes}</p>
                   </div>
@@ -6243,10 +6305,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <span className="text-xs font-bold text-slate-700 uppercase font-mono tracking-wider">
                   Order Items ({viewingPaymentOrder.order_items?.length || 1})
                 </span>
-                <div className="divide-y divide-slate-100 max-h-36 overflow-y-auto border border-slate-200 rounded-xl p-2 bg-slate-50 text-xs">
+                <div className="divide-y divide-slate-200 max-h-36 overflow-y-auto border border-slate-200 rounded-xl p-2 bg-slate-50 text-xs">
                   {(viewingPaymentOrder.order_items || []).map((it: any, idx: number) => (
                     <div key={idx} className="py-1.5 flex justify-between">
-                      <span className="text-slate-800 font-medium">{it.product_name} × {it.quantity}</span>
+                      <span className="text-slate-700 font-medium">{it.product_name} × {it.quantity}</span>
                       <span className="font-mono text-slate-900 font-bold">{formatPrice(it.total_price || it.unit_price * it.quantity)}</span>
                     </div>
                   ))}
@@ -6254,11 +6316,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setViewingPaymentOrder(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
                 >
                   Close
                 </button>
@@ -6273,7 +6335,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           setRequestingScreenshotOrder(target);
                           setRequestMessage('');
                         }}
-                        className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold text-xs rounded-xl border border-amber-200 cursor-pointer"
+                        className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs rounded-xl border border-amber-200 cursor-pointer"
                       >
                         Request Clearer Receipt
                       </button>
@@ -6323,7 +6385,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
             <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 my-8 text-slate-900">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                   {isWhatsapp ? <MessageCircle className="w-6 h-6" /> : <QrCode className="w-6 h-6" />}
                 </div>
                 <div>
@@ -6334,7 +6396,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
               </div>
 
-              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-1">
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-rose-700">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>Manual Confirmation Required</span>
@@ -6373,7 +6435,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div className="flex justify-between items-center pt-1 border-t border-slate-200">
                     <span className="text-slate-500">Submitted 12-Digit UTR:</span>
                     <div className="inline-flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                      <span className="font-mono font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                         {ref || 'N/A'}
                       </span>
                       {ref && (
@@ -6383,7 +6445,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             navigator.clipboard?.writeText(ref);
                             showToast(`Copied UTR: ${ref}`, 'success');
                           }}
-                          className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                          className="text-slate-400 hover:text-slate-900 p-0.5 cursor-pointer"
                           title="Copy UTR"
                         >
                           <Copy className="w-3.5 h-3.5" />
@@ -6407,7 +6469,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       ? 'e.g. Confirmed via WhatsApp & payment settled'
                       : 'e.g. Verified with Merchant UPI statement at 11:45 AM'
                   }
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
                 />
               </div>
 
@@ -6415,7 +6477,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setVerifyingOrder(null)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                  className="px-4 py-2.5 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
@@ -6479,7 +6541,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
               </div>
 
-              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 space-y-1">
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 space-y-1">
                 <p className="font-bold">Order Rejection Warning</p>
                 <p className="text-[11px] leading-relaxed">
                   Rejecting will mark payment status as <strong>Rejected</strong> and cancel the associated order.
@@ -6513,7 +6575,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       ? 'e.g. Customer cancelled on WhatsApp / no response received'
                       : 'e.g. 12-digit UTR not found in merchant bank ledger / amount mismatch'
                   }
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white resize-none"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white resize-none"
                 />
               </div>
 
@@ -6521,7 +6583,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setRejectingOrder(null)}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                className="flex-1 py-2.5 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -6558,7 +6620,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-4 my-8 text-slate-900">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                 <FileImage className="w-6 h-6" />
               </div>
               <div>
@@ -6567,7 +6629,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
 
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-500">
               Notify the customer to upload a clearer or full payment receipt screenshot showing the 12-digit UPI UTR reference number and transfer status.
             </p>
 
@@ -6580,15 +6642,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 value={requestMessage}
                 onChange={(e) => setRequestMessage(e.target.value)}
                 placeholder="e.g. Your uploaded receipt was cropped and the 12-digit UTR is unreadable. Please upload a full screenshot showing the bank transaction details."
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-amber-500 focus:bg-white resize-none"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-amber-500 focus:bg-white resize-none"
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setRequestingScreenshotOrder(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
+                className="px-4 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
               >
                 Cancel
               </button>
@@ -6621,7 +6683,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {adminZoomScreenshot && (
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-5 space-y-4 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
               <h3 className="text-xs font-bold text-slate-900 flex items-center gap-2">
                 <FileImage className="w-4 h-4 text-[#0b5c37]" />
                 <span>Payment Receipt High-Resolution Inspection</span>
@@ -6629,12 +6691,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setAdminZoomScreenshot(null)}
-                className="text-slate-400 hover:text-slate-700 text-xs font-bold p-1 cursor-pointer"
+                className="text-slate-400 hover:text-slate-900 text-xs font-bold p-1 cursor-pointer"
               >
                 ✕ Close
               </button>
             </div>
-            <div className="max-h-[75vh] overflow-auto rounded-2xl bg-slate-900 flex items-center justify-center p-3 border border-slate-800">
+            <div className="max-h-[75vh] overflow-auto rounded-2xl bg-slate-900 flex items-center justify-center p-3 border border-slate-200">
               <img
                 src={adminZoomScreenshot}
                 alt="Full Resolution Payment Receipt"
@@ -6658,7 +6720,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
               <button
                 onClick={() => setIsAddProductOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-900 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -6674,7 +6736,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. Nova Wireless Studio Headphones"
                     value={prodForm.name}
                     onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6686,7 +6748,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. Sony, Apple, Shop Cart"
                     value={prodForm.brand}
                     onChange={(e) => setProdForm({ ...prodForm, brand: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6695,7 +6757,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <select
                     value={prodForm.category}
                     onChange={(e) => setProdForm({ ...prodForm, category: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                   >
                     {categories.map((c) => (
                       <option key={c.id || c.name} value={c.name}>
@@ -6713,7 +6775,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     required
                     value={prodForm.price}
                     onChange={(e) => setProdForm({ ...prodForm, price: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -6724,7 +6786,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     step="0.01"
                     value={prodForm.originalPrice}
                     onChange={(e) => setProdForm({ ...prodForm, originalPrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -6735,7 +6797,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     required
                     value={prodForm.stockCount}
                     onChange={(e) => setProdForm({ ...prodForm, stockCount: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -6744,7 +6806,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <select
                     value={prodForm.visualType}
                     onChange={(e) => setProdForm({ ...prodForm, visualType: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer capitalize"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer capitalize"
                   >
                     {[
                       'headphones',
@@ -6781,8 +6843,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             onClick={() => setProdForm({ ...prodForm, gstRate: slab })}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-[#0b5c37] text-white border-[#0b5c37]'
-                                : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-[#0b5c37]'
+                                ? 'bg-[#0b5c37] text-white border-emerald-300'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0b5c37]'
                             }`}
                           >
                             {slab}%{slab === 0 ? ' (Exempt)' : ''}
@@ -6804,7 +6866,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           gstRate: e.target.value === '' ? '' : Number(e.target.value),
                         })
                       }
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                     />
                   </div>
                 </div>
@@ -6816,7 +6878,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. SC-HEAD-001"
                     value={prodForm.sku}
                     onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6827,7 +6889,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. New, Best Seller, Limited"
                     value={prodForm.badge}
                     onChange={(e) => setProdForm({ ...prodForm, badge: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6838,7 +6900,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="Brief 1-line promotional summary"
                     value={prodForm.shortDescription}
                     onChange={(e) => setProdForm({ ...prodForm, shortDescription: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6849,7 +6911,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="Detailed product overview, materials, box contents, and warranty details..."
                     value={prodForm.fullDescription}
                     onChange={(e) => setProdForm({ ...prodForm, fullDescription: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
                   />
                 </div>
 
@@ -6860,7 +6922,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. Black, Silver, Emerald"
                     value={prodForm.colorsText}
                     onChange={(e) => setProdForm({ ...prodForm, colorsText: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6871,7 +6933,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. S, M, L, XL or 128GB, 256GB"
                     value={prodForm.sizesText}
                     onChange={(e) => setProdForm({ ...prodForm, sizesText: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6884,7 +6946,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder={"Warranty: 1 Year\nConnectivity: Bluetooth 5.3\nBattery Life: 40 Hours"}
                     value={prodForm.specsText}
                     onChange={(e) => setProdForm({ ...prodForm, specsText: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
                   />
                 </div>
 
@@ -6941,7 +7003,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAddProductOpen(false)}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                  className="flex-1 py-2.5 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
@@ -6970,7 +7032,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
               <button
                 onClick={() => setEditingProduct(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-900 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -6985,7 +7047,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     required
                     value={editingProduct.name}
                     onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -6996,7 +7058,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     required
                     value={editingProduct.brand}
                     onChange={(e) => setEditingProduct({ ...editingProduct, brand: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -7005,7 +7067,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <select
                     value={editingProduct.category}
                     onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] cursor-pointer"
                   >
                     {categories.map((c) => (
                       <option key={c.id || c.name} value={c.name}>
@@ -7023,7 +7085,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     required
                     value={editingProduct.price}
                     onChange={(e) => setEditingProduct({ ...editingProduct, price: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -7034,7 +7096,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     step="0.01"
                     value={editingProduct.originalPrice}
                     onChange={(e) => setEditingProduct({ ...editingProduct, originalPrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -7045,7 +7107,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     required
                     value={editingProduct.stockCount}
                     onChange={(e) => setEditingProduct({ ...editingProduct, stockCount: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -7057,7 +7119,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, discountPercentage: Number(e.target.value) })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                   />
                 </div>
 
@@ -7079,8 +7141,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             onClick={() => setEditingProduct({ ...editingProduct, gstRate: slab })}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-[#0b5c37] text-white border-[#0b5c37]'
-                                : 'bg-slate-50 text-slate-700 border-slate-300 hover:border-[#0b5c37]'
+                                ? 'bg-[#0b5c37] text-white border-emerald-300'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#0b5c37]'
                             }`}
                           >
                             {slab}%{slab === 0 ? ' (Exempt)' : ''}
@@ -7108,12 +7170,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       }
                       className={`w-full px-3 py-2 border rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white ${
                         editingProduct.gstRate === undefined || editingProduct.gstRate === null
-                          ? 'bg-rose-50/40 border-rose-300'
-                          : 'bg-slate-50 border-slate-300'
+                          ? 'bg-rose-50/50 border-rose-300'
+                          : 'bg-slate-50 border-slate-200'
                       }`}
                     />
                     {(editingProduct.gstRate === undefined || editingProduct.gstRate === null) && (
-                      <p className="text-[11px] text-amber-700 font-semibold flex items-center gap-1">
+                      <p className="text-[11px] text-amber-800 font-semibold flex items-center gap-1">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>GST rate is not configured for this product in Supabase. Choose or enter a GST slab if applicable.</span>
                       </p>
@@ -7128,7 +7190,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. SC-HEAD-001"
                     value={editingProduct.sku || ''}
                     onChange={(e) => setEditingProduct({ ...editingProduct, sku: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -7139,7 +7201,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. New, Best Seller"
                     value={editingProduct.badge || ''}
                     onChange={(e) => setEditingProduct({ ...editingProduct, badge: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -7149,7 +7211,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     type="text"
                     value={editingProduct.shortDescription || ''}
                     onChange={(e) => setEditingProduct({ ...editingProduct, shortDescription: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -7159,7 +7221,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     rows={3}
                     value={editingProduct.fullDescription || ''}
                     onChange={(e) => setEditingProduct({ ...editingProduct, fullDescription: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
                   />
                 </div>
 
@@ -7170,7 +7232,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. Black, Silver, Emerald"
                     value={editColorsText}
                     onChange={(e) => setEditColorsText(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -7181,7 +7243,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder="e.g. S, M, L, XL"
                     value={editSizesText}
                     onChange={(e) => setEditSizesText(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                   />
                 </div>
 
@@ -7194,7 +7256,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     placeholder={"Warranty: 1 Year\nConnectivity: Bluetooth 5.3"}
                     value={editSpecsText}
                     onChange={(e) => setEditSpecsText(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono text-[11px] focus:outline-none focus:border-[#0b5c37] focus:bg-white resize-y"
                   />
                 </div>
 
@@ -7251,7 +7313,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingProduct(null)}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                  className="flex-1 py-2.5 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
@@ -7294,7 +7356,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
               <div className="flex justify-between pt-1 border-t border-slate-200 font-bold">
                 <span className="text-slate-700">Projected Level:</span>
-                <span className="text-emerald-700 font-mono">
+                <span className="text-[#0b5c37] font-mono">
                   {restockProduct.stockCount + Number(restockAmount)} units
                 </span>
               </div>
@@ -7311,7 +7373,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`py-1.5 text-xs font-bold rounded-lg cursor-pointer ${
                       restockAmount === amt
                         ? 'bg-[#0b5c37] text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        : 'bg-slate-50 text-slate-700 hover:bg-slate-200'
                     }`}
                   >
                     +{amt}
@@ -7323,7 +7385,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 min="1"
                 value={restockAmount}
                 onChange={(e) => setRestockAmount(Math.max(1, Number(e.target.value)))}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
               />
             </div>
 
@@ -7331,7 +7393,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setRestockProduct(null)}
-                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                className="flex-1 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -7373,7 +7435,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="flex gap-2 pt-2">
               <button
                 onClick={() => setDeletingProductId(null)}
-                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                className="flex-1 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -7398,7 +7460,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <h3 className="font-bold text-sm text-slate-900">Add Store Category</h3>
               <button
                 onClick={() => setIsAddCategoryOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-400 hover:text-slate-900"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -7413,7 +7475,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   placeholder="e.g. Smart Wearables"
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                 />
               </div>
 
@@ -7424,7 +7486,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   placeholder="e.g. smart-wearables"
                   value={newCatSlug}
                   onChange={(e) => setNewCatSlug(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                 />
               </div>
 
@@ -7435,7 +7497,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   placeholder="Curated smart lifestyle accessories"
                   value={newCatDesc}
                   onChange={(e) => setNewCatDesc(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                 />
               </div>
 
@@ -7443,7 +7505,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAddCategoryOpen(false)}
-                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
+                  className="flex-1 py-2 bg-slate-50 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
@@ -7469,7 +7531,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <h3 className="font-bold text-sm text-slate-900">Edit Store Category</h3>
               <button
                 onClick={() => setEditingCategory(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-400 hover:text-slate-900"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -7483,7 +7545,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   required
                   value={editCatName}
                   onChange={(e) => setEditCatName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                 />
               </div>
 
@@ -7493,7 +7555,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="text"
                   value={editCatSlug}
                   onChange={(e) => setEditCatSlug(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] font-mono focus:bg-white"
                 />
               </div>
 
@@ -7503,7 +7565,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="text"
                   value={editCatDesc}
                   onChange={(e) => setEditCatDesc(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#0b5c37] focus:bg-white"
                 />
               </div>
 
@@ -7511,7 +7573,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingCategory(null)}
-                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
+                  className="flex-1 py-2 bg-slate-50 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
@@ -7539,14 +7601,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div>
               <h3 className="font-bold text-base text-slate-900">Delete Category</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Are you sure you want to remove category <strong className="text-slate-800">"{deletingCategory.name}"</strong>?
+                Are you sure you want to remove category <strong className="text-slate-700">"{deletingCategory.name}"</strong>?
               </p>
             </div>
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setDeletingCategory(null)}
-                className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                className="flex-1 py-2 bg-slate-50 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -7580,7 +7642,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
               <button
                 onClick={() => setViewingCustomer(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
+                className="text-slate-400 hover:text-slate-900 p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -7591,15 +7653,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="space-y-1">
                 <span className="text-slate-500 uppercase font-mono text-[10px] block">Customer Credentials</span>
                 <p className="text-slate-900 font-bold">{viewingCustomer.full_name || 'Customer'}</p>
-                <p className="text-slate-600 flex items-center gap-1 font-mono text-[11px]">
+                <p className="text-slate-500 flex items-center gap-1 font-mono text-[11px]">
                   <Mail className="w-3.5 h-3.5 text-slate-400" />
                   <span>{viewingCustomer.email}</span>
                 </p>
-                <p className="text-slate-600 flex items-center gap-1">
+                <p className="text-slate-500 flex items-center gap-1">
                   <Phone className="w-3.5 h-3.5 text-slate-400" />
                   <span>{viewingCustomer.phone || 'No phone registered'}</span>
                 </p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-200 text-slate-700">
+                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700">
                   Role: {viewingCustomer.role || 'customer'}
                 </span>
               </div>
@@ -7611,11 +7673,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <p className="text-slate-900 font-medium">
                       {viewingCustomer.shipping_address.street || viewingCustomer.shipping_address.address || 'Street not specified'}
                     </p>
-                    <p className="text-slate-600">
+                    <p className="text-slate-500">
                       {viewingCustomer.shipping_address.city || ''}{viewingCustomer.shipping_address.state ? `, ${viewingCustomer.shipping_address.state}` : ''}{' '}
                       {viewingCustomer.shipping_address.zipCode || viewingCustomer.shipping_address.postalCode || ''}
                     </p>
-                    <p className="text-slate-600">{viewingCustomer.shipping_address.country || 'India'}</p>
+                    <p className="text-slate-500">{viewingCustomer.shipping_address.country || 'India'}</p>
                   </>
                 ) : (
                   <p className="text-slate-400 italic">No saved address in public.profiles yet.</p>
@@ -7645,7 +7707,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200">
                     {(() => {
                       const custOrders = orders.filter(
                         (o) => o.user_id === viewingCustomer.id || o.guest_email === viewingCustomer.email
@@ -7660,7 +7722,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         );
                       }
                       return custOrders.map((ord) => (
-                        <tr key={ord.id || ord.order_number} className="hover:bg-slate-50">
+                        <tr key={ord.id || ord.order_number} className="hover:bg-slate-100">
                           <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
                             #{ord.order_number || ord.id?.slice(0, 8)}
                           </td>
@@ -7668,7 +7730,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             {ord.created_at ? new Date(ord.created_at).toLocaleDateString() : 'Recent'}
                           </td>
                           <td className="py-2.5 px-3">
-                            <span className="capitalize px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                            <span className="capitalize px-2 py-0.5 rounded text-[10px] font-bold bg-slate-50 text-slate-700">
                               {ord.status?.replace('_', ' ') || 'pending'}
                             </span>
                           </td>
@@ -7708,134 +7770,168 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* ADD / EDIT DEMO VIDEO MODAL                                           */}
+      {/* ADD / EDIT INSTAGRAM REEL MODAL                                       */}
       {/* ===================================================================== */}
-      {isVideoModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <Video className="w-5 h-5 text-[#0b5c37]" />
-                <h3 className="font-bold text-base text-slate-900">
-                  {editingVideo ? 'Edit Demo Video' : 'Add Product Demo Video'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsVideoModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {isVideoModalOpen && (() => {
+        const liveIgCheck = videoForm.videoUrl.trim()
+          ? parseInstagramReelUrl(videoForm.videoUrl)
+          : null;
 
-            <form onSubmit={handleSaveAdminVideo} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Video Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={videoForm.title}
-                  onChange={(e) => setVideoForm((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder="e.g. Unboxing & Acoustic Demo"
-                  className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Description</label>
-                <textarea
-                  rows={2}
-                  value={videoForm.description}
-                  onChange={(e) => setVideoForm((prev) => ({ ...prev, description: e.target.value }))}
-                  placeholder="Short description shown on Play and Homepage..."
-                  className="w-full px-3 py-2 bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-bold text-slate-700">Video URL or Upload File *</label>
-                  <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] font-bold rounded-lg border border-emerald-200 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{isUploadingVideoFile ? 'Uploading...' : 'Upload MP4/WebM'}</span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      onChange={handleUploadVideoFile}
-                      className="hidden"
-                      disabled={isUploadingVideoFile}
-                    />
-                  </label>
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2.5">
+                  <Video className="w-5 h-5 text-[#0b5c37]" />
+                  <h3 className="font-bold text-base text-slate-900">
+                    {editingVideo ? 'Edit Product Video (Instagram Reel)' : 'Add Instagram Reel'}
+                  </h3>
                 </div>
-                <input
-                  type="url"
-                  required
-                  value={videoForm.videoUrl}
-                  onChange={(e) => setVideoForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
-                  placeholder="https://... (MP4, WebM, YouTube, or Vimeo URL)"
-                  className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
-                />
+                <button
+                  type="button"
+                  onClick={() => setIsVideoModalOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-900 rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <form onSubmit={handleSaveAdminVideo} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Thumbnail URL (Optional)</label>
+                  <label className="block font-bold text-slate-700 mb-1">Video Title *</label>
                   <input
-                    type="url"
-                    value={videoForm.thumbnailUrl}
-                    onChange={(e) => setVideoForm((prev) => ({ ...prev, thumbnailUrl: e.target.value }))}
-                    placeholder="https://..."
-                    className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
+                    type="text"
+                    required
+                    value={videoForm.title}
+                    onChange={(e) => setVideoForm((prev) => ({ ...prev, title: e.target.value }))}
+                    placeholder="e.g. Unboxing & Feature Showcase"
+                    className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   />
                 </div>
+
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Linked Product (Optional)</label>
+                  <label className="block font-bold text-slate-700 mb-1">Instagram Reel URL *</label>
+                  <input
+                    type="url"
+                    required
+                    value={videoForm.videoUrl}
+                    onChange={(e) => setVideoForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
+                    placeholder="https://www.instagram.com/reel/SHORTCODE/"
+                    className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
+                  />
+                  {liveIgCheck ? (
+                    liveIgCheck.valid ? (
+                      <p className="mt-1.5 text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        Valid Instagram Reel/Post link · Embed URL: {liveIgCheck.canonicalUrl}
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                        {liveIgCheck.error}
+                      </p>
+                    )
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Paste a public Instagram Reel or Post link. Video files are never uploaded to storage.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Associated Shopcart Product
+                  </label>
                   <select
                     value={videoForm.productId}
                     onChange={(e) => setVideoForm((prev) => ({ ...prev, productId: e.target.value }))}
-                    className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
+                    className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                   >
-                    <option value="">None (General Video)</option>
+                    <option value="">None (General Storefront Reel)</option>
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}
+                        {p.name} — {formatPrice(p.price)}
                       </option>
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <label className="flex items-center gap-2 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={videoForm.isActive}
-                  onChange={(e) => setVideoForm((prev) => ({ ...prev, isActive: e.target.checked }))}
-                  className="w-4 h-4 accent-[#0b5c37]"
-                />
-                <span className="font-semibold text-slate-700">Active (visible on Storefront &amp; Play)</span>
-              </label>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Short Description (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={videoForm.description}
+                    onChange={(e) => setVideoForm((prev) => ({ ...prev, description: e.target.value }))}
+                    placeholder="Brief product highlight displayed beneath the Instagram Reel..."
+                    className="w-full px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
+                  />
+                </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsVideoModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingVideo || isUploadingVideoFile}
-                  className="px-5 py-2 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
-                >
-                  {isSavingVideo ? 'Saving...' : editingVideo ? 'Save Changes' : 'Publish Video'}
-                </button>
-              </div>
-            </form>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Display Order</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={99999}
+                      value={videoForm.displayOrder}
+                      onChange={(e) =>
+                        setVideoForm((prev) => ({
+                          ...prev,
+                          displayOrder: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
+                    />
+                    <p className="mt-1 text-[10px] text-slate-500">Lower numbers appear first.</p>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Fallback Thumbnail URL (Optional)
+                    </label>
+                    <input
+                      type="url"
+                      value={videoForm.thumbnailUrl}
+                      onChange={(e) => setVideoForm((prev) => ({ ...prev, thumbnailUrl: e.target.value }))}
+                      placeholder="https://... (uses product image if empty)"
+                      className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={videoForm.isActive}
+                    onChange={(e) => setVideoForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                    className="w-4 h-4 accent-[#0b5c37]"
+                  />
+                  <span className="font-semibold text-slate-700">
+                    Active (visible in Shopcart Product Videos &amp; Play)
+                  </span>
+                </label>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsVideoModalOpen(false)}
+                    className="px-4 py-2 bg-slate-50 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingVideo || Boolean(liveIgCheck && !liveIgCheck.valid)}
+                    className="px-5 py-2 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    {isSavingVideo ? 'Saving...' : editingVideo ? 'Save Changes' : 'Publish Reel'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

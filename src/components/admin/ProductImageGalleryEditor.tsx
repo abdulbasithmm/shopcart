@@ -137,7 +137,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+            <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
               <ImageIcon className="w-4 h-4 text-[#0b5c37]" />
               <span>Product Image Gallery (4 Dedicated Views)</span>
             </label>
@@ -145,7 +145,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
               {countUploaded} of 4 Uploaded
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <p className="text-[11px] text-slate-600 mt-0.5">
             Image 1 is used as the primary storefront image. Views 2–4 provide angle zoom on the product page.
           </p>
         </div>
@@ -164,9 +164,9 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
               key={slot.index}
               className={`relative rounded-2xl border transition-all flex flex-col p-2.5 ${
                 slot.isMain
-                  ? 'border-emerald-300 bg-emerald-50/20 shadow-xs'
-                  : 'border-slate-200 bg-slate-50/50'
-              } ${isDragOver ? 'border-[#0b5c37] ring-2 ring-[#0b5c37]/20 bg-emerald-50/40' : ''}`}
+                  ? 'border-emerald-300 bg-emerald-50/50'
+                  : 'border-slate-200 bg-slate-50'
+              } ${isDragOver ? 'border-[#0b5c37] ring-2 ring-[#0b5c37]/20 bg-emerald-50' : ''}`}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOverSlot(slot.index);
@@ -176,7 +176,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
             >
               {/* Slot Header */}
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-bold text-slate-800 flex items-center gap-1 truncate">
+                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1 truncate">
                   {slot.title}
                 </span>
                 {slot.isMain ? (
@@ -184,19 +184,19 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                     Main
                   </span>
                 ) : (
-                  <span className="text-[9px] font-medium text-slate-400 shrink-0">
+                  <span className="text-[9px] font-medium text-slate-500 shrink-0">
                     Optional
                   </span>
                 )}
               </div>
 
               {/* Slot Image Canvas / Upload Target */}
-              <div className="relative w-full h-32 rounded-xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center group">
+              <div className="relative w-full h-32 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center group">
                 {isUploading ? (
                   <div className="flex flex-col items-center justify-center gap-1.5 p-3 text-center">
                     <RefreshCw className="w-5 h-5 text-[#0b5c37] animate-spin" />
-                    <span className="text-[10px] font-bold text-slate-700">Uploading...</span>
-                    <span className="text-[9px] text-slate-400">Processing to storage</span>
+                    <span className="text-[10px] font-bold text-slate-900">Uploading...</span>
+                    <span className="text-[9px] text-slate-500">Processing to storage</span>
                   </div>
                 ) : imgUrl ? (
                   <>
@@ -207,11 +207,11 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                     />
 
                     {/* Action Hover Overlay */}
-                    <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
+                    <div className="absolute inset-0 bg-black/75 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
                       <button
                         type="button"
                         onClick={() => handleTriggerUpload(slot.index)}
-                        className="p-1.5 rounded-lg bg-white/90 hover:bg-white text-slate-800 text-[10px] font-bold shadow-sm transition-colors cursor-pointer flex items-center gap-1"
+                        className="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-900 text-[10px] font-bold shadow-sm transition-colors cursor-pointer flex items-center gap-1"
                         title="Replace this image"
                       >
                         <RefreshCw className="w-3 h-3 text-[#0b5c37]" />
@@ -220,7 +220,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                       <button
                         type="button"
                         onClick={() => handleRemoveImage(slot.index)}
-                        className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold shadow-sm transition-colors cursor-pointer flex items-center gap-1"
+                        className="p-1.5 rounded-lg bg-rose-100 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-bold shadow-sm transition-colors cursor-pointer flex items-center gap-1"
                         title="Remove image"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -229,8 +229,8 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                     </div>
 
                     {/* Quick Badge */}
-                    <div className="absolute bottom-1.5 right-1.5 bg-slate-900/70 text-white rounded px-1.5 py-0.5 text-[9px] font-mono pointer-events-none flex items-center gap-0.5">
-                      <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                    <div className="absolute bottom-1.5 right-1.5 bg-white/95 border border-slate-200 text-slate-900 rounded px-1.5 py-0.5 text-[9px] font-mono pointer-events-none flex items-center gap-0.5">
+                      <CheckCircle2 className="w-2.5 h-2.5 text-[#0b5c37]" />
                       <span>Ready</span>
                     </div>
                   </>
@@ -238,15 +238,15 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                   <button
                     type="button"
                     onClick={() => handleTriggerUpload(slot.index)}
-                    className="w-full h-full flex flex-col items-center justify-center gap-1 p-3 text-slate-400 hover:text-[#0b5c37] hover:bg-emerald-50/30 transition-all cursor-pointer"
+                    className="w-full h-full flex flex-col items-center justify-center gap-1 p-3 text-slate-500 hover:text-[#0b5c37] hover:bg-slate-100 transition-all cursor-pointer"
                   >
-                    <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 group-hover:text-[#0b5c37] group-hover:bg-emerald-100 transition-colors">
+                    <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 group-hover:text-[#0b5c37] group-hover:border-emerald-300 transition-colors">
                       <Upload className="w-4 h-4" />
                     </div>
-                    <span className="text-[10px] font-bold text-slate-600 group-hover:text-[#0b5c37]">
+                    <span className="text-[10px] font-bold text-slate-700 group-hover:text-[#0b5c37]">
                       Choose Image
                     </span>
-                    <span className="text-[9px] text-slate-400">JPG, PNG, WEBP &lt; 5MB</span>
+                    <span className="text-[9px] text-slate-500">JPG, PNG, WEBP &lt; 5MB</span>
                   </button>
                 )}
 
@@ -264,8 +264,8 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
 
               {/* Error Alert */}
               {errorMsg && (
-                <div className="mt-1.5 p-1 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-1 text-[10px] text-rose-600 leading-tight">
-                  <AlertCircle className="w-3 h-3 text-rose-500 shrink-0 mt-0.5" />
+                <div className="mt-1.5 p-1 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-1 text-[10px] text-rose-700 leading-tight">
+                  <AlertCircle className="w-3 h-3 text-rose-600 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
               )}
