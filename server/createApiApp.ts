@@ -5408,10 +5408,10 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       return { valid: true, kind: 'unsupported_embed', canonicalUrl: parsed.toString() };
     }
 
-    // 6. Shopcart Native Hosted Videos (Supabase Storage 'product-videos') & Direct HTML5 Videos
+    // 6. Shopcart Native Hosted Videos (Supabase Storage 'shopcart-videos' & legacy 'product-videos') & Direct HTML5 Videos
     const isSupabaseProductVideo =
       host.endsWith('.supabase.co') &&
-      /^\/storage\/v1\/object\/(?:public|sign)\/product-videos\/.+/i.test(pathname);
+      /^\/storage\/v1\/object\/(?:public|sign)\/(?:shopcart-videos|product-videos)\/.+/i.test(pathname);
     if (isSupabaseProductVideo || DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
       return { valid: true, kind: 'direct', canonicalUrl: parsed.toString() };
     }
@@ -6743,20 +6743,22 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
   };
   const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (Supabase Storage bucket limit)
 
-  const ensureProductVideosBucket = async () => {
+  const SHOPCART_VIDEOS_BUCKET = 'shopcart-videos';
+
+  const ensureShopcartVideosBucket = async () => {
     if (!activeSupabaseAdmin) return;
     try {
       const { data: buckets } = await activeSupabaseAdmin.storage.listBuckets();
-      const exists = Array.isArray(buckets) && buckets.some((b: any) => b.id === 'product-videos');
+      const exists = Array.isArray(buckets) && buckets.some((b: any) => b.id === SHOPCART_VIDEOS_BUCKET);
       if (!exists) {
-        await activeSupabaseAdmin.storage.createBucket('product-videos', {
+        await activeSupabaseAdmin.storage.createBucket(SHOPCART_VIDEOS_BUCKET, {
           public: true,
           fileSizeLimit: MAX_VIDEO_UPLOAD_BYTES,
           allowedMimeTypes: Object.keys(ALLOWED_VIDEO_UPLOAD_MIMES),
         });
       }
     } catch (bucketErr) {
-      console.warn('Could not auto-verify product-videos bucket:', bucketErr);
+      console.warn(`Could not auto-verify ${SHOPCART_VIDEOS_BUCKET} bucket:`, bucketErr);
     }
   };
 
@@ -6795,34 +6797,34 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '-')
         .replace(/^-+|-+$/g, '')
-        .slice(0, 36) || 'product-video';
+        .slice(0, 36) || 'shopcart-video';
       const randomSuffix = crypto.randomBytes(6).toString('hex');
       const objectPath = `videos/${Date.now()}-${safeBase}-${randomSuffix}.${mappedExt}`;
 
-      await ensureProductVideosBucket();
+      await ensureShopcartVideosBucket();
 
       const { data: pubData } = storageClient.storage
-        .from('product-videos')
+        .from(SHOPCART_VIDEOS_BUCKET)
         .getPublicUrl(objectPath);
       const publicUrl = pubData?.publicUrl || '';
       if (!publicUrl) {
         return res.status(500).json({
           success: false,
-          error: 'Could not resolve Supabase Storage public URL for product-videos.',
+          error: `Could not resolve Supabase Storage public URL for ${SHOPCART_VIDEOS_BUCKET}.`,
         });
       }
 
       // Preferred path: signed upload URL via service_role (bypasses Vercel 4.5 MB API payload limit)
       if (activeSupabaseAdmin) {
         const { data: signedData, error: signedErr } = await activeSupabaseAdmin.storage
-          .from('product-videos')
+          .from(SHOPCART_VIDEOS_BUCKET)
           .createSignedUploadUrl(objectPath);
 
         if (!signedErr && signedData?.signedUrl && signedData?.token) {
           return res.json({
             success: true,
             mode: 'signed',
-            bucket: 'product-videos',
+            bucket: SHOPCART_VIDEOS_BUCKET,
             path: objectPath,
             token: signedData.token,
             signedUrl: signedData.signedUrl,
@@ -6834,11 +6836,11 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       }
 
       // Fallback path when service_role is absent (e.g. local preview): client uploads directly
-      // using the verified admin's Supabase JWT against storage.objects RLS ('product-videos' + is_admin()).
+      // using the verified admin's Supabase JWT against storage.objects RLS ('shopcart-videos' + is_admin()).
       return res.json({
         success: true,
         mode: 'client_rls',
-        bucket: 'product-videos',
+        bucket: SHOPCART_VIDEOS_BUCKET,
         path: objectPath,
         publicUrl,
         contentType: normalizedMime,
@@ -6897,18 +6899,18 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         });
       }
 
-      await ensureProductVideosBucket();
+      await ensureShopcartVideosBucket();
 
       const safeBase = String(fileName || 'video')
         .replace(/\.[^.]+$/, '')
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '-')
         .replace(/^-+|-+$/g, '')
-        .slice(0, 36) || 'product-video';
+        .slice(0, 36) || 'shopcart-video';
       const objectPath = `videos/${Date.now()}-${safeBase}-${crypto.randomBytes(6).toString('hex')}.${mappedExt}`;
 
       const { data: uploaded, error: uploadErr } = await storageClient.storage
-        .from('product-videos')
+        .from(SHOPCART_VIDEOS_BUCKET)
         .upload(objectPath, fileBuffer, {
           cacheControl: '3600',
           upsert: false,
@@ -6920,13 +6922,13 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
         return res.status(500).json({
           success: false,
           error: msg.toLowerCase().includes('bucket')
-            ? "Supabase Storage bucket 'product-videos' is missing. Run supabase/product_videos_complete_migration.sql in Supabase SQL Editor and retry."
+            ? "Supabase Storage bucket 'shopcart-videos' is missing. Run supabase/shopcart_videos_storage_migration.sql in Supabase SQL Editor and retry."
             : msg,
         });
       }
 
       const { data: pubData } = storageClient.storage
-        .from('product-videos')
+        .from(SHOPCART_VIDEOS_BUCKET)
         .getPublicUrl(uploaded.path);
 
       if (!pubData?.publicUrl) {

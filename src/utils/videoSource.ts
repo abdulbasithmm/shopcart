@@ -415,10 +415,10 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     };
   }
 
-  // 6. Shopcart Native Hosted Videos (Supabase Storage 'product-videos' bucket)
+  // 6. Shopcart Native Hosted Videos (Supabase Storage 'shopcart-videos' bucket, plus legacy 'product-videos')
   const isSupabaseProductVideo =
     host.endsWith('.supabase.co') &&
-    /^\/storage\/v1\/object\/(?:public|sign)\/product-videos\/.+/i.test(pathname);
+    /^\/storage\/v1\/object\/(?:public|sign)\/(?:shopcart-videos|product-videos)\/.+/i.test(pathname);
 
   if (isSupabaseProductVideo) {
     return {

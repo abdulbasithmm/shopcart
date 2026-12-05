@@ -414,19 +414,61 @@ GRANT INSERT ON public.video_shares TO anon, authenticated;
 GRANT SELECT ON public.video_shares TO authenticated;
 GRANT ALL ON public.video_shares TO service_role;
 
--- 9. Supabase Storage Bucket: product-videos (Public read, Admin-only upload/update/delete)
+-- 9. Supabase Storage Buckets: shopcart-videos (primary) & product-videos (legacy compatibility)
+--    Public read, Admin-only upload/update/delete
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES (
-  'product-videos',
-  'product-videos',
-  true,
-  52428800, -- 50 MB limit
-  ARRAY['video/mp4', 'video/webm', 'video/quicktime']
-)
+VALUES
+  (
+    'shopcart-videos',
+    'shopcart-videos',
+    true,
+    52428800, -- 50 MB limit
+    ARRAY['video/mp4', 'video/webm', 'video/quicktime']
+  ),
+  (
+    'product-videos',
+    'product-videos',
+    true,
+    52428800, -- 50 MB limit
+    ARRAY['video/mp4', 'video/webm', 'video/quicktime']
+  )
 ON CONFLICT (id) DO UPDATE SET
   public = true,
   file_size_limit = 52428800,
   allowed_mime_types = ARRAY['video/mp4', 'video/webm', 'video/quicktime'];
+
+DROP POLICY IF EXISTS "Public Read Shopcart Videos" ON storage.objects;
+CREATE POLICY "Public Read Shopcart Videos"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'shopcart-videos');
+
+DROP POLICY IF EXISTS "Admin Upload Shopcart Videos" ON storage.objects;
+CREATE POLICY "Admin Upload Shopcart Videos"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'shopcart-videos'
+    AND public.is_admin()
+  );
+
+DROP POLICY IF EXISTS "Admin Update Shopcart Videos" ON storage.objects;
+CREATE POLICY "Admin Update Shopcart Videos"
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'shopcart-videos'
+    AND public.is_admin()
+  )
+  WITH CHECK (
+    bucket_id = 'shopcart-videos'
+    AND public.is_admin()
+  );
+
+DROP POLICY IF EXISTS "Admin Delete Shopcart Videos" ON storage.objects;
+CREATE POLICY "Admin Delete Shopcart Videos"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'shopcart-videos'
+    AND public.is_admin()
+  );
 
 DROP POLICY IF EXISTS "Public Read Product Videos" ON storage.objects;
 CREATE POLICY "Public Read Product Videos"

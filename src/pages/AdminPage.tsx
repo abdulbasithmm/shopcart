@@ -416,11 +416,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
   const [isSavingVideo, setIsSavingVideo] = useState(false);
-  const [videoInputMode, setVideoInputMode] = useState<'upload' | 'url'>('upload');
+  const [videoInputMode, setVideoInputMode] = useState<'upload' | 'url'>('url');
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [videoUploadProgress, setVideoUploadProgress] = useState(0);
   const [uploadedVideoFileName, setUploadedVideoFileName] = useState('');
   const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
+  const [videoUploadSuccess, setVideoUploadSuccess] = useState<string | null>(null);
   const [videoForm, setVideoForm] = useState({
     title: '',
     description: '',
@@ -1846,17 +1847,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   }, [activeSection]);
 
-  const handleOpenCreateVideoModal = () => {
+  const handleOpenCreateVideoModal = (initialMode: 'url' | 'upload' = 'url') => {
     const nextOrder =
       adminVideos.length > 0
         ? Math.max(...adminVideos.map((v) => Number(v.displayOrder || 0))) + 1
         : 1;
     setEditingVideo(null);
-    setVideoInputMode('upload');
+    setVideoInputMode(initialMode);
     setIsUploadingVideo(false);
     setVideoUploadProgress(0);
     setUploadedVideoFileName('');
     setVideoUploadError(null);
+    setVideoUploadSuccess(null);
     setVideoForm({
       title: '',
       description: '',
@@ -1877,6 +1879,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setVideoUploadProgress(0);
     setUploadedVideoFileName('');
     setVideoUploadError(null);
+    setVideoUploadSuccess(null);
     setVideoForm({
       title: vid.title || '',
       description: vid.description || '',
@@ -1895,6 +1898,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     if (!file) return;
 
     setVideoUploadError(null);
+    setVideoUploadSuccess(null);
     setIsUploadingVideo(true);
     setVideoUploadProgress(2);
 
@@ -1913,6 +1917,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
 
     setUploadedVideoFileName(file.name);
+    setVideoUploadSuccess(`"${file.name}" uploaded to shopcart-videos. Click Publish Video to save.`);
     const derivedTitle = file.name
       .replace(/\.[^.]+$/, '')
       .replace(/[_-]+/g, ' ')
@@ -1922,7 +1927,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       videoUrl: res.url!,
       title: prev.title.trim() ? prev.title : derivedTitle,
     }));
-    showToast('MP4 video uploaded to Shopcart Storage!', 'success');
+    showToast('MP4 video uploaded to shopcart-videos storage!', 'success');
   };
 
   const handleSaveAdminVideo = async (e: React.FormEvent) => {
@@ -4580,11 +4585,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">Product Videos</h3>
                   <p className="text-xs text-slate-500">
-                    Upload MP4 videos directly to Shopcart Storage for full native HTML5 playback, or optionally link direct video URLs and legacy external fallbacks.
+                    Add Instagram / external video URLs or upload MP4 videos directly to Supabase Storage (<code>shopcart-videos</code>) for native HTML5 playback.
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={loadAdminVideos}
@@ -4595,18 +4600,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={handleOpenCreateVideoModal}
+                  onClick={() => handleOpenCreateVideoModal('url')}
+                  className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#0b5c37]" />
+                  <span>Add Video URL</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreateVideoModal('upload')}
                   className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Upload / Add Video</span>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Upload Video</span>
                 </button>
               </div>
             </div>
 
             {videoMigrationPending && (
               <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800">
-                <strong>Database &amp; Storage Migration Notice:</strong> Run <code>supabase/product_videos_complete_migration.sql</code> in Supabase SQL Editor to configure <code>public.videos</code>, <code>public.video_likes</code>, <code>public.video_comments</code>, <code>public.video_shares</code>, and the <code>product-videos</code> Storage bucket with strict RLS.
+                <strong>Database &amp; Storage Migration Notice:</strong> Run <code>supabase/product_videos_complete_migration.sql</code> (or <code>supabase/shopcart_videos_storage_migration.sql</code> for the <code>shopcart-videos</code> bucket) in Supabase SQL Editor to configure tables and Storage RLS policies.
               </div>
             )}
 
@@ -4632,7 +4645,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     ) : adminVideos.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-10 text-center text-slate-400">
-                          No product videos added yet. Click &ldquo;Upload / Add Video&rdquo; to upload your first MP4 product video.
+                          No product videos added yet. Use &ldquo;Add Video URL&rdquo; or &ldquo;Upload Video&rdquo; to publish your first product video.
                         </td>
                       </tr>
                     ) : (
@@ -7861,25 +7874,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
 
-                {/* Source Selector Tabs: Native MP4 Upload (Primary) vs External URL (Optional) */}
+                {/* Source Selector Tabs: Existing Video URL Option vs Separate Upload Video Option */}
                 <div className="space-y-2.5">
                   <label className="block font-bold text-slate-700">Video Source *</label>
                   <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVideoInputMode('upload');
-                        setVideoUploadError(null);
-                      }}
-                      className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                        videoInputMode === 'upload'
-                          ? 'bg-white text-[#0b5c37] shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload MP4 (Native)</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -7893,7 +7891,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       }`}
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>External URL (Optional)</span>
+                      <span>Video URL</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoInputMode('upload');
+                        setVideoUploadError(null);
+                      }}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        videoInputMode === 'upload'
+                          ? 'bg-white text-[#0b5c37] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Video</span>
                     </button>
                   </div>
 
@@ -7902,7 +7915,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <label className="block border-2 border-dashed border-slate-200 hover:border-[#0b5c37] rounded-2xl p-4 text-center cursor-pointer transition-colors bg-slate-50/60">
                         <input
                           type="file"
-                          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                          accept="video/mp4,.mp4,video/webm,video/quicktime"
                           onChange={handleUploadAdminVideoFile}
                           disabled={isUploadingVideo}
                           className="hidden"
@@ -7913,13 +7926,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </div>
                           <p className="text-xs font-bold text-slate-900">
                             {isUploadingVideo
-                              ? `Uploading to Shopcart Storage (${videoUploadProgress}%)...`
+                              ? `Uploading to shopcart-videos (${videoUploadProgress}%)...`
                               : videoForm.videoUrl && liveVideoCheck?.valid && liveVideoCheck.kind === 'direct'
-                                ? 'Click to replace uploaded video file'
-                                : 'Choose an MP4, WebM, or MOV video file'}
+                                ? 'Click to replace uploaded MP4 file'
+                                : 'Choose an MP4 video file to upload'}
                           </p>
                           <p className="text-[11px] text-slate-500">
-                            Max 50 MB · Stored securely in Supabase Storage (<code>product-videos</code>) for native HTML5 playback
+                            MP4 supported (max 50 MB) · Uploaded to Supabase Storage bucket <code>shopcart-videos</code> for native HTML5 playback
                           </p>
                         </div>
                       </label>
@@ -7944,16 +7957,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </div>
                       )}
 
+                      {videoUploadSuccess && !isUploadingVideo && !videoUploadError && (
+                        <div className="text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                          {videoUploadSuccess}
+                        </div>
+                      )}
+
                       {videoForm.videoUrl && liveVideoCheck?.valid && liveVideoCheck.kind === 'direct' && (
                         <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-2.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-bold text-[#0b5c37] truncate">
                               {uploadedVideoFileName
                                 ? `Uploaded: ${uploadedVideoFileName}`
-                                : 'Native MP4 video ready'}
+                                : 'Uploaded MP4 video ready'}
                             </span>
                             <span className="text-[10px] font-semibold text-slate-500 shrink-0">
-                              Full native controls enabled
+                              Native HTML5 controls enabled
                             </span>
                           </div>
                           <video
@@ -7973,7 +7992,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         required
                         value={videoForm.videoUrl}
                         onChange={(e) => setVideoForm((prev) => ({ ...prev, videoUrl: e.target.value }))}
-                        placeholder="https://... direct .mp4/.webm URL (or legacy external video link)"
+                        placeholder="https://www.instagram.com/reel/... or external / direct .mp4 URL"
                         className="w-full min-h-[40px] px-3 py-2 bg-white text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0b5c37]"
                       />
                       {liveVideoCheck ? (
@@ -7983,20 +8002,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </div>
                         ) : liveVideoCheck.kind === 'direct' ? (
                           <p className="mt-1.5 text-[11px] font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
-                            {liveVideoCheck.providerLabel} · Full native HTML5 player (Timeline, -10s/+10s, Volume, Mute, Fullscreen, Download)
+                            {liveVideoCheck.providerLabel} · Full native HTML5 player (Play/Pause, Timeline, Seek ±10s, Volume, Mute, Fullscreen)
                           </p>
                         ) : !liveVideoCheck.embedSupported ? (
                           <div className="mt-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
                             <strong>{liveVideoCheck.providerLabel}:</strong> {liveVideoCheck.fallbackReason}
                           </div>
                         ) : (
-                          <div className="mt-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
-                            <strong>{liveVideoCheck.providerLabel} (External Fallback):</strong> Saved as a fallback only — native Shopcart controls &amp; MP4 download require an uploaded MP4 or direct video URL.
+                          <div className="mt-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                            <strong>{liveVideoCheck.providerLabel}:</strong> Valid external video URL ready to publish.
                           </div>
                         )
                       ) : (
                         <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                          Direct playable <code>.mp4</code> / <code>.webm</code> URLs use Shopcart&rsquo;s native HTML5 player. Third-party social links (Instagram, Facebook, X, Reddit, YouTube) are saved as fallback only.
+                          Supports Instagram Reels, Facebook, X, Reddit, YouTube, Vimeo, or direct <code>.mp4</code> URLs. Switch to &ldquo;Upload Video&rdquo; to upload an MP4 file directly.
                         </p>
                       )}
                     </div>

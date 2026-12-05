@@ -474,8 +474,9 @@ export async function uploadAdminVideoFile(
     }
 
     onProgress?.(30);
+    const targetBucket = initData.bucket || 'shopcart-videos';
     const { data: uploaded, error: uploadErr } = await supabase.storage
-      .from(initData.bucket || 'product-videos')
+      .from(targetBucket)
       .upload(initData.path, file, {
         cacheControl: '3600',
         upsert: false,
@@ -494,7 +495,7 @@ export async function uploadAdminVideoFile(
         return {
           success: false,
           error:
-            "Supabase Storage bucket 'product-videos' or its admin upload policy is not configured yet. Run supabase/product_videos_complete_migration.sql in Supabase SQL Editor and retry.",
+            "Supabase Storage bucket 'shopcart-videos' or its admin upload policy is not configured yet. Run supabase/shopcart_videos_storage_migration.sql in Supabase SQL Editor and retry.",
         };
       }
       return { success: false, error: msg };
@@ -502,7 +503,7 @@ export async function uploadAdminVideoFile(
 
     onProgress?.(100);
     const { data: pub } = supabase.storage
-      .from(initData.bucket || 'product-videos')
+      .from(targetBucket)
       .getPublicUrl(uploaded.path);
 
     return {
