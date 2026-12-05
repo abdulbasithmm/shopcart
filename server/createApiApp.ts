@@ -6741,7 +6741,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     'video/webm': 'webm',
     'video/quicktime': 'mov',
   };
-  const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (Supabase Storage bucket limit)
+  const MAX_VIDEO_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB (157,286,400 bytes, inclusive)
 
   const SHOPCART_VIDEOS_BUCKET = 'shopcart-videos';
 
@@ -6749,9 +6749,17 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     if (!activeSupabaseAdmin) return;
     try {
       const { data: buckets } = await activeSupabaseAdmin.storage.listBuckets();
-      const exists = Array.isArray(buckets) && buckets.some((b: any) => b.id === SHOPCART_VIDEOS_BUCKET);
-      if (!exists) {
+      const existing = Array.isArray(buckets)
+        ? buckets.find((b: any) => b.id === SHOPCART_VIDEOS_BUCKET)
+        : null;
+      if (!existing) {
         await activeSupabaseAdmin.storage.createBucket(SHOPCART_VIDEOS_BUCKET, {
+          public: true,
+          fileSizeLimit: MAX_VIDEO_UPLOAD_BYTES,
+          allowedMimeTypes: Object.keys(ALLOWED_VIDEO_UPLOAD_MIMES),
+        });
+      } else if (Number(existing.file_size_limit || 0) < MAX_VIDEO_UPLOAD_BYTES) {
+        await activeSupabaseAdmin.storage.updateBucket(SHOPCART_VIDEOS_BUCKET, {
           public: true,
           fileSizeLimit: MAX_VIDEO_UPLOAD_BYTES,
           allowedMimeTypes: Object.keys(ALLOWED_VIDEO_UPLOAD_MIMES),
@@ -6762,7 +6770,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     }
   };
 
-  // Step 1 for large MP4 uploads (up to 50 MB, Vercel-safe): issue a Supabase Storage signed upload URL
+  // Step 1 for large MP4 uploads (up to 150 MB, Vercel-safe): issue a Supabase Storage signed upload URL
   // or authorize a direct admin RLS upload path when service_role is not configured in local dev.
   app.post('/api/admin/videos/upload-url', async (req: Request, res: Response) => {
     try {
@@ -6788,7 +6796,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       if (!Number.isFinite(numericSize) || numericSize <= 0 || numericSize > MAX_VIDEO_UPLOAD_BYTES) {
         return res.status(400).json({
           success: false,
-          error: 'Video file size must be between 1 byte and 50 MB.',
+          error: 'Video file size must be between 1 byte and 150 MB.',
         });
       }
 
@@ -6888,7 +6896,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       if (!fileBuffer.length || fileBuffer.length > maxDirectApiBytes) {
         return res.status(400).json({
           success: false,
-          error: 'Direct API upload supports files up to 4 MB. Use signed storage upload (/api/admin/videos/upload-url) for files up to 50 MB.',
+          error: 'Direct API upload supports files up to 4 MB. Use signed storage upload (/api/admin/videos/upload-url) for files up to 150 MB.',
         });
       }
 

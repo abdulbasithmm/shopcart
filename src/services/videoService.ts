@@ -355,9 +355,10 @@ export async function deleteAdminVideo(videoId: string): Promise<{ success: bool
 }
 
 const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
-const MAX_ADMIN_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_ADMIN_VIDEO_MB = 150;
+export const MAX_ADMIN_VIDEO_BYTES = MAX_ADMIN_VIDEO_MB * 1024 * 1024; // 150 MB (157,286,400 bytes, inclusive)
 
-function inferVideoContentType(file: File): string {
+function inferVideoContentType(file: Pick<File, 'name' | 'type'>): string {
   const mime = String(file.type || '').toLowerCase().trim();
   if (ALLOWED_VIDEO_MIMES.has(mime)) return mime;
   const lowerName = String(file.name || '').toLowerCase();
@@ -365,6 +366,31 @@ function inferVideoContentType(file: File): string {
   if (lowerName.endsWith('.webm')) return 'video/webm';
   if (lowerName.endsWith('.mov')) return 'video/quicktime';
   return mime;
+}
+
+export function validateAdminVideoFile(
+  file: Pick<File, 'name' | 'type' | 'size'>
+): { valid: true; contentType: string } | { valid: false; error: string } {
+  const contentType = inferVideoContentType(file);
+  if (!ALLOWED_VIDEO_MIMES.has(contentType)) {
+    return {
+      valid: false,
+      error: 'Unsupported video format. Please upload an MP4 (recommended), WebM, or MOV video file.',
+    };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return {
+      valid: false,
+      error: 'Video file cannot be empty.',
+    };
+  }
+  if (file.size > MAX_ADMIN_VIDEO_BYTES) {
+    return {
+      valid: false,
+      error: `Video file size must be ${MAX_ADMIN_VIDEO_MB} MB or less.`,
+    };
+  }
+  return { valid: true, contentType };
 }
 
 function uploadFileViaSignedXhr(
@@ -400,6 +426,11 @@ function uploadFileViaSignedXhr(
         } catch {
           // keep default message
         }
+        const lower = msg.toLowerCase();
+        if (xhr.status === 413 || lower.includes('maximum allowed size') || lower.includes('payload too large')) {
+          msg =
+            "Supabase Storage rejected this file size. Run supabase/shopcart_videos_storage_migration.sql (sets 150 MB bucket limit) and ensure your Supabase project's global Storage upload limit is at least 150 MB.";
+        }
         resolve({ ok: false, error: msg });
       }
     };
@@ -416,19 +447,14 @@ export async function uploadAdminVideoFile(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<{ success: boolean; url?: string; path?: string; error?: string }> {
-  const contentType = inferVideoContentType(file);
-  if (!ALLOWED_VIDEO_MIMES.has(contentType)) {
+  const validation = validateAdminVideoFile(file);
+  if ('error' in validation) {
     return {
       success: false,
-      error: 'Unsupported video format. Please upload an MP4 (recommended), WebM, or MOV video file.',
+      error: validation.error,
     };
   }
-  if (!file.size || file.size > MAX_ADMIN_VIDEO_BYTES) {
-    return {
-      success: false,
-      error: 'Video size must be under 50 MB.',
-    };
-  }
+  const { contentType } = validation;
 
   try {
     onProgress?.(5);
@@ -486,6 +512,13 @@ export async function uploadAdminVideoFile(
     if (uploadErr || !uploaded?.path) {
       const msg = uploadErr?.message || 'Failed to upload video to Supabase Storage.';
       const lowerMsg = msg.toLowerCase();
+      if (lowerMsg.includes('maximum allowed size') || lowerMsg.includes('payload too large') || lowerMsg.includes('413')) {
+        return {
+          success: false,
+          error:
+            "Supabase Storage rejected this file size. Run supabase/shopcart_videos_storage_migration.sql (sets 150 MB bucket limit) and ensure your Supabase project's global Storage upload limit is at least 150 MB.",
+        };
+      }
       if (
         lowerMsg.includes('bucket') ||
         lowerMsg.includes('not found') ||

@@ -34,12 +34,12 @@ VALUES (
   'shopcart-videos',
   'shopcart-videos',
   true,
-  52428800, -- 50 MB limit
+  157286400, -- 150 MB limit (150 * 1024 * 1024 bytes, inclusive)
   ARRAY['video/mp4', 'video/webm', 'video/quicktime']
 )
 ON CONFLICT (id) DO UPDATE SET
   public = true,
-  file_size_limit = 52428800,
+  file_size_limit = 157286400,
   allowed_mime_types = ARRAY['video/mp4', 'video/webm', 'video/quicktime'];
 
 -- 3. Strict RLS policies on storage.objects scoped exclusively to 'shopcart-videos'

@@ -7932,7 +7932,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 : 'Choose an MP4 video file to upload'}
                           </p>
                           <p className="text-[11px] text-slate-500">
-                            MP4 supported (max 50 MB) · Uploaded to Supabase Storage bucket <code>shopcart-videos</code> for native HTML5 playback
+                            MP4 supported (max 150 MB) · Uploaded to Supabase Storage bucket <code>shopcart-videos</code> for native HTML5 playback
                           </p>
                         </div>
                       </label>

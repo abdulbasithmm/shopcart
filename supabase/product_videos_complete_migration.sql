@@ -9,7 +9,7 @@
 -- - Reuses existing public.videos and public.video_likes tables safely.
 -- - Creates missing public.video_comments and public.saved_videos tables.
 -- - Enforces strict Row Level Security (RLS) on all video tables & storage bucket.
--- - Ensures the 'product-videos' public Supabase Storage bucket (50 MB, MP4/WebM/MOV)
+-- - Ensures the 'shopcart-videos' & 'product-videos' public Supabase Storage buckets (150 MB, MP4/WebM/MOV)
 --   with public read and admin-only upload/update/delete policies.
 -- - Preserves all existing Instagram / external URL video records as fallback.
 -- - Reloads Supabase PostgREST schema cache via NOTIFY pgrst, 'reload schema'.
@@ -422,19 +422,19 @@ VALUES
     'shopcart-videos',
     'shopcart-videos',
     true,
-    52428800, -- 50 MB limit
+    157286400, -- 150 MB limit (150 * 1024 * 1024 bytes, inclusive)
     ARRAY['video/mp4', 'video/webm', 'video/quicktime']
   ),
   (
     'product-videos',
     'product-videos',
     true,
-    52428800, -- 50 MB limit
+    157286400, -- 150 MB limit (150 * 1024 * 1024 bytes, inclusive)
     ARRAY['video/mp4', 'video/webm', 'video/quicktime']
   )
 ON CONFLICT (id) DO UPDATE SET
   public = true,
-  file_size_limit = 52428800,
+  file_size_limit = 157286400,
   allowed_mime_types = ARRAY['video/mp4', 'video/webm', 'video/quicktime'];
 
 DROP POLICY IF EXISTS "Public Read Shopcart Videos" ON storage.objects;
