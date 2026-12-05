@@ -106,7 +106,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             />
             {/* Played progress bar */}
             <div
-              className="absolute inset-y-0 left-0 bg-emerald-400 transition-[width] duration-75"
+              className="absolute inset-y-0 left-0 bg-amber-400 transition-[width] duration-75"
               style={{ width: `${playedPercent}%` }}
             />
           </div>
@@ -114,7 +114,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
           {/* Scrub handle dot */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-sm ring-2 ring-emerald-500 transition-transform group-hover/progress:scale-115"
+            className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-sm ring-2 ring-amber-500 transition-transform group-hover/progress:scale-115"
             style={{ left: `${playedPercent}%` }}
           />
 
@@ -150,7 +150,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={hasEnded ? onReplay : onTogglePlay}
             aria-label={hasEnded ? 'Replay video' : isPlaying ? 'Pause video' : 'Play video'}
             title={hasEnded ? 'Replay' : isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 flex items-center justify-center cursor-pointer transition-colors"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center cursor-pointer transition-colors"
           >
             {hasEnded ? (
               <RotateCcw className="w-4 h-4" />
@@ -166,7 +166,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={(e) => onSeekBy(-10, e)}
             aria-label="Seek backward 10 seconds"
             title="Rewind 10s (Left Arrow)"
-            className="h-7 sm:h-8 px-1 sm:px-1.5 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap"
+            className="h-7 sm:h-8 px-1 sm:px-1.5 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>10s</span>
@@ -177,7 +177,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={(e) => onSeekBy(10, e)}
             aria-label="Seek forward 10 seconds"
             title="Forward 10s (Right Arrow)"
-            className="h-7 sm:h-8 px-1 sm:px-1.5 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap"
+            className="h-7 sm:h-8 px-1 sm:px-1.5 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold tabular-nums cursor-pointer transition-colors whitespace-nowrap"
           >
             <span>10s</span>
             <RotateCw className="w-3.5 h-3.5" />
@@ -190,7 +190,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={onToggleMute}
             aria-label={effectiveVolume === 0 ? 'Unmute video' : 'Mute video'}
             title={effectiveVolume === 0 ? 'Unmute (M)' : 'Mute (M)'}
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 flex items-center justify-center cursor-pointer transition-colors"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center cursor-pointer transition-colors"
           >
             <VolumeIcon className="w-4 h-4" />
           </button>
@@ -200,7 +200,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={(e) => onVolumeStep(-0.15, e)}
             aria-label="Decrease volume"
             title="Volume down"
-            className="w-5 h-7 rounded hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 flex items-center justify-center cursor-pointer transition-colors"
+            className="w-5 h-7 rounded hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center cursor-pointer transition-colors"
           >
             <Minus className="w-3 h-3" />
           </button>
@@ -218,7 +218,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             }}
             aria-label="Volume level"
             aria-valuetext={`${Math.round(effectiveVolume * 100)}%`}
-            className="w-10 sm:w-12 h-1.5 accent-emerald-400 cursor-pointer"
+            className="w-10 sm:w-12 h-1.5 accent-amber-400 cursor-pointer"
           />
 
           <button
@@ -226,7 +226,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={(e) => onVolumeStep(0.15, e)}
             aria-label="Increase volume"
             title="Volume up"
-            className="w-5 h-7 rounded hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 flex items-center justify-center cursor-pointer transition-colors"
+            className="w-5 h-7 rounded hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center cursor-pointer transition-colors"
           >
             <Plus className="w-3 h-3" />
           </button>
@@ -238,7 +238,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
               disabled={isDownloading}
               aria-label="Download video"
               title="Download MP4"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 flex items-center justify-center cursor-pointer text-white disabled:opacity-50 transition-colors"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center cursor-pointer text-white disabled:opacity-50 transition-colors"
             >
               {isDownloading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -253,7 +253,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
             onClick={onToggleFullscreen}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title={isFullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'}
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 flex items-center justify-center cursor-pointer transition-colors"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-md hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center cursor-pointer transition-colors"
           >
             {isFullscreen ? (
               <Minimize2 className="w-3.5 h-3.5" />

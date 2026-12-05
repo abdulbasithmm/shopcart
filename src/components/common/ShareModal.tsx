@@ -24,7 +24,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose, onShar
       id: 'whatsapp',
       label: t.share.whatsapp,
       href: `https://wa.me/?text=${encodeURIComponent(`${payload.title}\n${payload.text}\n${payload.url}`)}`,
-      bg: 'bg-emerald-50 text-[#0b5c37] border-emerald-200 hover:bg-emerald-100',
+      bg: 'bg-amber-50 text-[#e58400] border-amber-300 hover:bg-amber-200',
       icon: <MessageCircle className="w-5 h-5" />,
     },
     {
@@ -97,7 +97,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose, onShar
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
           <div>
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Share2 className="w-4 h-4 text-[#0b5c37]" />
+              <Share2 className="w-4 h-4 text-[#e58400]" />
               <span>{t.share.title}</span>
             </h3>
             <p className="text-xs text-slate-600 mt-0.5 line-clamp-1">{payload.title}</p>
@@ -138,7 +138,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose, onShar
             <div className="min-w-0 space-y-0.5">
               <span className="text-[11px] text-slate-600 truncate font-mono block">{payload.url}</span>
               {payload.productUrl && (
-                <span className="text-[11px] text-[#0b5c37] truncate font-mono block">
+                <span className="text-[11px] text-[#e58400] truncate font-mono block">
                   {payload.productUrl}
                 </span>
               )}
@@ -148,7 +148,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ payload, onClose, onShar
               onClick={handleCopyFallback}
               className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-[#0b5c37]" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-[#e58400]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? t.share.linkCopied : t.share.copyLink}</span>
             </button>
           </div>

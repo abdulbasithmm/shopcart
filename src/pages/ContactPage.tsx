@@ -226,8 +226,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
 
         {/* Hero Header Banner */}
         <ScrollReveal animation="fade-up" className="text-center max-w-3xl mx-auto space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-white border border-slate-200 text-[#0b5c37] text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5 text-[#0b5c37]" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-white border border-slate-200 text-[#e58400] text-xs font-bold uppercase tracking-wider">
+            <Sparkles className="w-3.5 h-3.5 text-[#e58400]" />
             <span>{t.nav.customerService}</span>
           </div>
           <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-slate-900 tracking-tight">
@@ -244,15 +244,15 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
           <ScrollReveal animation="fade-up" delay={50} className="p-4 sm:p-6 bg-white rounded-xl border border-slate-200 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center">
+                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-[#e58400] flex items-center justify-center">
                   <Phone className="w-5 h-5 stroke-[2.2]" />
                 </div>
                 <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1 ${
                   isCurrentlyOpen
-                    ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
+                    ? 'bg-amber-50 text-[#e58400] border-amber-300'
                     : 'bg-amber-50 text-amber-800 border-amber-200'
                 }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isCurrentlyOpen ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span className={`w-1.5 h-1.5 rounded-full ${isCurrentlyOpen ? 'bg-amber-200' : 'bg-amber-400'}`} />
                   <span>{isCurrentlyOpen ? 'Open Now' : 'Closed'}</span>
                 </span>
               </div>
@@ -266,7 +266,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
 
               <div className="text-xs text-slate-600 space-y-1 border-t border-slate-200 pt-3">
                 <div className="flex items-center gap-1.5 font-medium text-slate-900">
-                  <Clock className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
+                  <Clock className="w-3.5 h-3.5 text-[#e58400] shrink-0" />
                   <span>Hours: {SUPPORT_HOURS}</span>
                 </div>
                 <p className="text-[11px] text-slate-500">Direct phone line with zero IVR delay</p>
@@ -276,7 +276,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
             <div className="flex items-center gap-2 pt-1">
               <a
                 href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`}
-                className="flex-1 py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
+                className="flex-1 py-2.5 px-3 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
               >
                 <Phone className="w-3.5 h-3.5" />
                 <span>Call Now</span>
@@ -287,7 +287,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 className="p-2.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
                 title="Copy phone number"
               >
-                {copiedPhone ? <Check className="w-4 h-4 text-[#0b5c37]" /> : <Copy className="w-4 h-4" />}
+                {copiedPhone ? <Check className="w-4 h-4 text-[#e58400]" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
           </ScrollReveal>
@@ -331,7 +331,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 className="p-2.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
                 title="Copy email address"
               >
-                {copiedEmail ? <Check className="w-4 h-4 text-[#0b5c37]" /> : <Copy className="w-4 h-4" />}
+                {copiedEmail ? <Check className="w-4 h-4 text-[#e58400]" /> : <Copy className="w-4 h-4" />}
               </button>
             </div>
           </ScrollReveal>
@@ -340,11 +340,11 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
           <ScrollReveal animation="fade-up" delay={150} className="p-4 sm:p-6 bg-white rounded-xl border border-slate-200 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center">
+                <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 text-[#e58400] flex items-center justify-center">
                   <MessageCircle className="w-5 h-5 stroke-[2.2]" />
                 </div>
-                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-[#0b5c37] border border-emerald-200 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-[#e58400] border border-amber-300 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-200" />
                   <span>Live Chat</span>
                 </span>
               </div>
@@ -366,7 +366,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => setIsLiveChatOpen(true)}
-                className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2.5 px-3 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <MessageSquare className="w-4 h-4" />
                 <span>Start Instant Live Chat</span>
@@ -422,8 +422,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
           <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="space-y-3 max-w-xl">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-[#0b5c37]">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-200" />
+                <span className="text-xs font-bold uppercase tracking-wider text-[#e58400]">
                   Instant Live Chat Support
                 </span>
                 <span className="text-xs text-slate-500 font-mono">
@@ -441,15 +441,15 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
 
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 pt-1">
                 <span className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#0b5c37]" />
+                  <CheckCircle2 className="w-4 h-4 text-[#e58400]" />
                   <span>Average response: &lt; 2 minutes</span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#0b5c37]" />
+                  <CheckCircle2 className="w-4 h-4 text-[#e58400]" />
                   <span>Direct WhatsApp live connection</span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#0b5c37]" />
+                  <CheckCircle2 className="w-4 h-4 text-[#e58400]" />
                   <span>Zero wait times</span>
                 </span>
               </div>
@@ -460,7 +460,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 href={`https://wa.me/${SUPPORT_PHONE_CLEAN}?text=${encodeURIComponent('Hello Shopcart Customer Support, I would like to chat with a support agent.')}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-3 px-6 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs sm:text-sm rounded-lg transition-all text-center inline-flex items-center justify-center gap-2"
+                className="py-3 px-6 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-lg transition-all text-center inline-flex items-center justify-center gap-2"
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>Open WhatsApp Live Chat</span>
@@ -483,7 +483,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
           {/* Left Column: Direct Message Contact Form */}
           <ScrollReveal animation="slide-left" className="lg:col-span-7 bg-white p-4 sm:p-8 rounded-xl border border-slate-200 space-y-5 sm:space-y-6">
             <div>
-              <div className="flex items-center gap-2 text-xs font-bold text-[#0b5c37] uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#e58400] uppercase tracking-wider">
                 <Send className="w-4 h-4" />
                 <span>Direct Support Dispatch</span>
               </div>
@@ -496,8 +496,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
             </div>
 
             {submissionResult ? (
-              <div className="p-6 bg-slate-50 rounded-xl border border-emerald-300 text-center space-y-4">
-                <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto">
+              <div className="p-6 bg-slate-50 rounded-xl border border-amber-300 text-center space-y-4">
+                <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center text-[#e58400] mx-auto">
                   <CheckCircle2 className="w-7 h-7" />
                 </div>
                 <div>
@@ -505,7 +505,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                     Thank You, {formData.fullName}!
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Your message has been assigned Ticket <strong className="text-[#0b5c37] font-mono">#{submissionResult.ticketId}</strong> and dispatched to <strong className="text-slate-900">{SUPPORT_EMAIL}</strong>.
+                    Your message has been assigned Ticket <strong className="text-[#e58400] font-mono">#{submissionResult.ticketId}</strong> and dispatched to <strong className="text-slate-900">{SUPPORT_EMAIL}</strong>.
                   </p>
                 </div>
 
@@ -520,7 +520,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 <div className="flex flex-col sm:flex-row gap-2 pt-2">
                   <a
                     href={`mailto:${SUPPORT_EMAIL}?subject=[${submissionResult.ticketId}]%20${encodeURIComponent(formData.subject)}&body=${encodeURIComponent(`Customer: ${formData.fullName}\nPhone: ${formData.phone}\nEmail: ${formData.email}\nTicket: ${submissionResult.ticketId}\n\nMessage:\n${formData.message}`)}`}
-                    className="flex-1 py-2.5 px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
+                    className="flex-1 py-2.5 px-4 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors text-center inline-flex items-center justify-center gap-1.5"
                   >
                     <Mail className="w-3.5 h-3.5" />
                     <span>Open in Mail App</span>
@@ -569,7 +569,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       placeholder="e.g. Alex Morgan"
                       value={formData.fullName}
                       onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400] transition-all"
                     />
                   </div>
 
@@ -585,7 +585,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       placeholder="e.g. alex@example.com"
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400] transition-all"
                     />
                   </div>
                 </div>
@@ -602,7 +602,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       placeholder="e.g. +91 9496660968"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400] transition-all"
                     />
                   </div>
 
@@ -616,7 +616,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       placeholder="e.g. Order Tracking #SC-10482"
                       value={formData.subject}
                       onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400] transition-all"
                     />
                   </div>
                 </div>
@@ -631,13 +631,13 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                     placeholder="How can our customer support team assist you with your order, return, warranty, or delivery inquiry?"
                     value={formData.message}
                     onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37] transition-all leading-relaxed"
+                    className="w-full px-3.5 py-2.5 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400] transition-all leading-relaxed"
                   />
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                   <span className="flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#e58400]" />
                     <span>Direct email dispatch to {SUPPORT_EMAIL}</span>
                   </span>
                   <span>Protected against spam</span>
@@ -646,7 +646,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 <button
                   type="submit"
                   disabled={isSending}
-                  className="w-full min-h-[46px] py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                  className="w-full min-h-[46px] py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
                 >
                   {isSending ? (
                     <>
@@ -668,7 +668,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
           <ScrollReveal animation="slide-right" className="lg:col-span-5 space-y-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-[#0b5c37]" />
+                <HelpCircle className="w-5 h-5 text-[#e58400]" />
                 <h2 className="text-xl font-bold text-slate-900">Frequently Asked</h2>
               </div>
               <span className="text-xs text-slate-500 font-mono">Instant Answers</span>
@@ -683,12 +683,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => toggleFaq(index)}
-                    className="w-full p-4 text-left flex items-center justify-between gap-3 font-bold text-xs sm:text-sm text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer"
+                    className="w-full p-4 text-left flex items-center justify-between gap-3 font-bold text-xs sm:text-sm text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer"
                   >
                     <span className="leading-snug">{faq.question}</span>
                     <ChevronDown
                       className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
-                        openFaqIndex === index ? 'rotate-180 text-[#0b5c37]' : ''
+                        openFaqIndex === index ? 'rotate-180 text-[#e58400]' : ''
                       }`}
                     />
                   </button>
@@ -703,7 +703,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
 
             {/* Quick Notice Card */}
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
-              <div className="flex items-center gap-2 text-[#0b5c37] font-bold">
+              <div className="flex items-center gap-2 text-[#e58400] font-bold">
                 <Clock className="w-4 h-4" />
                 <span>Customer Service Hours: {SUPPORT_HOURS}</span>
               </div>
@@ -718,8 +718,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
         <ScrollReveal animation="fade-up" className="pt-4 border-t border-slate-200">
           <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="space-y-1.5 max-w-2xl">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0b5c37]">
-                <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#e58400]">
+                <ShieldCheck className="w-4 h-4 text-[#e58400]" />
                 <span>{t.product.verifiedPurchaseBadge}</span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.product.customerReviews}</h2>
@@ -728,7 +728,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('shop')}
-              className="shrink-0 px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+              className="shrink-0 px-5 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
             >
               {t.common.exploreCatalog}
             </button>
@@ -741,7 +741,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
             <div className="bg-white rounded-xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-4 my-8 text-slate-900">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 text-[#e58400] flex items-center justify-center shrink-0">
                     <MessageCircle className="w-5 h-5" />
                   </div>
                   <div>
@@ -763,7 +763,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-1">
-                <div className="flex items-center gap-2 text-[#0b5c37] font-bold">
+                <div className="flex items-center gap-2 text-[#e58400] font-bold">
                   <Clock className="w-4 h-4" />
                   <span>Operational Hours: {SUPPORT_HOURS}</span>
                 </div>
@@ -780,7 +780,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                     placeholder="e.g. Alex"
                     value={liveChatCustomerName}
                     onChange={(e) => setLiveChatCustomerName(e.target.value)}
-                    className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37]"
+                    className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400]"
                   />
                 </div>
 
@@ -789,7 +789,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                   <select
                     value={liveChatTopic}
                     onChange={(e) => setLiveChatTopic(e.target.value)}
-                    className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37]"
+                    className="w-full min-h-[42px] px-3.5 py-2 text-xs bg-slate-50 text-slate-900 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400]"
                   >
                     <option value="order_status">Order Tracking &amp; Delivery ETA</option>
                     <option value="cancellation">Order Cancellation &amp; Return Request</option>
@@ -808,20 +808,20 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                     placeholder="Type your question or mention your order #..."
                     value={liveChatMessage}
                     onChange={(e) => setLiveChatMessage(e.target.value)}
-                    className="w-full px-3.5 py-2 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0b5c37]"
+                    className="w-full px-3.5 py-2 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-lg focus:outline-none focus:border-[#e58400]"
                   />
                 </div>
 
                 {liveChatSent && liveChatWaUrl && (
-                  <div className="p-3.5 bg-slate-50 border border-emerald-300 rounded-xl space-y-2">
-                    <p className="text-xs font-bold text-[#0b5c37]">
+                  <div className="p-3.5 bg-slate-50 border border-amber-300 rounded-xl space-y-2">
+                    <p className="text-xs font-bold text-[#e58400]">
                       Support message ready! Continue on WhatsApp:
                     </p>
                     <a
                       href={liveChatWaUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full py-2.5 px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+                      className="w-full py-2.5 px-4 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-2"
                     >
                       <MessageCircle className="w-4 h-4" />
                       <span>Open WhatsApp Support Desk ({SUPPORT_PHONE})</span>
@@ -844,7 +844,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    className="px-5 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <MessageCircle className="w-4 h-4" />
                     <span>Prepare Live Chat</span>

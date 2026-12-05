@@ -252,8 +252,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
       features: [],
       specs: {},
       visualType: 'headphones',
-      accentColor: '#0b5c37',
-      colors: [{ name: item.selected_color || 'Standard', hex: '#0b5c37' }],
+      accentColor: '#e58400',
+      colors: [{ name: item.selected_color || 'Standard', hex: '#e58400' }],
       sizes: item.selected_size ? [item.selected_size] : undefined,
       inStock: true,
       stockCount: 10,
@@ -556,7 +556,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
     return (
       <div className="min-h-[70vh] bg-slate-50 flex items-center justify-center px-2.5 sm:px-4 py-8 sm:py-16 w-full max-w-full overflow-x-hidden">
         <div className="w-full sm:max-w-md bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 border border-slate-200 shadow-2xl text-center space-y-5">
-          <div className="w-16 h-16 bg-emerald-50 border border-emerald-200 text-[#0b5c37] rounded-2xl flex items-center justify-center mx-auto">
+          <div className="w-16 h-16 bg-amber-50 border border-amber-300 text-[#e58400] rounded-2xl flex items-center justify-center mx-auto">
             <Lock className="w-8 h-8" />
           </div>
           <div>
@@ -568,7 +568,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <div className="flex gap-3">
             <button
               onClick={() => onNavigate('login')}
-              className="flex-1 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer"
+              className="flex-1 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer"
             >
               Sign In
             </button>
@@ -656,7 +656,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
       <div className="max-w-6xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-10 space-y-5 sm:space-y-8 w-full">
       {/* 1. Header Profile Banner */}
       <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-3xl p-4 sm:p-8 text-slate-900 shadow-xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-emerald-50 to-transparent pointer-events-none" />
+        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-amber-50 to-transparent pointer-events-none" />
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 relative z-10">
           <div className="flex items-center gap-4">
@@ -675,11 +675,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{user.name}</h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-[#0b5c37] border border-emerald-200">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-[#e58400] border border-amber-300">
                   {user.role === 'admin' ? 'Administrator' : 'VIP Member'}
                 </span>
                 {user.emailConfirmed ? (
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-[#0b5c37] bg-emerald-50 border border-emerald-200 flex items-center gap-1">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-[#e58400] bg-amber-50 border border-amber-300 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
                     <span>Verified</span>
                   </span>
@@ -705,7 +705,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               onClick={() => onNavigate('shop')}
-              className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
               <span>Shop More</span>
@@ -732,7 +732,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           onClick={() => setActiveTab('profile')}
           className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
             activeTab === 'profile'
-              ? 'border-[#0b5c37] text-[#0b5c37]'
+              ? 'border-[#e58400] text-[#e58400]'
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -745,7 +745,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
             onClick={() => setActiveTab('orders')}
             className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
               activeTab === 'orders'
-                ? 'border-[#0b5c37] text-[#0b5c37]'
+                ? 'border-[#e58400] text-[#e58400]'
                 : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -758,7 +758,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           onClick={() => setActiveTab('wishlist')}
           className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
             activeTab === 'wishlist'
-              ? 'border-[#0b5c37] text-[#0b5c37]'
+              ? 'border-[#e58400] text-[#e58400]'
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -770,11 +770,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           onClick={() => setActiveTab('saved-videos')}
           className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
             activeTab === 'saved-videos'
-              ? 'border-[#0b5c37] text-[#0b5c37]'
+              ? 'border-[#e58400] text-[#e58400]'
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Bookmark className="w-4 h-4 text-[#0b5c37]" />
+          <Bookmark className="w-4 h-4 text-[#e58400]" />
           <span>Saved Videos ({savedVideos.length})</span>
         </button>
 
@@ -782,7 +782,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           onClick={() => setActiveTab('security')}
           className={`pb-3 px-2 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
             activeTab === 'security'
-              ? 'border-[#0b5c37] text-[#0b5c37]'
+              ? 'border-[#e58400] text-[#e58400]'
               : 'border-transparent text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -815,7 +815,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                   <UserIcon className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -846,7 +846,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     placeholder="+91 98765 43210"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                   <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -860,7 +860,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                   type="text"
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
-                  className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                  className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                 />
               </div>
             </div>
@@ -880,7 +880,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       placeholder="e.g. 42 Indiranagar 100 Feet Road"
                       value={street}
                       onChange={(e) => setStreet(e.target.value)}
-                      className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                      className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                     />
                     <MapPin className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
@@ -896,7 +896,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       placeholder="Bengaluru"
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                      className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                     />
                   </div>
 
@@ -909,7 +909,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       placeholder="Karnataka"
                       value={state}
                       onChange={(e) => setState(e.target.value)}
-                      className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                      className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                     />
                   </div>
 
@@ -922,7 +922,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       placeholder="560038"
                       value={zipCode}
                       onChange={(e) => setZipCode(e.target.value)}
-                      className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                      className="w-full py-2.5 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                     />
                   </div>
                 </div>
@@ -933,7 +933,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               <button
                 type="submit"
                 disabled={isSavingProfile}
-                className="px-6 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                className="px-6 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
               >
                 {isSavingProfile ? (
                   <>
@@ -955,7 +955,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-[#0b5c37]" />
+                  <MapPin className="w-4 h-4 text-[#e58400]" />
                   <span>Saved Delivery Addresses</span>
                 </h3>
                 <p className="text-xs text-slate-600">
@@ -965,7 +965,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               <button
                 type="button"
                 onClick={handleOpenAddAddress}
-                className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                className="px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add New Address</span>
@@ -982,7 +982,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                 <button
                   type="button"
                   onClick={handleOpenAddAddress}
-                  className="mt-2 text-xs font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline cursor-pointer"
+                  className="mt-2 text-xs font-bold text-[#e58400] hover:text-[#c76f00] hover:underline cursor-pointer"
                 >
                   + Add your first address
                 </button>
@@ -994,7 +994,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     key={addr.id}
                     className={`p-4 rounded-2xl border transition-all flex flex-col justify-between ${
                       addr.isDefault
-                        ? 'bg-emerald-50 border-emerald-300 ring-1 ring-[#0b5c37]/20'
+                        ? 'bg-amber-50 border-amber-300 ring-1 ring-[#e58400]/20'
                         : 'bg-slate-50 border-slate-200 hover:border-slate-300'
                     }`}
                   >
@@ -1004,11 +1004,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           {addr.label?.toLowerCase() === 'work' ? (
                             <Briefcase className="w-3.5 h-3.5 text-slate-600" />
                           ) : (
-                            <Home className="w-3.5 h-3.5 text-[#0b5c37]" />
+                            <Home className="w-3.5 h-3.5 text-[#e58400]" />
                           )}
                           <span>{addr.label || 'Home'}</span>
                           {addr.isDefault && (
-                            <span className="text-[10px] bg-emerald-50 text-[#0b5c37] border border-emerald-200 font-bold px-2 py-0.5 rounded-full">
+                            <span className="text-[10px] bg-amber-50 text-[#e58400] border border-amber-300 font-bold px-2 py-0.5 rounded-full">
                               Default
                             </span>
                           )}
@@ -1017,7 +1017,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           <button
                             type="button"
                             onClick={() => handleOpenEditAddress(addr)}
-                            className="p-1.5 text-slate-500 hover:text-[#0b5c37] transition-colors rounded-lg hover:bg-slate-100 cursor-pointer"
+                            className="p-1.5 text-slate-500 hover:text-[#e58400] transition-colors rounded-lg hover:bg-slate-100 cursor-pointer"
                             title="Edit Address"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
@@ -1061,7 +1061,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                         <button
                           type="button"
                           onClick={() => handleSetDefaultAddress(addr)}
-                          className="text-[11px] font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline cursor-pointer"
+                          className="text-[11px] font-bold text-[#e58400] hover:text-[#c76f00] hover:underline cursor-pointer"
                         >
                           Set as Default Address
                         </button>
@@ -1122,7 +1122,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                 type="button"
                 onClick={() => void synchronizeOrders()}
                 disabled={isLoadingOrders || isSyncingOrders}
-                className="p-2 bg-white border border-slate-200 hover:border-[#0b5c37] text-slate-600 hover:text-[#0b5c37] rounded-xl transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                className="p-2 bg-white border border-slate-200 hover:border-[#e58400] text-slate-600 hover:text-[#e58400] rounded-xl transition-colors disabled:opacity-50 cursor-pointer shrink-0"
                 title="Refresh order history"
                 aria-label="Refresh order history"
               >
@@ -1133,7 +1133,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
 
           {isLoadingOrders ? (
             <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-12 border border-slate-200 text-center space-y-3">
-              <RefreshCw className="w-6 h-6 animate-spin text-[#0b5c37] mx-auto" />
+              <RefreshCw className="w-6 h-6 animate-spin text-[#e58400] mx-auto" />
               <p className="text-xs text-slate-600 font-medium">Loading your order history...</p>
             </div>
           ) : orders.length === 0 ? (
@@ -1149,7 +1149,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               </div>
               <button
                 onClick={() => onNavigate('shop')}
-                className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer"
+                className="px-5 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer"
               >
                 Start Shopping Now
               </button>
@@ -1223,7 +1223,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                 title="Copy Order ID"
                               >
                                 {copiedOrderId === ord.order_number ? (
-                                  <Check className="w-3.5 h-3.5 text-[#0b5c37]" />
+                                  <Check className="w-3.5 h-3.5 text-[#e58400]" />
                                 ) : (
                                   <Copy className="w-3.5 h-3.5" />
                                 )}
@@ -1235,7 +1235,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 ${
                               ord.paymentStatus === 'verified'
-                                ? 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                                ? 'bg-amber-50 text-[#e58400] border border-amber-300'
                                 : ord.paymentStatus === 'rejected'
                                 ? 'bg-rose-50 text-rose-700 border border-rose-200'
                                 : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -1278,10 +1278,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                               <span
                                 className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
                                   isDelivered
-                                    ? 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                                    ? 'bg-amber-50 text-[#e58400] border border-amber-300'
                                     : isCancelled || isRefunded
                                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                    : 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                                    : 'bg-amber-50 text-[#e58400] border border-amber-300'
                                 }`}
                               >
                                 {statusMeta.label}
@@ -1295,7 +1295,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                             </div>
 
                             <h3 className="text-lg font-bold text-slate-900 mt-1 flex items-center gap-2">
-                              <Truck className="w-5 h-5 text-[#0b5c37]" />
+                              <Truck className="w-5 h-5 text-[#e58400]" />
                               <span>{isCancelled ? 'Order Cancelled' : isRefunded ? 'Payment Refunded' : deliveryInfo.headline}</span>
                             </h3>
                             <p className="text-xs text-slate-600 mt-0.5">
@@ -1364,7 +1364,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                   href={waUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] border border-emerald-200 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
+                                  className="px-3.5 py-2 bg-amber-50 hover:bg-amber-200 text-[#e58400] border border-amber-300 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
                                 >
                                   <MessageCircle className="w-3.5 h-3.5" />
                                   <span>WhatsApp Order</span>
@@ -1400,7 +1400,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                             <button
                               type="button"
                               onClick={() => setTrackingModalOrder(ord)}
-                              className="px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                              className="px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                             >
                               <Truck className="w-3.5 h-3.5" />
                               <span>Track Package</span>
@@ -1425,7 +1425,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
 
                               {/* Active Colored Fill Line */}
                               <div
-                                className="absolute top-3.5 left-3 h-1 bg-gradient-to-r from-[#0b5c37] to-[#0b5c37] -translate-y-1/2 z-0 transition-all duration-300"
+                                className="absolute top-3.5 left-3 h-1 bg-gradient-to-r from-[#e58400] to-[#e58400] -translate-y-1/2 z-0 transition-all duration-300"
                                 style={{
                                   width: `${Math.min(100, Math.max(0, (stepIndex / (AMAZON_TRACKING_MILESTONES.length - 1)) * 94))}%`,
                                 }}
@@ -1442,9 +1442,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                       <div
                                         className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${
                                           isDone
-                                            ? 'bg-[#0b5c37] text-white'
+                                            ? 'bg-[#e58400] text-white'
                                             : isCurrent
-                                            ? 'bg-[#0b5c37] text-white ring-2 ring-[#0b5c37]/30'
+                                            ? 'bg-[#e58400] text-white ring-2 ring-[#e58400]/30'
                                             : 'bg-white text-slate-500 border border-slate-200'
                                         }`}
                                       >
@@ -1453,7 +1453,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                       <span
                                         className={`text-[10px] font-semibold mt-1 hidden sm:block ${
                                           isCurrent
-                                            ? 'text-[#0b5c37] font-bold'
+                                            ? 'text-[#e58400] font-bold'
                                             : isDone
                                             ? 'text-slate-900'
                                             : 'text-slate-500'
@@ -1496,7 +1496,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                   features: [],
                                   specs: {},
                                   visualType: 'headphones',
-                                  accentColor: '#0b5c37',
+                                  accentColor: '#e58400',
                                   colors: [],
                                   inStock: true,
                                   stockCount: 1,
@@ -1537,7 +1537,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                 <button
                                   type="button"
                                   onClick={() => handleReorderItem(it)}
-                                  className="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] font-bold text-xs rounded-lg border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                                  className="px-3 py-1 bg-amber-50 hover:bg-amber-200 text-[#e58400] font-bold text-xs rounded-lg border border-amber-300 transition-colors flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <RotateCcw className="w-3 h-3" />
                                   <span>Buy Again</span>
@@ -1574,7 +1574,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-[#0b5c37] border border-emerald-200 rounded-full text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-[#e58400] border border-amber-300 rounded-full text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Saved to Account</span>
               </span>
@@ -1592,7 +1592,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               </p>
               <button
                 onClick={() => onNavigate('shop')}
-                className="px-6 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer inline-flex items-center gap-2"
+                className="px-6 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer inline-flex items-center gap-2"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>Explore Products</span>
@@ -1620,17 +1620,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
 
                     <div className="flex-1 min-w-0 space-y-1.5 text-center sm:text-left w-full">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase text-[#0b5c37] tracking-wider">
+                        <span className="text-[11px] font-bold uppercase text-[#e58400] tracking-wider">
                           {prod.brand}
                         </span>
-                        <span className="text-[11px] text-[#0b5c37] bg-emerald-50 border border-emerald-200 font-bold px-2 py-0.5 rounded-full">
+                        <span className="text-[11px] text-[#e58400] bg-amber-50 border border-amber-300 font-bold px-2 py-0.5 rounded-full">
                           In Stock ({prod.stockCount})
                         </span>
                       </div>
 
                       <h4
                         onClick={() => onNavigate('product', { productId: prod.id })}
-                        className="text-xs sm:text-sm font-bold text-slate-900 truncate hover:text-[#0b5c37] cursor-pointer"
+                        className="text-xs sm:text-sm font-bold text-slate-900 truncate hover:text-[#e58400] cursor-pointer"
                         title={prod.name}
                       >
                         {prod.name}
@@ -1653,7 +1653,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                             addToCart(prod, 1);
                             showToast(`Added ${prod.name} to cart!`, 'success');
                           }}
-                          className="px-3.5 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="px-3.5 py-1.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
                           <span>Move to Cart</span>
@@ -1690,7 +1690,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <div className="flex items-center gap-2">
-                <Bookmark className="w-5 h-5 text-[#0b5c37]" />
+                <Bookmark className="w-5 h-5 text-[#e58400]" />
                 <h2 className="text-base font-bold text-slate-900">Saved Product Videos</h2>
                 <span className="text-xs font-bold text-slate-500 tabular-nums">
                   ({savedVideos.length})
@@ -1721,7 +1721,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
             </div>
           ) : savedVideos.length === 0 ? (
             <div className="text-center py-14 space-y-4 max-w-md mx-auto">
-              <div className="w-14 h-14 bg-slate-100 border border-slate-200 text-[#0b5c37] rounded-full flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 bg-slate-100 border border-slate-200 text-[#e58400] rounded-full flex items-center justify-center mx-auto">
                 <Film className="w-7 h-7" />
               </div>
               <h3 className="text-base font-bold text-slate-900">No Saved Videos Yet</h3>
@@ -1731,7 +1731,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
               <button
                 type="button"
                 onClick={() => onNavigate('play')}
-                className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center gap-2"
+                className="px-5 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center gap-2"
               >
                 <Play className="w-4 h-4" />
                 <span>Explore Product Videos</span>
@@ -1782,7 +1782,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       {linkedProduct && (
                         <div
                           onClick={() => onNavigate('product', { productId: linkedProduct.id })}
-                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-[#0b5c37] transition-colors flex items-center gap-2.5 cursor-pointer"
+                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-[#e58400] transition-colors flex items-center gap-2.5 cursor-pointer"
                         >
                           <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
                             <ProductImage
@@ -1806,7 +1806,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                                 </span>
                               )}
                               {discountPct > 0 && (
-                                <span className="text-[11px] font-bold text-[#0b5c37] tabular-nums">
+                                <span className="text-[11px] font-bold text-[#e58400] tabular-nums">
                                   {discountPct}% off
                                 </span>
                               )}
@@ -1833,7 +1833,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                             onNavigate('product', { productId: linkedProduct.id });
                           }
                         }}
-                        className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <ShoppingBag className="w-3.5 h-3.5" />
                         <span>ORDER NOW</span>
@@ -1846,7 +1846,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                           onClick={() => onNavigate('play', { videoId: vid.id })}
                           className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Play className="w-3.5 h-3.5 text-[#0b5c37]" />
+                          <Play className="w-3.5 h-3.5 text-[#e58400]" />
                           <span>Open in Play</span>
                         </button>
 
@@ -1891,7 +1891,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                   placeholder="At least 6 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono"
+                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30 font-mono"
                 />
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -1908,7 +1908,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                   placeholder="Repeat new password"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono"
+                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30 font-mono"
                 />
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -1917,7 +1917,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
             <button
               type="submit"
               disabled={isUpdatingPassword}
-              className="py-2.5 px-5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
+              className="py-2.5 px-5 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
             >
               {isUpdatingPassword ? (
                 <>
@@ -1932,7 +1932,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
 
           <div className="pt-6 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+              <ShieldCheck className="w-4 h-4 text-[#e58400]" />
               <span>Your account session is active and protected.</span>
             </div>
           </div>
@@ -2076,7 +2076,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                 type="button"
                 onClick={handleSubmitHideOrder}
                 disabled={isSubmittingHide}
-                className="flex-1 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {isSubmittingHide ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -2098,7 +2098,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
           <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0b5c37] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-300 text-[#e58400] flex items-center justify-center">
                   <MapPin className="w-4 h-4" />
                 </div>
                 <div>
@@ -2126,7 +2126,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                   <select
                     value={addressForm.label || 'Home'}
                     onChange={(e) => setAddressForm({ ...addressForm, label: e.target.value as any })}
-                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   >
                     <option value="Home">Home</option>
                     <option value="Work">Work / Office</option>
@@ -2144,7 +2144,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.fullName}
                     onChange={(e) => setAddressForm({ ...addressForm, fullName: e.target.value })}
                     placeholder="Recipient's name"
-                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2158,7 +2158,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.phone}
                     onChange={(e) => setAddressForm({ ...addressForm, phone: e.target.value })}
                     placeholder="e.g. 9876543210"
-                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2171,7 +2171,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.email || ''}
                     onChange={(e) => setAddressForm({ ...addressForm, email: e.target.value })}
                     placeholder="For delivery updates"
-                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2 px-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2185,7 +2185,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.flatHouseNumber || ''}
                     onChange={(e) => setAddressForm({ ...addressForm, flatHouseNumber: e.target.value })}
                     placeholder={t.checkout.flatHousePlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2198,7 +2198,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.buildingApartment || ''}
                     onChange={(e) => setAddressForm({ ...addressForm, buildingApartment: e.target.value })}
                     placeholder={t.checkout.buildingPlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2212,7 +2212,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.streetArea}
                     onChange={(e) => setAddressForm({ ...addressForm, streetArea: e.target.value })}
                     placeholder={t.checkout.streetPlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2225,7 +2225,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.landmark || ''}
                     onChange={(e) => setAddressForm({ ...addressForm, landmark: e.target.value })}
                     placeholder={t.checkout.landmarkPlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2239,7 +2239,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.city}
                     onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
                     placeholder={t.checkout.cityPlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2252,7 +2252,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.district || ''}
                     onChange={(e) => setAddressForm({ ...addressForm, district: e.target.value })}
                     placeholder={t.checkout.districtPlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2266,7 +2266,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.state}
                     onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
                     placeholder={t.checkout.statePlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30"
                   />
                 </div>
 
@@ -2283,7 +2283,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                     value={addressForm.pinCode}
                     onChange={(e) => setAddressForm({ ...addressForm, pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
                     placeholder={t.checkout.pinCodePlaceholder}
-                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono tracking-wider"
+                    className="w-full py-2.5 px-3 min-h-[40px] text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30 font-mono tracking-wider"
                   />
                 </div>
 
@@ -2293,7 +2293,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                       type="checkbox"
                       checked={addressForm.isDefault}
                       onChange={(e) => setAddressForm({ ...addressForm, isDefault: e.target.checked })}
-                      className="w-4 h-4 rounded text-[#0b5c37] accent-[#0b5c37] cursor-pointer"
+                      className="w-4 h-4 rounded text-[#e58400] accent-[#e58400] cursor-pointer"
                     />
                     <span className="font-semibold">Make this my default shipping address</span>
                   </label>
@@ -2312,7 +2312,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({ onNavigate, initialTab
                 <button
                   type="submit"
                   disabled={isSavingAddress}
-                  className="px-5 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   {isSavingAddress ? (
                     <>

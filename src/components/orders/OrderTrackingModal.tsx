@@ -109,12 +109,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
         {/* 1. Modal Top Bar */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 text-slate-900 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-[#e58400] flex items-center justify-center text-white shadow-md">
               <Truck className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs uppercase font-mono tracking-wider font-bold text-[#0b5c37]">
+                <span className="text-xs uppercase font-mono tracking-wider font-bold text-[#e58400]">
                   Order Tracking
                 </span>
                 <span className="text-slate-500">•</span>
@@ -128,7 +128,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   className="text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                   title="Copy Order ID"
                 >
-                  {copiedOrderId ? <Check className="w-4 h-4 text-[#0b5c37]" /> : <Copy className="w-4 h-4" />}
+                  {copiedOrderId ? <Check className="w-4 h-4 text-[#e58400]" /> : <Copy className="w-4 h-4" />}
                 </button>
               </h2>
             </div>
@@ -151,10 +151,10 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                     isDelivered
-                      ? 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                      ? 'bg-amber-50 text-[#e58400] border border-amber-300'
                       : isCancelled || isRefunded
                       ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                      : 'bg-emerald-50 text-[#0b5c37] border border-emerald-200'
+                      : 'bg-amber-50 text-[#e58400] border border-amber-300'
                   }`}
                 >
                   {statusMeta.label}
@@ -178,14 +178,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shrink-0 text-right">
               <span className="text-[10px] text-slate-500 uppercase font-mono block">Tracking Number</span>
               <div className="flex items-center gap-2 mt-0.5">
-                <span className="font-mono text-xs font-bold text-[#0b5c37]">{trackingNum}</span>
+                <span className="font-mono text-xs font-bold text-[#e58400]">{trackingNum}</span>
                 <button
                   type="button"
                   onClick={() => handleCopy(trackingNum, 'tracking')}
                   className="p-1 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                   title="Copy Tracking Number"
                 >
-                  {copiedTracking ? <Check className="w-3.5 h-3.5 text-[#0b5c37]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedTracking ? <Check className="w-3.5 h-3.5 text-[#e58400]" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
@@ -198,7 +198,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 <span className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
                   Package Progress
                 </span>
-                <span className="text-xs font-semibold text-[#0b5c37]">
+                <span className="text-xs font-semibold text-[#e58400]">
                   {statusMeta.label}
                 </span>
               </div>
@@ -210,7 +210,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
                 {/* Active Colored Fill Line */}
                 <div
-                  className="absolute top-5 left-3 sm:left-4 h-1 bg-emerald-500 -translate-y-1/2 z-0 transition-all duration-500"
+                  className="absolute top-5 left-3 sm:left-4 h-1 bg-amber-500 -translate-y-1/2 z-0 transition-all duration-500"
                   style={{
                     width: `${Math.min(100, Math.max(0, (currentStep / (AMAZON_TRACKING_MILESTONES.length - 1)) * 92))}%`,
                   }}
@@ -227,9 +227,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         <div
                           className={`w-7 h-7 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all shadow-xs ${
                             isCompleted
-                              ? 'bg-[#0b5c37] text-white font-bold'
+                              ? 'bg-[#e58400] text-white font-bold'
                               : isActive
-                              ? 'bg-[#0b5c37] text-white ring-4 ring-[#0b5c37]/25'
+                              ? 'bg-[#e58400] text-white ring-4 ring-[#e58400]/25'
                               : 'bg-slate-50 text-slate-500 border-2 border-slate-200'
                           }`}
                         >
@@ -246,7 +246,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                           <p
                             className={`text-xs font-bold tracking-tight leading-tight ${
                               isActive
-                                ? 'text-[#0b5c37]'
+                                ? 'text-[#e58400]'
                                 : isCompleted
                                 ? 'text-slate-900'
                                 : 'text-slate-500'
@@ -302,7 +302,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
                   return (
                     <div key={evt.id || idx} className="p-3.5 flex items-start gap-3.5 text-xs">
-                      <div className="w-7 h-7 rounded-lg bg-emerald-50 text-[#0b5c37] flex items-center justify-center shrink-0 mt-0.5 border border-emerald-200">
+                      <div className="w-7 h-7 rounded-lg bg-amber-50 text-[#e58400] flex items-center justify-center shrink-0 mt-0.5 border border-amber-300">
                         {idx === 0 ? <Truck className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                       </div>
 
@@ -335,7 +335,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             {/* Delivery Address */}
             <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900">
-                <MapPin className="w-4 h-4 text-[#0b5c37]" />
+                <MapPin className="w-4 h-4 text-[#e58400]" />
                 <span>Shipping Destination</span>
               </div>
               <div className="text-slate-600 space-y-0.5 pt-1">
@@ -364,7 +364,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             {/* Payment Summary */}
             <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900">
-                <CreditCard className="w-4 h-4 text-[#0b5c37]" />
+                <CreditCard className="w-4 h-4 text-[#e58400]" />
                 <span>Payment &amp; Invoice</span>
               </div>
               {(() => {
@@ -428,7 +428,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
                           order.paymentStatus === 'verified'
-                            ? 'bg-emerald-50 text-[#0b5c37] border-emerald-200'
+                            ? 'bg-amber-50 text-[#e58400] border-amber-300'
                             : order.paymentStatus === 'rejected'
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
                             : 'bg-amber-50 text-amber-800 border-amber-200'
@@ -453,7 +453,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     )}
                     <div className="flex justify-between pt-2 border-t border-slate-200 font-bold">
                       <span className="text-slate-900">Total Amount:</span>
-                      <span className="text-[#0b5c37] font-extrabold tabular-nums">
+                      <span className="text-[#e58400] font-extrabold tabular-nums">
                         {formatPrice(Number(order.total_amount))}
                       </span>
                     </div>
@@ -462,7 +462,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         href={waUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-2 w-full py-2 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+                        className="mt-2 w-full py-2 px-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>WhatsApp Order</span>
@@ -521,7 +521,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleQuickReorder(it)}
-                        className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37] font-bold text-xs rounded-xl border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 bg-amber-50 hover:bg-amber-200 text-[#e58400] font-bold text-xs rounded-xl border border-amber-300 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Buy Again</span>
@@ -537,7 +537,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
         {/* 3. Footer */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-1.5 text-xs text-slate-600">
-            <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+            <ShieldCheck className="w-4 h-4 text-[#e58400]" />
             <span>Guaranteed Delivery Protection by Shop Cart</span>
           </div>
 

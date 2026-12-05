@@ -41,7 +41,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
         {/* Header */}
         <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-[#0b5c37]" />
+            <ShoppingBag className="w-5 h-5 text-[#e58400]" />
             <h2 className="text-base font-bold text-slate-900">Shopping Cart</h2>
             <span className="text-xs bg-slate-100 text-slate-900 font-semibold px-2 py-0.5 rounded-md border border-slate-200">
               {cartCount} {cartCount === 1 ? 'item' : 'items'}
@@ -62,10 +62,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
             {amountNeeded > 0 ? (
               <span>
                 Add <strong className="font-bold text-slate-900">{formatPrice(amountNeeded)}</strong> more for{' '}
-                <strong className="text-[#0b5c37]">FREE Delivery</strong>
+                <strong className="text-[#e58400]">FREE Delivery</strong>
               </span>
             ) : (
-              <span className="font-bold text-[#0b5c37] flex items-center gap-1">
+              <span className="font-bold text-[#e58400] flex items-center gap-1">
                 Your order qualifies for FREE Delivery!
               </span>
             )}
@@ -73,7 +73,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
           </div>
           <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
             <div
-              className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+              className="bg-amber-500 h-full rounded-full transition-all duration-300"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
@@ -95,7 +95,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
                   setIsCartDrawerOpen(false);
                   onNavigate('shop');
                 }}
-                className="px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                className="px-5 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
               >
                 Continue Shopping
               </button>
@@ -213,7 +213,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
                 <span
                   className={
                     shippingFee === 0
-                      ? 'text-[#0b5c37] font-semibold'
+                      ? 'text-[#e58400] font-semibold'
                       : 'text-slate-600 font-semibold tabular-nums'
                   }
                 >
@@ -238,7 +238,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
                   setIsCartDrawerOpen(false);
                   onNavigate('checkout');
                 }}
-                className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2.5 px-3 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{t.cart.proceedToWhatsAppOrder}</span>
@@ -248,12 +248,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onNavigate }) => {
 
             <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-1">
               <span className="inline-flex items-center gap-1">
-                <MessageCircle className="w-3.5 h-3.5 text-[#0b5c37]" />
+                <MessageCircle className="w-3.5 h-3.5 text-[#e58400]" />
                 <span className="font-medium text-slate-600">WhatsApp Checkout</span>
               </span>
               <span className="text-slate-300">·</span>
               <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
+                <ShieldCheck className="w-3.5 h-3.5 text-[#e58400]" />
                 <span>{t.cart.sslEncrypted}</span>
               </span>
             </div>

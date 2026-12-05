@@ -533,7 +533,7 @@ function AppContent() {
     <div
       className={`min-h-screen flex flex-col ${
         isPlayPage ? 'bg-black md:bg-slate-50' : 'bg-white'
-      } text-slate-900 selection:bg-[#0b5c37] selection:text-white overflow-x-hidden w-full max-w-full`}
+      } text-slate-900 selection:bg-[#e58400] selection:text-white overflow-x-hidden w-full max-w-full`}
     >
       {/* Top Header - Hidden on Admin portal views and on immersive Play/Reels page */}
       {!isAdminRoute && !isPlayPage && (

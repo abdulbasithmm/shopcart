@@ -551,7 +551,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             <button
               type="button"
               onClick={isDirectVideo ? handleReplayDirect : handleReplayEmbed}
-              className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold cursor-pointer transition-colors"
+              className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Retry Video</span>
@@ -596,9 +596,9 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               setIsActivated(true);
             }}
             aria-label={`Play video: ${title}`}
-            className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-inset"
+            className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset"
           >
-            <span className="w-14 h-14 rounded-full bg-[#0b5c37] group-hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+            <span className="w-14 h-14 rounded-full bg-[#e58400] group-hover:bg-[#c76f00] text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
               <Play className="w-6 h-6 fill-white ml-0.5" />
             </span>
           </button>
@@ -614,7 +614,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         aria-label={`Native video player: ${title}`}
         className={`relative w-full ${
           isFullscreen || fullBleed ? 'h-full' : 'aspect-[9/16]'
-        } bg-black overflow-hidden group select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] ${className}`}
+        } bg-black overflow-hidden group select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] ${className}`}
       >
         <video
           ref={videoRef}
@@ -695,7 +695,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             aria-label={hasEnded ? `Replay ${title}` : `Play ${title}`}
             className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/20 cursor-pointer focus:outline-none"
           >
-            <span className="w-14 h-14 rounded-full bg-[#0b5c37]/95 hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105">
+            <span className="w-14 h-14 rounded-full bg-[#e58400]/95 hover:bg-[#c76f00] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105">
               {hasEnded ? (
                 <RotateCcw className="w-6 h-6" />
               ) : (
@@ -776,7 +776,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
                 setUserOpenedExternalFallback(true);
               }}
               aria-label={`Play fallback video: ${title}`}
-              className="w-14 h-14 rounded-full bg-[#0b5c37] hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+              className="w-14 h-14 rounded-full bg-[#e58400] hover:bg-[#c76f00] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
             >
               <Play className="w-6 h-6 fill-white ml-0.5" />
             </button>
@@ -801,7 +801,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         <div className={`relative w-full ${fullBleed ? 'flex-1 min-h-0 bg-black' : `${frameSizeClass} bg-white`} overflow-hidden`}>
           {!iframeLoaded && (
             <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950 text-white/80">
-              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-amber-200" />
               <span className="text-xs font-medium">Loading external video...</span>
             </div>
           )}
@@ -839,7 +839,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
                   : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
               }`}
             >
-              <RotateCcw className="w-3 h-3 text-emerald-500" />
+              <RotateCcw className="w-3 h-3 text-amber-500" />
               <span>Replay</span>
             </button>
             <button
@@ -901,9 +901,9 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             }
           }}
           aria-label={`Play video: ${title}`}
-          className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-inset"
+          className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset"
         >
-          <span className="w-16 h-16 rounded-full bg-[#0b5c37]/95 group-hover:bg-[#08482b] text-white shadow-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+          <span className="w-16 h-16 rounded-full bg-[#e58400]/95 group-hover:bg-[#c76f00] text-white shadow-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
             <Play className="w-7 h-7 fill-white ml-0.5" />
           </span>
         </button>
@@ -933,7 +933,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           >
             <Loader2
               className={`w-6 h-6 animate-spin ${
-                isYouTubeVideo || fullBleed ? 'text-white' : 'text-[#0b5c37]'
+                isYouTubeVideo || fullBleed ? 'text-white' : 'text-[#e58400]'
               }`}
             />
             <span className="text-xs font-medium">Loading video...</span>
@@ -977,7 +977,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
                 : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
             }`}
           >
-            <RotateCcw className="w-3 h-3 text-emerald-500" />
+            <RotateCcw className="w-3 h-3 text-amber-500" />
             <span>Replay</span>
           </button>
         </div>

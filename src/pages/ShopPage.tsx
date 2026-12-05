@@ -300,7 +300,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           {selectedCategory !== 'all' && (
             <>
               <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
-              <span className="text-[#0b5c37] font-semibold">{selectedCategory}</span>
+              <span className="text-[#e58400] font-semibold">{selectedCategory}</span>
             </>
           )}
         </nav>
@@ -312,7 +312,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                 {selectedCategory === 'all' ? t.shop.allProducts : selectedCategory}
               </h1>
-              <span className="px-2.5 py-0.5 rounded bg-white border border-slate-200 text-[#0b5c37] font-bold text-xs">
+              <span className="px-2.5 py-0.5 rounded bg-white border border-slate-200 text-[#e58400] font-bold text-xs">
                 {filteredProducts.length} items
               </span>
             </div>
@@ -329,7 +329,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                 placeholder="Search in catalog or SKU..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full py-2 pl-8 pr-7 text-xs bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-900 placeholder:text-slate-400 rounded-lg border border-slate-200 focus:outline-none focus:border-[#0b5c37] transition-all"
+                className="w-full py-2 pl-8 pr-7 text-xs bg-slate-50 hover:bg-slate-100 focus:bg-white text-slate-900 placeholder:text-slate-400 rounded-lg border border-slate-200 focus:outline-none focus:border-[#e58400] transition-all"
               />
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               {searchQuery && (
@@ -347,10 +347,10 @@ export const ShopPage: React.FC<ShopPageProps> = ({
               onClick={() => setIsMobileFiltersOpen(true)}
               className="lg:hidden flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 cursor-pointer hover:bg-slate-100"
             >
-              <Filter className="w-4 h-4 text-[#0b5c37]" />
+              <Filter className="w-4 h-4 text-[#e58400]" />
               <span>{t.shop.filters}</span>
               {hasActiveFilters && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span className="w-2 h-2 rounded-full bg-amber-200" />
               )}
             </button>
 
@@ -361,7 +361,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="pl-3 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:border-[#0b5c37] appearance-none cursor-pointer"
+                  className="pl-3 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-none focus:border-[#e58400] appearance-none cursor-pointer"
                 >
                   <option value="popularity">{t.shop.sortFeatured}</option>
                   <option value="price-low">{t.shop.sortPriceLow}</option>
@@ -408,13 +408,13 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-6">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[#0b5c37]" />
+                  <SlidersHorizontal className="w-4 h-4 text-[#e58400]" />
                   <span>Filters</span>
                 </span>
                 {hasActiveFilters && (
                   <button
                     onClick={resetFilters}
-                    className="text-[11px] font-bold text-[#0b5c37] hover:text-[#08482b] flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] font-bold text-[#e58400] hover:text-[#c76f00] flex items-center gap-1 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>Reset All</span>
@@ -441,7 +441,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                         onClick={() => setSelectedCategory(cat.id)}
                         className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-[#0b5c37] text-white font-bold'
+                            ? 'bg-[#e58400] text-white font-bold'
                             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
@@ -470,7 +470,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                   {selectedBrands.length > 0 && (
                     <button
                       onClick={() => setSelectedBrands([])}
-                      className="text-[10px] text-[#0b5c37] hover:underline font-semibold cursor-pointer"
+                      className="text-[10px] text-[#e58400] hover:underline font-semibold cursor-pointer"
                     >
                       Clear
                     </button>
@@ -491,7 +491,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                             type="checkbox"
                             checked={isChecked}
                             onChange={() => handleToggleBrand(brand)}
-                            className="w-4 h-4 rounded border-slate-200 bg-slate-50 accent-[#0b5c37] cursor-pointer"
+                            className="w-4 h-4 rounded border-slate-200 bg-slate-50 accent-[#e58400] cursor-pointer"
                           />
                           <span className={`text-xs ${isChecked ? 'font-bold text-slate-900' : 'text-slate-600'}`}>
                             {brand}
@@ -510,7 +510,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
                     Price Range
                   </h4>
-                  <span className="text-xs font-extrabold text-[#0b5c37] tabular-nums">
+                  <span className="text-xs font-extrabold text-[#e58400] tabular-nums">
                     {formatPrice(minPrice)} — {formatPrice(maxPrice)}
                   </span>
                 </div>
@@ -521,7 +521,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                   step="500"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(Number(e.target.value))}
-                  className="w-full accent-[#0b5c37] cursor-pointer"
+                  className="w-full accent-[#e58400] cursor-pointer"
                 />
                 <div className="flex justify-between text-[11px] text-slate-500 mt-1">
                   <span>₹0</span>
@@ -544,7 +544,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                       }}
                       className={`px-2 py-1 text-[11px] rounded-lg border text-center transition-colors cursor-pointer ${
                         minPrice === tier.min && maxPrice === tier.max
-                          ? 'border-[#0b5c37] bg-slate-100 text-slate-900 font-bold'
+                          ? 'border-[#e58400] bg-slate-100 text-slate-900 font-bold'
                           : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
                       }`}
                     >
@@ -570,7 +570,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                         name="rating"
                         checked={minRating === star}
                         onChange={() => setMinRating(star)}
-                        className="accent-[#0b5c37] cursor-pointer"
+                        className="accent-[#e58400] cursor-pointer"
                       />
                       {star === 0 ? (
                         <span>All Ratings</span>
@@ -593,7 +593,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                     type="checkbox"
                     checked={inStockOnly}
                     onChange={(e) => setInStockOnly(e.target.checked)}
-                    className="w-4 h-4 rounded accent-[#0b5c37] cursor-pointer"
+                    className="w-4 h-4 rounded accent-[#e58400] cursor-pointer"
                   />
                 </label>
               </div>
@@ -608,7 +608,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                 <span className="text-xs text-slate-500 font-medium">Applied:</span>
 
                 {selectedCategory !== 'all' && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-slate-200 text-[#0b5c37] text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-slate-200 text-[#e58400] text-xs font-semibold">
                     <span>Category: {selectedCategory}</span>
                     <button onClick={() => setSelectedCategory('all')} className="cursor-pointer">
                       <X className="w-3 h-3 text-slate-600 hover:text-slate-900" />
@@ -672,7 +672,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
                 <button
                   onClick={resetFilters}
-                  className="text-xs font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline ml-auto cursor-pointer"
+                  className="text-xs font-bold text-[#e58400] hover:text-[#c76f00] hover:underline ml-auto cursor-pointer"
                 >
                   Clear all
                 </button>
@@ -697,7 +697,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
               </div>
             ) : products.length === 0 ? (
               <div className="bg-white rounded-xl p-8 sm:p-12 text-center border border-slate-200 space-y-4">
-                <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center mx-auto">
+                <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-200 text-[#e58400] flex items-center justify-center mx-auto">
                   <ShoppingBag className="w-8 h-8" />
                 </div>
                 <div>
@@ -709,7 +709,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
               </div>
             ) : filteredProducts.length === 0 ? (
               <div className="bg-white rounded-xl p-6 sm:p-12 text-center border border-slate-200 space-y-4">
-                <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center mx-auto">
+                <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-200 text-[#e58400] flex items-center justify-center mx-auto">
                   <ShoppingBag className="w-8 h-8" />
                 </div>
                 <div>
@@ -724,7 +724,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                 </div>
                 <button
                   onClick={resetFilters}
-                  className="px-6 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                  className="px-6 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
                 >
                   Reset All Filters
                 </button>
@@ -782,7 +782,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                         {/* Stock Indicator */}
                         <div className="absolute bottom-2.5 sm:bottom-4 left-3 sm:left-6">
                           <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-bold bg-white/95 text-slate-600 border border-slate-200">
-                            <span className={`w-1.5 h-1.5 rounded-full ${product.inStock ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                            <span className={`w-1.5 h-1.5 rounded-full ${product.inStock ? 'bg-amber-200' : 'bg-rose-400'}`} />
                             <span className="hidden sm:inline">{product.inStock ? `In Stock (${product.stockCount})` : 'Out of Stock'}</span>
                             <span className="sm:hidden">{product.inStock ? 'In Stock' : 'Out'}</span>
                           </span>
@@ -793,7 +793,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                       <div className="p-3 sm:p-5 pt-1 sm:pt-2 flex-1 flex flex-col justify-between space-y-3 sm:space-y-4">
                         <div>
                           <div className="flex items-center justify-between text-[10px] sm:text-[11px] mb-1">
-                            <span className="uppercase tracking-wider font-extrabold text-[#0b5c37] truncate max-w-[90px] sm:max-w-none">
+                            <span className="uppercase tracking-wider font-extrabold text-[#e58400] truncate max-w-[90px] sm:max-w-none">
                               {product.brand}
                             </span>
                             <span className="flex items-center gap-0.5 sm:gap-1 text-slate-900 font-bold shrink-0">
@@ -805,7 +805,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
                           <h3
                             onClick={() => onNavigate('product', { productId: product.id })}
-                            className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] transition-colors line-clamp-1 cursor-pointer leading-snug"
+                            className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] transition-colors line-clamp-1 cursor-pointer leading-snug"
                           >
                             {product.name}
                           </h3>
@@ -829,7 +829,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                               )}
                             </div>
                             {product.discountPercentage && product.discountPercentage > 0 && (
-                              <span className="text-[9px] sm:text-[11px] font-extrabold text-[#0b5c37] bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded">
+                              <span className="text-[9px] sm:text-[11px] font-extrabold text-[#e58400] bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded">
                                 {product.discountPercentage}% OFF
                               </span>
                             )}
@@ -849,7 +849,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                               onClick={() => handleBuyNow(product)}
                               disabled={!product.inStock}
                               title={t.common.buyNowOnWhatsApp}
-                              className="py-1.5 sm:py-2.5 px-2 sm:px-3 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer min-h-[34px] sm:min-h-[40px]"
+                              className="py-1.5 sm:py-2.5 px-2 sm:px-3 bg-[#e58400] hover:bg-[#c76f00] disabled:opacity-50 text-white text-[11px] sm:text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer min-h-[34px] sm:min-h-[40px]"
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
                               <span>WhatsApp</span>
@@ -885,7 +885,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                     <div className="flex-1 flex flex-col justify-between w-full h-full space-y-3">
                       <div>
                         <div className="flex items-center gap-2 text-[11px] text-slate-500 mb-1">
-                          <span className="uppercase tracking-wider font-extrabold text-[#0b5c37]">
+                          <span className="uppercase tracking-wider font-extrabold text-[#e58400]">
                             {product.brand}
                           </span>
                           <span>·</span>
@@ -900,7 +900,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
                         <h3
                           onClick={() => onNavigate('product', { productId: product.id })}
-                          className="text-base font-bold text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer"
+                          className="text-base font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer"
                         >
                           {product.name}
                         </h3>
@@ -921,7 +921,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                             </span>
                           )}
                           {product.discountPercentage && product.discountPercentage > 0 && (
-                            <span className="text-[11px] font-bold text-[#0b5c37] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                            <span className="text-[11px] font-bold text-[#e58400] bg-amber-50 border border-amber-300 px-2 py-0.5 rounded">
                               Save {product.discountPercentage}%
                             </span>
                           )}
@@ -958,7 +958,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                           <button
                             onClick={() => handleBuyNow(product)}
                             disabled={!product.inStock}
-                            className="px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-md"
+                            className="px-4 py-2.5 bg-[#e58400] hover:bg-[#c76f00] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-md"
                           >
                             <MessageCircle className="w-3.5 h-3.5" />
                             <span>{t.common.buyNowOnWhatsApp}</span>
@@ -1002,7 +1002,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                       onClick={() => handlePageChange(pageNum)}
                       className={`w-9 h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         currentPage === pageNum
-                          ? 'bg-[#0b5c37] text-white shadow-md'
+                          ? 'bg-[#e58400] text-white shadow-md'
                           : 'bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 hover:text-slate-900'
                       }`}
                     >
@@ -1055,7 +1055,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             <div className="space-y-6">
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[#0b5c37]" />
+                  <SlidersHorizontal className="w-4 h-4 text-[#e58400]" />
                   <span>Filter Catalog</span>
                 </h3>
                 <button
@@ -1081,7 +1081,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                       }}
                       className={`w-full text-left px-3 py-2 rounded-xl text-xs flex justify-between items-center cursor-pointer ${
                         selectedCategory === cat.id
-                          ? 'bg-[#0b5c37] text-white font-bold'
+                          ? 'bg-[#e58400] text-white font-bold'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                       }`}
                     >
@@ -1108,7 +1108,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                         type="checkbox"
                         checked={selectedBrands.includes(brand)}
                         onChange={() => handleToggleBrand(brand)}
-                        className="rounded text-[#0b5c37] accent-[#0b5c37]"
+                        className="rounded text-[#e58400] accent-[#e58400]"
                       />
                       <span>{brand}</span>
                     </label>
@@ -1120,7 +1120,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
               <div className="pt-4 border-t border-slate-200">
                 <div className="flex justify-between text-xs font-bold mb-2 text-slate-700">
                   <span>Max Price:</span>
-                  <span className="text-[#0b5c37]">{formatPrice(maxPrice)}</span>
+                  <span className="text-[#e58400]">{formatPrice(maxPrice)}</span>
                 </div>
                 <input
                   type="range"
@@ -1129,7 +1129,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                   step="500"
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(Number(e.target.value))}
-                  className="w-full accent-[#0b5c37]"
+                  className="w-full accent-[#e58400]"
                 />
               </div>
 
@@ -1141,7 +1141,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                     type="checkbox"
                     checked={inStockOnly}
                     onChange={(e) => setInStockOnly(e.target.checked)}
-                    className="accent-[#0b5c37]"
+                    className="accent-[#e58400]"
                   />
                 </label>
               </div>
@@ -1150,7 +1150,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             <div className="pt-6 border-t border-slate-200 space-y-2">
               <button
                 onClick={() => setIsMobileFiltersOpen(false)}
-                className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl shadow-md cursor-pointer"
+                className="w-full py-3 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl shadow-md cursor-pointer"
               >
                 Show Results ({filteredProducts.length})
               </button>

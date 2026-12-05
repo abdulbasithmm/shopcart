@@ -212,21 +212,21 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onNavigate }) =>
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-slate-700 selection:bg-[#0b5c37] selection:text-white relative">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-slate-700 selection:bg-[#e58400] selection:text-white relative">
       {/* Background glow effects */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-gradient-to-tr from-emerald-50 via-slate-100/40 to-emerald-50 blur-3xl pointer-events-none rounded-full" />
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[350px] bg-gradient-to-tr from-amber-50 via-slate-100/40 to-amber-50 blur-3xl pointer-events-none rounded-full" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10 px-4">
         {/* Brand Header */}
         <div className="text-center space-y-3">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#0b5c37] text-white shadow-xl border border-emerald-200">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#e58400] text-white shadow-xl border border-amber-300">
             <ShieldCheck className="w-8 h-8" />
           </div>
 
           <div>
             <div className="flex items-center justify-center">
               <span className="text-2xl font-black text-slate-900 tracking-tight">
-                Shop<span className="text-[#0b5c37]">cart</span>
+                Shop<span className="text-[#e58400]">cart</span>
               </span>
             </div>
             <h1 className="text-xl font-bold text-slate-900 mt-2">Admin Dashboard Login</h1>
@@ -265,7 +265,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onNavigate }) =>
                   className={`w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 border rounded-xl focus:outline-none transition-colors font-mono ${
                     emailError
                       ? 'border-rose-500 focus:ring-1 focus:ring-rose-500'
-                      : 'border-slate-200 focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30'
+                      : 'border-slate-200 focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30'
                   } placeholder:text-slate-400`}
                 />
                 <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -296,7 +296,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onNavigate }) =>
                   className={`w-full py-2.5 pl-9 pr-10 text-xs bg-slate-50 text-slate-900 border rounded-xl focus:outline-none transition-colors font-mono ${
                     passwordError
                       ? 'border-rose-500 focus:ring-1 focus:ring-rose-500'
-                      : 'border-slate-200 focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30'
+                      : 'border-slate-200 focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30'
                   } placeholder:text-slate-400`}
                 />
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -321,7 +321,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onNavigate }) =>
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-60"
+              className="w-full py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] disabled:opacity-60"
             >
               {isLoading ? (
                 <>
@@ -343,7 +343,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onNavigate }) =>
             <button
               type="button"
               onClick={() => onNavigate('home')}
-              className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-[#0b5c37] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-[#e58400] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Return to Customer Storefront</span>

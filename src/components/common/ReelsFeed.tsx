@@ -371,7 +371,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
             aria-expanded={isCommentsOpen}
             className={`min-h-[40px] px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               isCommentsOpen
-                ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
+                ? 'bg-amber-50 border-[#e58400] text-[#e58400]'
                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -385,7 +385,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
             onClick={() => handleShareVideo(video, linkedProduct)}
             className="min-h-[40px] px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Share2 className="w-4 h-4 shrink-0 text-[#0b5c37]" />
+            <Share2 className="w-4 h-4 shrink-0 text-[#e58400]" />
             <span>{t.common.share}</span>
             {Number(video.sharesCount || 0) > 0 && (
               <span className="tabular-nums text-[11px] opacity-80">
@@ -412,7 +412,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
             {linkedProduct && (
               <div
                 onClick={() => onNavigate('product', { productId: linkedProduct.id })}
-                className="rounded-xl border border-slate-200 bg-slate-50 hover:border-[#0b5c37] transition-colors p-2.5 flex items-center gap-3 cursor-pointer group"
+                className="rounded-xl border border-slate-200 bg-slate-50 hover:border-[#e58400] transition-colors p-2.5 flex items-center gap-3 cursor-pointer group"
               >
                 <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
                   <ProductImage
@@ -424,10 +424,10 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#0b5c37] block">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#e58400] block">
                     {t.videos.featuredProduct}
                   </span>
-                  <p className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] transition-colors line-clamp-1">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] transition-colors line-clamp-1">
                     {linkedProduct.name}
                   </p>
                   <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
@@ -440,7 +440,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                       </span>
                     )}
                     {discountPct > 0 && (
-                      <span className="text-xs font-bold text-[#0b5c37] tabular-nums">
+                      <span className="text-xs font-bold text-[#e58400] tabular-nums">
                         {discountPct}% off
                       </span>
                     )}
@@ -453,7 +453,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
           <button
             type="button"
             onClick={() => handleOrderNow(linkedProduct)}
-            className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4" />
             <span>ORDER NOW</span>
@@ -677,11 +677,11 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors line-clamp-1">
+                          <p className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors line-clamp-1">
                             {linkedProduct.name}
                           </p>
                           <div className="flex items-baseline gap-1.5 flex-wrap">
-                            <span className="text-sm font-extrabold text-emerald-400 tabular-nums">
+                            <span className="text-sm font-extrabold text-amber-400 tabular-nums">
                               {formatPrice(linkedProduct.price)}
                             </span>
                             {linkedProduct.originalPrice > linkedProduct.price && (
@@ -690,7 +690,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                               </span>
                             )}
                             {discountPct > 0 && (
-                              <span className="text-[10px] font-bold text-emerald-300 tabular-nums">
+                              <span className="text-[10px] font-bold text-amber-300 tabular-nums">
                                 {discountPct}% off
                               </span>
                             )}
@@ -701,7 +701,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOrderNow(linkedProduct)}
-                        className="shrink-0 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md"
+                        className="shrink-0 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#e58400] hover:bg-[#c76f00] active:scale-95 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md"
                       >
                         <ShoppingBag className="w-3.5 h-3.5" />
                         <span>Order Now</span>
@@ -711,7 +711,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOrderNow(null)}
-                      className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <ShoppingBag className="w-3.5 h-3.5" />
                       <span>Order Now</span>

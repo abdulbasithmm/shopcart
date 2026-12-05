@@ -107,7 +107,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           <div>
             <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-              <LayoutGrid className="w-5 h-5 sm:w-6 sm:h-6 text-[#0b5c37]" />
+              <LayoutGrid className="w-5 h-5 sm:w-6 sm:h-6 text-[#e58400]" />
               <span>{t.nav.shopByCategory}</span>
             </h1>
             <p className="text-xs text-slate-600 mt-0.5">
@@ -119,7 +119,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
             className="text-xs font-bold text-slate-900 hover:bg-slate-100 flex items-center gap-1 cursor-pointer bg-white px-3 py-1.5 rounded-lg border border-slate-200 shrink-0 transition-colors"
           >
             <span>{t.common.exploreCatalog}</span>
-            <ChevronRight className="w-4 h-4 text-[#0b5c37]" />
+            <ChevronRight className="w-4 h-4 text-[#e58400]" />
           </button>
         </div>
       </div>
@@ -144,7 +144,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                 onClick={() => setSelectedCategory(cat.name)}
                 className={`p-3.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-2 group ${
                   isSelected
-                    ? 'bg-[#0b5c37] text-white border-[#0b5c37] shadow-sm'
+                    ? 'bg-[#e58400] text-white border-[#e58400] shadow-sm'
                     : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-900'
                 }`}
               >
@@ -152,7 +152,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                   className={`w-12 h-12 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
                     isSelected
                       ? 'bg-white/15 text-white'
-                      : 'bg-slate-50 text-slate-600 group-hover:text-[#0b5c37]'
+                      : 'bg-slate-50 text-slate-600 group-hover:text-[#e58400]'
                   }`}
                 >
                   {iconMap[cat.icon] || <LayoutGrid className="w-6 h-6" />}
@@ -167,7 +167,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                   </span>
                   <span
                     className={`text-[10px] ${
-                      isSelected ? 'text-emerald-100' : 'text-slate-500'
+                      isSelected ? 'text-amber-200' : 'text-slate-500'
                     }`}
                   >
                     {liveCount} {liveCount === 1 ? 'item' : 'items'}
@@ -182,7 +182,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
         <div className="bg-white rounded-xl p-3.5 sm:p-5 border border-slate-200 mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 border border-slate-200 text-[#0b5c37]">
+              <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 border border-slate-200 text-[#e58400]">
                 Curated Showcase
               </span>
               <span className="text-xs text-slate-500">
@@ -195,7 +195,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
           </div>
           <button
             onClick={() => onNavigate('shop', { category: selectedCategory })}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
           >
             <span>Open in Full Shop Filter</span>
             <ArrowRight className="w-4 h-4" />
@@ -257,7 +257,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                     <span className="text-[10px] font-mono text-slate-500 uppercase tracking-wider block">
                       {prod.brand}
                     </span>
-                    <h3 className="text-xs font-bold text-slate-900 group-hover:text-[#0b5c37] transition-colors line-clamp-2 mt-0.5">
+                    <h3 className="text-xs font-bold text-slate-900 group-hover:text-[#e58400] transition-colors line-clamp-2 mt-0.5">
                       {prod.name}
                     </h3>
                   </div>
@@ -272,7 +272,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] font-bold text-[#0b5c37] group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-0.5">
+                    <span className="text-[11px] font-bold text-[#e58400] group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-0.5">
                       View <ChevronRight className="w-3 h-3" />
                     </span>
                   </div>

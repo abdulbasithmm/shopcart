@@ -71,7 +71,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
         <div className="w-full md:w-1/2 p-6 md:p-8 flex flex-col justify-between overflow-y-auto">
           <div>
             <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-              <span className="font-semibold uppercase tracking-wider text-[#0b5c37]">
+              <span className="font-semibold uppercase tracking-wider text-[#e58400]">
                 {product.brand}
               </span>
               <span>·</span>
@@ -136,7 +136,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                       onClick={() => setSelectedColor(c.name)}
                       className={`w-7 h-7 rounded-full flex items-center justify-center transition-all border border-slate-300 ${
                         selectedColor === c.name
-                          ? 'ring-2 ring-[#0b5c37] ring-offset-2 ring-offset-white scale-110'
+                          ? 'ring-2 ring-[#e58400] ring-offset-2 ring-offset-white scale-110'
                           : 'hover:scale-105'
                       }`}
                       style={{ backgroundColor: c.hex }}
@@ -162,7 +162,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                       onClick={() => setSelectedSize(s)}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
                         selectedSize === s
-                          ? 'border-[#0b5c37] bg-[#0b5c37] text-white shadow-xs'
+                          ? 'border-[#e58400] bg-[#e58400] text-white shadow-xs'
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400'
                       }`}
                     >
@@ -193,8 +193,8 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 </button>
               </div>
 
-              <div className="text-xs text-[#0b5c37] font-semibold flex items-center gap-1">
-                <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+              <div className="text-xs text-[#e58400] font-semibold flex items-center gap-1">
+                <ShieldCheck className="w-4 h-4 text-[#e58400]" />
                 <span>In Stock ({product.stockCount} available)</span>
               </div>
             </div>
@@ -205,7 +205,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={handleAddToCart}
-                className="w-full py-2.5 px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-4 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>Add to Cart</span>
@@ -228,7 +228,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 onClose();
                 onViewFullDetails(product.id);
               }}
-              className="w-full py-2 text-center text-xs font-semibold text-slate-600 hover:text-[#0b5c37] transition-colors flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-2 text-center text-xs font-semibold text-slate-600 hover:text-[#e58400] transition-colors flex items-center justify-center gap-1 cursor-pointer"
             >
               <span>View Full Product Specifications</span>
               <ArrowRight className="w-3.5 h-3.5" />

@@ -44,7 +44,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             key={toast.id}
             className={`pointer-events-auto flex items-center justify-between p-3.5 rounded-xl shadow-lg border backdrop-blur-md transition-all duration-300 animate-in slide-in-from-bottom-5 ${
               toast.type === 'success'
-                ? 'bg-slate-900/95 text-white border-emerald-500/30'
+                ? 'bg-slate-900/95 text-white border-amber-500/30'
                 : toast.type === 'error'
                 ? 'bg-rose-950/95 text-white border-rose-500/30'
                 : toast.type === 'warning'
@@ -53,7 +53,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }`}
           >
             <div className="flex items-center gap-3">
-              {toast.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />}
+              {toast.type === 'success' && <CheckCircle2 className="w-5 h-5 text-amber-200 shrink-0" />}
               {toast.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />}
               {toast.type === 'warning' && <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />}
               {toast.type === 'info' && <Info className="w-5 h-5 text-sky-400 shrink-0" />}

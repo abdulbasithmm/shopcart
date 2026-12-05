@@ -203,21 +203,21 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200 text-slate-900 shadow-xs">
       {/* 1. TOP ANNOUNCEMENT BAR */}
-      <div className="bg-[#0b5c37] text-white text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-4 font-medium">
+      <div className="bg-[#2e3338] text-white text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-4 font-medium">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap min-w-0">
-            <span className="tracking-wide truncate text-[10px] sm:text-xs text-emerald-50">
+            <span className="tracking-wide truncate text-[10px] sm:text-xs text-slate-100">
               {t.nav.announcement}
             </span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto">
-            <span className="hidden sm:inline text-[10px] text-emerald-100/90 font-medium">
+            <span className="hidden sm:inline text-[10px] text-amber-300 font-semibold">
               {t.nav.freeDeliveryBanner}
             </span>
             <button
               onClick={() => onNavigate('shop')}
-              className="px-2.5 sm:px-3 py-0.5 sm:py-1 bg-white hover:bg-emerald-50 text-[#0b5c37] text-[10px] sm:text-[11px] font-bold rounded-md transition-colors shrink-0 cursor-pointer"
+              className="px-2.5 sm:px-3 py-0.5 sm:py-1 bg-[#f59e0b] hover:bg-[#e58400] text-slate-950 text-[10px] sm:text-[11px] font-extrabold rounded-md transition-colors shrink-0 cursor-pointer"
             >
               {t.common.shopNow}
             </button>
@@ -233,7 +233,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="p-2 text-slate-700 hover:text-[#0b5c37] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+                className="p-2 text-slate-700 hover:text-[#e58400] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
                 aria-label="Toggle navigation"
               >
                 <Menu className="w-5 h-5 stroke-[2]" />
@@ -259,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <UserIcon className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                  <UserIcon className="w-4 h-4 text-[#e58400] shrink-0" />
                 )}
                 <span className="text-[11px] font-semibold text-slate-800 max-w-[85px] truncate">
                   {isAuthenticated && user ? user.name.split(' ')[0] : 'Sign In'}
@@ -312,7 +312,7 @@ export const Header: React.FC<HeaderProps> = ({
                       setIsSearchFocused(false);
                     }
                   }}
-                  className="w-full py-2 sm:py-2.5 pl-9 md:pl-3.5 pr-9 text-xs sm:text-sm bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 focus:outline-none focus:border-[#0b5c37] md:rounded-l-none rounded-l-lg transition-all min-h-[42px]"
+                  className="w-full py-2 sm:py-2.5 pl-9 md:pl-3.5 pr-9 text-xs sm:text-sm bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 focus:outline-none focus:border-[#e58400] md:rounded-l-none rounded-l-lg transition-all min-h-[42px]"
                 />
                 {searchQuery && (
                   <button
@@ -329,7 +329,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Submit Search Button */}
               <button
                 type="submit"
-                className="px-3.5 sm:px-4 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-r-lg border border-[#0b5c37] transition-colors flex items-center justify-center shrink-0 cursor-pointer min-h-[42px] min-w-[44px]"
+                className="px-3.5 sm:px-4 bg-[#e58400] hover:bg-[#c76f00] text-white rounded-r-lg border border-[#e58400] transition-colors flex items-center justify-center shrink-0 cursor-pointer min-h-[42px] min-w-[44px]"
                 title="Search products"
                 aria-label="Search"
               >
@@ -404,7 +404,7 @@ export const Header: React.FC<HeaderProps> = ({
                       <button
                         type="button"
                         onClick={() => executeSearch(searchQuery, selectedCategory)}
-                        className="text-[11px] text-[#0b5c37] hover:underline font-semibold normal-case cursor-pointer"
+                        className="text-[11px] text-[#e58400] hover:underline font-semibold normal-case cursor-pointer"
                       >
                         View all results
                       </button>
@@ -412,7 +412,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                     {isSearching ? (
                       <div className="p-5 flex items-center justify-center gap-2 text-xs text-slate-500">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#0b5c37]" />
+                        <Loader2 className="w-4 h-4 animate-spin text-[#e58400]" />
                         <span>Finding products for &ldquo;{searchQuery.trim()}&rdquo;...</span>
                       </div>
                     ) : suggestions.length === 0 ? (
@@ -461,7 +461,7 @@ export const Header: React.FC<HeaderProps> = ({
                               </p>
                               <p
                                 className={`text-[10px] font-semibold mt-0.5 ${
-                                  prod.inStock ? 'text-[#0b5c37]' : 'text-rose-600'
+                                  prod.inStock ? 'text-[#e58400]' : 'text-rose-600'
                                 }`}
                               >
                                 {prod.inStock ? 'In Stock' : 'Out of Stock'}
@@ -520,7 +520,7 @@ export const Header: React.FC<HeaderProps> = ({
                           setIsUserMenuOpen(false);
                           onNavigate('login');
                         }}
-                        className="w-full py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                        className="w-full py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
                       >
                         Sign in
                       </button>
@@ -531,7 +531,7 @@ export const Header: React.FC<HeaderProps> = ({
                             setIsUserMenuOpen(false);
                             onNavigate('register');
                           }}
-                          className="text-[#0b5c37] font-semibold hover:underline cursor-pointer"
+                          className="text-[#e58400] font-semibold hover:underline cursor-pointer"
                         >
                           Start here.
                         </button>
@@ -547,7 +547,7 @@ export const Header: React.FC<HeaderProps> = ({
                           referrerPolicy="no-referrer"
                         />
                       ) : (
-                        <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-[#0b5c37] text-xs font-bold flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-amber-50 border border-amber-300 text-[#e58400] text-xs font-bold flex items-center justify-center shrink-0">
                           {user?.name?.substring(0, 2).toUpperCase() || 'SC'}
                         </div>
                       )}
@@ -655,7 +655,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <div className="relative">
                 <ShoppingCart className="w-5 h-5 stroke-[2] text-slate-800" />
-                <span className="absolute -top-2 -right-2 bg-[#0b5c37] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center">
+                <span className="absolute -top-2 -right-2 bg-[#e58400] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center">
                   {cartCount}
                 </span>
               </div>
@@ -673,37 +673,37 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="max-w-7xl mx-auto flex items-center gap-4 sm:gap-6 whitespace-nowrap">
           <button
             onClick={() => onNavigate('shop')}
-            className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer py-1"
+            className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer py-1"
           >
             <Menu className="w-4 h-4" />
             <span>{t.common.all}</span>
           </button>
 
-          <button onClick={() => onNavigate('shop', { category: 'Home & Kitchen' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('shop', { category: 'Home & Kitchen' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             {t.nav.fresh}
           </button>
-          <button onClick={() => onNavigate('play')} className="hover:text-[#08482b] transition-colors cursor-pointer font-semibold text-[#0b5c37] py-1">
+          <button onClick={() => onNavigate('play')} className="hover:text-[#c76f00] transition-colors cursor-pointer font-semibold text-[#e58400] py-1">
             {t.nav.play}
           </button>
-          <button onClick={() => onNavigate('shop', { query: 'trending' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('shop', { query: 'trending' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             {t.nav.trendingDeals}
           </button>
-          <button onClick={() => onNavigate('shop', { query: 'bestseller' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('shop', { query: 'bestseller' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             {t.nav.bestSellers}
           </button>
-          <button onClick={() => onNavigate('shop', { category: 'Electronics' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('shop', { category: 'Electronics' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             Electronics
           </button>
           <button onClick={() => onNavigate('shop', { query: 'deal' })} className="hover:text-amber-700 transition-colors cursor-pointer font-semibold text-amber-600 py-1">
             {t.nav.todaysDeals}
           </button>
-          <button onClick={() => onNavigate('categories')} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('categories')} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             {t.nav.categories}
           </button>
-          <button onClick={() => onNavigate('shop', { query: 'new' })} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('shop', { query: 'new' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             {t.nav.newReleases}
           </button>
-          <button onClick={() => onNavigate('contact')} className="hover:text-[#0b5c37] transition-colors cursor-pointer py-1">
+          <button onClick={() => onNavigate('contact')} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
             {t.nav.customerService}
           </button>
         </div>
@@ -760,7 +760,7 @@ export const Header: React.FC<HeaderProps> = ({
                         referrerPolicy="no-referrer"
                       />
                     ) : (
-                      <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-[#0b5c37] text-xs font-bold flex items-center justify-center">
+                      <div className="w-8 h-8 rounded-full bg-amber-50 border border-amber-300 text-[#e58400] text-xs font-bold flex items-center justify-center">
                         {user?.name?.substring(0, 2).toUpperCase() || 'SC'}
                       </div>
                     )}
@@ -806,7 +806,7 @@ export const Header: React.FC<HeaderProps> = ({
                       onNavigate('login');
                       setIsMobileMenuOpen(false);
                     }}
-                    className="w-full py-2.5 px-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl text-center transition-colors cursor-pointer"
+                    className="w-full py-2.5 px-3 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl text-center transition-colors cursor-pointer"
                   >
                     Sign In to Shopcart
                   </button>

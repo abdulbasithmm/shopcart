@@ -138,10 +138,10 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
         <div>
           <div className="flex items-center gap-2">
             <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4 text-[#0b5c37]" />
+              <ImageIcon className="w-4 h-4 text-[#e58400]" />
               <span>Product Image Gallery (4 Dedicated Views)</span>
             </label>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0b5c37] border border-emerald-200">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-[#e58400] border border-amber-300">
               {countUploaded} of 4 Uploaded
             </span>
           </div>
@@ -164,9 +164,9 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
               key={slot.index}
               className={`relative rounded-2xl border transition-all flex flex-col p-2.5 ${
                 slot.isMain
-                  ? 'border-emerald-300 bg-emerald-50/50'
+                  ? 'border-amber-300 bg-amber-50/50'
                   : 'border-slate-200 bg-slate-50'
-              } ${isDragOver ? 'border-[#0b5c37] ring-2 ring-[#0b5c37]/20 bg-emerald-50' : ''}`}
+              } ${isDragOver ? 'border-[#e58400] ring-2 ring-[#e58400]/20 bg-amber-50' : ''}`}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOverSlot(slot.index);
@@ -180,7 +180,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                   {slot.title}
                 </span>
                 {slot.isMain ? (
-                  <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#0b5c37] text-white shrink-0">
+                  <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#e58400] text-white shrink-0">
                     Main
                   </span>
                 ) : (
@@ -194,7 +194,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
               <div className="relative w-full h-32 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center group">
                 {isUploading ? (
                   <div className="flex flex-col items-center justify-center gap-1.5 p-3 text-center">
-                    <RefreshCw className="w-5 h-5 text-[#0b5c37] animate-spin" />
+                    <RefreshCw className="w-5 h-5 text-[#e58400] animate-spin" />
                     <span className="text-[10px] font-bold text-slate-900">Uploading...</span>
                     <span className="text-[9px] text-slate-500">Processing to storage</span>
                   </div>
@@ -214,7 +214,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                         className="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-900 text-[10px] font-bold shadow-sm transition-colors cursor-pointer flex items-center gap-1"
                         title="Replace this image"
                       >
-                        <RefreshCw className="w-3 h-3 text-[#0b5c37]" />
+                        <RefreshCw className="w-3 h-3 text-[#e58400]" />
                         <span>Replace</span>
                       </button>
                       <button
@@ -230,7 +230,7 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
 
                     {/* Quick Badge */}
                     <div className="absolute bottom-1.5 right-1.5 bg-white/95 border border-slate-200 text-slate-900 rounded px-1.5 py-0.5 text-[9px] font-mono pointer-events-none flex items-center gap-0.5">
-                      <CheckCircle2 className="w-2.5 h-2.5 text-[#0b5c37]" />
+                      <CheckCircle2 className="w-2.5 h-2.5 text-[#e58400]" />
                       <span>Ready</span>
                     </div>
                   </>
@@ -238,12 +238,12 @@ export const ProductImageGalleryEditor: React.FC<ProductImageGalleryEditorProps>
                   <button
                     type="button"
                     onClick={() => handleTriggerUpload(slot.index)}
-                    className="w-full h-full flex flex-col items-center justify-center gap-1 p-3 text-slate-500 hover:text-[#0b5c37] hover:bg-slate-100 transition-all cursor-pointer"
+                    className="w-full h-full flex flex-col items-center justify-center gap-1 p-3 text-slate-500 hover:text-[#e58400] hover:bg-slate-100 transition-all cursor-pointer"
                   >
-                    <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 group-hover:text-[#0b5c37] group-hover:border-emerald-300 transition-colors">
+                    <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 group-hover:text-[#e58400] group-hover:border-amber-300 transition-colors">
                       <Upload className="w-4 h-4" />
                     </div>
-                    <span className="text-[10px] font-bold text-slate-700 group-hover:text-[#0b5c37]">
+                    <span className="text-[10px] font-bold text-slate-700 group-hover:text-[#e58400]">
                       Choose Image
                     </span>
                     <span className="text-[9px] text-slate-500">JPG, PNG, WEBP &lt; 5MB</span>

@@ -115,10 +115,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 <div
                   className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 shadow-lg ${
                     isActive
-                      ? 'bg-[#0b5c37] text-white scale-105 shadow-emerald-900/25'
+                      ? 'bg-[#e58400] text-white scale-105 shadow-amber-900/25'
                       : isPlayPage
-                        ? 'bg-slate-800 text-white border border-slate-700 hover:bg-[#0b5c37]'
-                        : 'bg-slate-900 text-white border border-slate-800 hover:bg-[#0b5c37]'
+                        ? 'bg-[#2e3338] text-white border border-slate-700 hover:bg-[#e58400]'
+                        : 'bg-[#2e3338] text-white border border-[#1d2125] hover:bg-[#e58400]'
                   }`}
                 >
                   <IconComponent className={`w-5 h-5 stroke-[2.2] transition-transform ${isActive ? 'scale-110' : ''}`} />
@@ -127,8 +127,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   className={`text-[10px] font-bold mt-0.5 tracking-tight transition-colors ${
                     isActive
                       ? isPlayPage
-                        ? 'text-emerald-400'
-                        : 'text-[#0b5c37]'
+                        ? 'text-amber-400'
+                        : 'text-[#e58400]'
                       : isPlayPage
                         ? 'text-slate-400'
                         : 'text-slate-500'
@@ -152,15 +152,15 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   className={`w-5 h-5 stroke-[1.8] transition-all duration-200 ${
                     isActive
                       ? isPlayPage
-                        ? 'text-emerald-400 stroke-[2.3] scale-105'
-                        : 'text-[#0b5c37] stroke-[2.3] scale-105'
+                        ? 'text-amber-400 stroke-[2.3] scale-105'
+                        : 'text-[#e58400] stroke-[2.3] scale-105'
                       : isPlayPage
                         ? 'text-slate-400 hover:text-white'
                         : 'text-slate-500 hover:text-slate-800'
                   }`}
                 />
                 {item.badge !== null && (
-                  <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 bg-[#0b5c37] text-white font-black text-[9px] rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 bg-[#e58400] text-white font-black text-[9px] rounded-full flex items-center justify-center">
                     {item.badge}
                   </span>
                 )}
@@ -169,8 +169,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 className={`text-[10px] font-semibold tracking-tight transition-colors mt-0.5 ${
                   isActive
                     ? isPlayPage
-                      ? 'text-emerald-400 font-bold'
-                      : 'text-[#0b5c37] font-bold'
+                      ? 'text-amber-400 font-bold'
+                      : 'text-[#e58400] font-bold'
                     : isPlayPage
                       ? 'text-slate-400'
                       : 'text-slate-500'
@@ -181,7 +181,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               {isActive && (
                 <span
                   className={`absolute bottom-0 w-6 h-0.5 rounded-full ${
-                    isPlayPage ? 'bg-emerald-400' : 'bg-[#0b5c37]'
+                    isPlayPage ? 'bg-amber-400' : 'bg-[#e58400]'
                   }`}
                 />
               )}

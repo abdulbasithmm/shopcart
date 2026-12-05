@@ -98,7 +98,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                 <li className="pt-2">
                   <span className="text-[11px] text-slate-400">{t.footer.newsletter}:</span>
                   {subscribed ? (
-                    <div className="flex items-center gap-1 text-emerald-400 text-[11px] font-medium mt-1">
+                    <div className="flex items-center gap-1 text-amber-200 text-[11px] font-medium mt-1">
                       <Check className="w-3.5 h-3.5" /> {t.footer.subscribed}
                     </div>
                   ) : (
@@ -108,11 +108,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                         placeholder="Email address"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-slate-950 text-white placeholder:text-slate-500 border border-slate-700 rounded-md text-xs focus:outline-none focus:border-emerald-500"
+                        className="w-full px-2.5 py-1.5 bg-slate-950 text-white placeholder:text-slate-500 border border-slate-700 rounded-md text-xs focus:outline-none focus:border-amber-500"
                       />
                       <button
                         type="submit"
-                        className="px-3 py-1.5 bg-[#0b5c37] hover:bg-[#08482b] text-white rounded-md text-xs font-bold shrink-0 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 bg-[#e58400] hover:bg-[#c76f00] text-white rounded-md text-xs font-bold shrink-0 transition-colors cursor-pointer"
                       >
                         {t.footer.join}
                       </button>
@@ -127,7 +127,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <h4 className="font-bold text-white text-sm mb-3">{t.footer.makeMoneyWithUs}</h4>
               <ul className="space-y-2 text-slate-300">
                 <li>
-                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer text-emerald-300 font-semibold">
+                  <button onClick={() => onNavigate('contact')} className="hover:text-white hover:underline transition-colors text-left cursor-pointer text-amber-300 font-semibold">
                     Partner with Shopcart
                   </button>
                 </li>
@@ -178,7 +178,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                 <li className="pt-2 border-t border-slate-800 text-[11px] space-y-1 text-slate-300">
                   <p className="text-white font-semibold">{t.footer.supportDesk}:</p>
                   <p>
-                    <a href="tel:+918547515968" className="hover:text-emerald-300 text-white font-mono">
+                    <a href="tel:+918547515968" className="hover:text-amber-300 text-white font-mono">
                       +91 8547515968
                     </a>
                   </p>

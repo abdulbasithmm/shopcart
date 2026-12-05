@@ -13,8 +13,8 @@ export const AmazonLogo: React.FC<ShopCartLogoProps> = ({
 }) => {
   const isDarkText = variant === 'dark';
   const primaryTextColor = isDarkText ? '#0f172a' : '#ffffff';
-  const accentColor = isDarkText ? '#0b5c37' : '#34d399';
-  const swooshColor = isDarkText ? '#0b5c37' : '#34d399';
+  const accentColor = isDarkText ? '#e58400' : '#fbbf24';
+  const swooshColor = isDarkText ? '#e58400' : '#fbbf24';
   const subColor = isDarkText ? '#64748b' : '#94a3b8';
 
   const heightMap = {

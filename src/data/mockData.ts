@@ -59,7 +59,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Cider Cyan', hex: '#06b6d4' },
     ],
     visualType: 'earbuds',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['earbuds', 'wireless', 'boat', 'tws', 'audio', 'deals'],
   },
 
@@ -105,7 +105,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Rose Gold', hex: '#fb7185' },
     ],
     visualType: 'smartwatch',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['smartwatch', 'fitness', 'noise', 'calling', 'deals'],
   },
 
@@ -151,7 +151,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Slate Grey', hex: '#475569' },
     ],
     visualType: 'backpack',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['backpack', 'laptop-bag', 'safari', 'travel', 'deals'],
   },
 
@@ -198,7 +198,7 @@ export const PRODUCTS: Product[] = [
     ],
     sizes: ['UK 7', 'UK 8', 'UK 9', 'UK 10', 'UK 11'],
     visualType: 'shoes',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['shoes', 'sneakers', 'sparx', 'running', 'fashion', 'deals'],
   },
 
@@ -242,7 +242,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Polished Silver', hex: '#e2e8f0' },
     ],
     visualType: 'cooker',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['cooker', 'prestige', 'kitchen', 'home', 'deals'],
   },
 
@@ -286,7 +286,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Silky Black', hex: '#0f172a' },
     ],
     visualType: 'mobile',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['mobile', 'phone', 'oneplus', '5g', 'flagship'],
   },
 
@@ -331,7 +331,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Space Grey', hex: '#475569' },
     ],
     visualType: 'laptop',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['macbook', 'apple', 'laptop', 'electronics'],
   },
 
@@ -375,7 +375,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Silk White', hex: '#f8fafc' },
     ],
     visualType: 'blender',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['blender', 'philips', 'kitchen', 'smoothie', 'home'],
   },
 
@@ -418,7 +418,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Ochre Amber', hex: '#d97706' },
     ],
     visualType: 'chair',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['chair', 'armchair', 'furniture', 'home', 'velvet'],
   },
 
@@ -458,7 +458,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Natural', hex: '#fef3c7' },
     ],
     visualType: 'beauty',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['beauty', 'skincare', 'serum', 'glow'],
   },
 
@@ -499,7 +499,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Milky White', hex: '#f8fafc' },
     ],
     visualType: 'toys',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['toys', 'teddy', 'plush', 'kids'],
   },
 
@@ -539,7 +539,7 @@ export const PRODUCTS: Product[] = [
       { name: 'Classic Black White', hex: '#ffffff' },
     ],
     visualType: 'sports',
-    accentColor: '#0b5c37',
+    accentColor: '#e58400',
     tags: ['sports', 'football', 'soccer', 'fitness'],
   },
 ];

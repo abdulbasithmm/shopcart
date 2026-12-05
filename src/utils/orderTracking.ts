@@ -102,9 +102,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Out for Delivery',
         badgeLabel: 'Out for Delivery',
         color: 'amber',
-        bgClass: 'bg-emerald-50',
-        textClass: 'text-emerald-800',
-        borderClass: 'border-emerald-200',
+        bgClass: 'bg-amber-50',
+        textClass: 'text-amber-800',
+        borderClass: 'border-amber-300',
         description: 'Courier has loaded your package on the delivery vehicle.',
       };
     case 'delivered':
@@ -113,9 +113,9 @@ export function getStatusMeta(rawStatus?: string | null): StatusMeta {
         label: 'Delivered',
         badgeLabel: 'Delivered',
         color: 'emerald',
-        bgClass: 'bg-emerald-50',
-        textClass: 'text-[#0b5c37]',
-        borderClass: 'border-emerald-200',
+        bgClass: 'bg-amber-50',
+        textClass: 'text-[#e58400]',
+        borderClass: 'border-amber-300',
         description: 'Package handed to resident or left safely at delivery location.',
       };
     case 'cancelled':

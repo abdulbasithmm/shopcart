@@ -37,7 +37,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
 
     if (score <= 1) return { score: 1, text: 'Weak', color: 'bg-rose-500' };
     if (score === 2) return { score: 2, text: 'Medium', color: 'bg-amber-400' };
-    return { score: 3, text: 'Strong', color: 'bg-emerald-400' };
+    return { score: 3, text: 'Strong', color: 'bg-amber-200' };
   };
 
   const strength = getPasswordStrength();
@@ -81,15 +81,15 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
             onClick={() => onNavigate('home')}
             className="cursor-pointer inline-flex items-center gap-2 group mb-1"
           >
-            <div className="w-10 h-10 rounded-2xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md">
+            <div className="w-10 h-10 rounded-2xl bg-[#e58400] flex items-center justify-center text-white shadow-md">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Shop<span className="text-[#0b5c37]">cart</span>
+              Shop<span className="text-[#e58400]">cart</span>
             </span>
           </div>
 
-          <div className="w-12 h-12 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-center text-[#0b5c37] mx-auto">
+          <div className="w-12 h-12 bg-amber-50 border border-amber-300 rounded-2xl flex items-center justify-center text-[#e58400] mx-auto">
             <KeyRound className="w-6 h-6" />
           </div>
 
@@ -101,8 +101,8 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
 
         {isSuccess ? (
           <div className="space-y-4 text-center">
-            <div className="p-5 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-2">
-              <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto">
+            <div className="p-5 bg-amber-50 rounded-2xl border border-amber-300 space-y-2">
+              <div className="w-10 h-10 bg-amber-200 rounded-full flex items-center justify-center text-[#e58400] mx-auto">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <h3 className="text-sm font-bold text-slate-900">Password Successfully Reset</h3>
@@ -114,7 +114,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Sign In to Shop Cart</span>
               <ArrowRight className="w-4 h-4" />
@@ -133,7 +133,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
                   placeholder="At least 6 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full py-2.5 pl-9 pr-10 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono"
+                  className="w-full py-2.5 pl-9 pr-10 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30 font-mono"
                 />
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <button
@@ -168,7 +168,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
                   placeholder="Repeat new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37]/30 font-mono"
+                  className="w-full py-2.5 pl-9 pr-3 text-xs bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 rounded-xl focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400]/30 font-mono"
                 />
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -177,7 +177,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="w-full py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {isLoading ? (
                 <span>Updating Password...</span>
@@ -192,7 +192,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onNavigate
         )}
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
+          <ShieldCheck className="w-3.5 h-3.5 text-[#e58400]" />
           <span>Encrypted via Supabase Auth</span>
         </div>
       </div>

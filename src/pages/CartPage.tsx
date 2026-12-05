@@ -186,7 +186,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
                   onClick={() => onNavigate('shop')}
-                  className="px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl transition-colors inline-flex items-center gap-2 cursor-pointer"
+                  className="px-6 py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-sm rounded-xl transition-colors inline-flex items-center gap-2 cursor-pointer"
                 >
                   <span>Start Shopping</span>
                   <ArrowRight className="w-4 h-4" />
@@ -205,7 +205,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
               <div className="space-y-4 pt-6 border-t border-slate-200">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <Bookmark className="w-5 h-5 text-[#0b5c37]" />
+                    <Bookmark className="w-5 h-5 text-[#e58400]" />
                     <span>Saved for Later ({savedForLater.length})</span>
                   </h3>
                   <p className="text-xs text-slate-600">
@@ -235,12 +235,12 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                         />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#0b5c37]">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#e58400]">
                           {item.product.brand}
                         </span>
                         <h4
                           onClick={() => onNavigate('product', { productId: item.product.id })}
-                          className="text-xs font-bold text-slate-900 truncate hover:text-[#0b5c37] cursor-pointer"
+                          className="text-xs font-bold text-slate-900 truncate hover:text-[#e58400] cursor-pointer"
                         >
                           {item.product.name}
                         </h4>
@@ -250,7 +250,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                         <div className="flex items-center gap-2 mt-2">
                           <button
                             onClick={() => moveToCart(item)}
-                            className="px-2.5 py-1 bg-[#0b5c37] hover:bg-[#08482b] text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
+                            className="px-2.5 py-1 bg-[#e58400] hover:bg-[#c76f00] text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
                           >
                             Move to Cart
                           </button>
@@ -309,7 +309,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                       >
                         <ProductImage product={prod} size="sm" showBadge={false} />
                         {prod.originalPrice > prod.price && (
-                          <span className="absolute top-2 left-2 px-2 py-0.5 bg-white/95 border border-slate-200 text-[#0b5c37] text-[10px] font-bold rounded-md">
+                          <span className="absolute top-2 left-2 px-2 py-0.5 bg-white/95 border border-slate-200 text-[#e58400] text-[10px] font-bold rounded-md">
                             {Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)}% OFF
                           </span>
                         )}
@@ -320,7 +320,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                         </span>
                         <h4
                           onClick={() => onNavigate('product', { productId: prod.id })}
-                          className="text-xs font-bold text-slate-900 hover:text-[#0b5c37] cursor-pointer line-clamp-1 mt-0.5"
+                          className="text-xs font-bold text-slate-900 hover:text-[#e58400] cursor-pointer line-clamp-1 mt-0.5"
                         >
                           {prod.name}
                         </h4>
@@ -355,14 +355,14 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
               <div className="p-4 bg-white rounded-2xl border border-slate-200">
                 <div className="flex justify-between items-center text-xs font-semibold text-slate-600 mb-2">
                   <span className="flex items-center gap-1.5">
-                    <Truck className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                    <Truck className="w-4 h-4 text-[#e58400] shrink-0" />
                     {amountNeeded > 0 ? (
                       <span>
                         Add <strong className="text-slate-900">{formatPrice(amountNeeded)}</strong> more to unlock{' '}
-                        <strong className="text-[#0b5c37]">FREE Express Shipping</strong>
+                        <strong className="text-[#e58400]">FREE Express Shipping</strong>
                       </span>
                     ) : (
-                      <span className="text-[#0b5c37] font-bold flex items-center gap-1">
+                      <span className="text-[#e58400] font-bold flex items-center gap-1">
                         <Check className="w-4 h-4" />
                         Congratulations! You unlocked FREE Express Delivery!
                       </span>
@@ -372,7 +372,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                 </div>
                 <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
                   <div
-                    className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+                    className="bg-amber-500 h-full rounded-full transition-all duration-300"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
@@ -409,7 +409,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
 
                         <div className="space-y-1 flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                            <span className="font-bold uppercase tracking-wider text-[#0b5c37]">
+                            <span className="font-bold uppercase tracking-wider text-[#e58400]">
                               {item.product.brand}
                             </span>
                             {item.product.inStock && (
@@ -425,7 +425,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
 
                           <h3
                             onClick={() => onNavigate('product', { productId: item.product.id })}
-                            className="text-sm font-bold text-slate-900 hover:text-[#0b5c37] transition-colors cursor-pointer line-clamp-1"
+                            className="text-sm font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer line-clamp-1"
                           >
                             {item.product.name}
                           </h3>
@@ -565,7 +565,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                 </button>
 
                 <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37]" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#e58400]" />
                   <span>Safe &amp; Direct WhatsApp Ordering</span>
                 </div>
               </div>
@@ -575,7 +575,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4 mt-6">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                     <div className="flex items-center gap-2">
-                      <Bookmark className="w-5 h-5 text-[#0b5c37]" />
+                      <Bookmark className="w-5 h-5 text-[#e58400]" />
                       <h3 className="text-base font-bold text-slate-900">
                         Saved for Later ({savedForLater.length})
                       </h3>
@@ -608,12 +608,12 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                             />
                           </div>
                           <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#0b5c37]">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#e58400]">
                               {item.product.brand}
                             </span>
                             <h4
                               onClick={() => onNavigate('product', { productId: item.product.id })}
-                              className="text-xs font-bold text-slate-900 hover:text-[#0b5c37] cursor-pointer line-clamp-1"
+                              className="text-xs font-bold text-slate-900 hover:text-[#e58400] cursor-pointer line-clamp-1"
                             >
                               {item.product.name}
                             </h4>
@@ -628,7 +628,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                         <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
                           <button
                             onClick={() => moveToCart(item)}
-                            className="px-3.5 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                            className="px-3.5 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
                           >
                             Move to Cart
                           </button>
@@ -669,12 +669,12 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                     Have a Promo Code?
                   </label>
                   {coupon ? (
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-emerald-300 text-xs">
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-amber-300 text-xs">
                       <div className="flex items-center gap-2">
-                        <Tag className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <Tag className="w-4 h-4 text-[#e58400] shrink-0" />
                         <div>
                           <strong className="text-slate-900 font-bold">{coupon.code}</strong>
-                          <span className="block text-[11px] text-[#0b5c37]">
+                          <span className="block text-[11px] text-[#e58400]">
                             {coupon.description}
                           </span>
                         </div>
@@ -693,12 +693,12 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                         placeholder="e.g. SHOPCART10"
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value)}
-                        className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 rounded-xl uppercase tracking-wider font-mono focus:outline-none focus:border-[#0b5c37] transition-colors"
+                        className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 rounded-xl uppercase tracking-wider font-mono focus:outline-none focus:border-[#e58400] transition-colors"
                       />
                       <button
                         type="submit"
                         disabled={!couponInput.trim()}
-                        className="px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                        className="px-4 py-2.5 bg-[#e58400] hover:bg-[#c76f00] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
                       >
                         Apply
                       </button>
@@ -710,13 +710,13 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                       <span>Available:</span>
                       <button
                         onClick={() => handleQuickApply('SHOPCART10')}
-                        className="px-2 py-0.5 bg-slate-50 hover:bg-slate-100 text-[#0b5c37] font-mono font-bold rounded-md border border-slate-200 cursor-pointer transition-colors"
+                        className="px-2 py-0.5 bg-slate-50 hover:bg-slate-100 text-[#e58400] font-mono font-bold rounded-md border border-slate-200 cursor-pointer transition-colors"
                       >
                         SHOPCART10
                       </button>
                       <button
                         onClick={() => handleQuickApply('SAVE20')}
-                        className="px-2 py-0.5 bg-slate-50 hover:bg-slate-100 text-[#0b5c37] font-mono font-bold rounded-md border border-slate-200 cursor-pointer transition-colors"
+                        className="px-2 py-0.5 bg-slate-50 hover:bg-slate-100 text-[#e58400] font-mono font-bold rounded-md border border-slate-200 cursor-pointer transition-colors"
                       >
                         SAVE20
                       </button>
@@ -734,7 +734,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                   </div>
 
                   {discountAmount > 0 && (
-                    <div className="flex justify-between text-[#0b5c37] font-semibold">
+                    <div className="flex justify-between text-[#e58400] font-semibold">
                       <span className="flex items-center gap-1">
                         <Tag className="w-3.5 h-3.5" />
                         Discount ({coupon?.code})
@@ -747,7 +747,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                     <span>Estimated Shipping</span>
                     <span className="font-semibold tabular-nums text-slate-900">
                       {shippingFee === 0 ? (
-                        <strong className="text-[#0b5c37] font-bold">FREE</strong>
+                        <strong className="text-[#e58400] font-bold">FREE</strong>
                       ) : (
                         formatPrice(shippingFee)
                       )}
@@ -802,7 +802,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                   <div className="flex justify-between items-baseline pt-4 border-t border-slate-200 text-slate-900 font-extrabold text-base">
                     <span>{t.cart.orderTotal}</span>
                     <div className="text-right">
-                      <span className="text-2xl text-[#0b5c37] tabular-nums font-black block">
+                      <span className="text-2xl text-[#e58400] tabular-nums font-black block">
                         {formatPrice(total)}
                       </span>
                       <span className="text-[10px] text-slate-500 font-normal">
@@ -817,7 +817,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                 {/* Checkout CTA Button */}
                 <button
                   onClick={() => onNavigate('checkout')}
-                  className="w-full py-3.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 group cursor-pointer"
+                  className="w-full py-3.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 group cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>{t.cart.proceedToWhatsAppOrder}</span>
@@ -827,7 +827,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
                 {/* Trust Guarantees */}
                 <div className="space-y-2.5 pt-3 border-t border-slate-200">
                   <div className="flex items-center gap-2 text-xs text-slate-600">
-                    <ShieldCheck className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                    <ShieldCheck className="w-4 h-4 text-[#e58400] shrink-0" />
                     <span>{t.cart.sslEncrypted}</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-slate-600">

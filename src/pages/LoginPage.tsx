@@ -174,11 +174,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
             onClick={() => onNavigate('home')}
             className="cursor-pointer inline-flex items-center gap-2 group mb-1"
           >
-            <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-[#e58400] flex items-center justify-center text-white shadow-sm">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Shop<span className="text-[#0b5c37]">cart</span>
+              Shop<span className="text-[#e58400]">cart</span>
             </span>
           </div>
 
@@ -197,7 +197,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
         {/* Pending Checkout Context Banner */}
         {hasPendingCheckout && !isForgotPasswordMode && (
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs flex items-start gap-2.5 text-slate-600">
-            <ShoppingBag className="w-4 h-4 text-[#0b5c37] shrink-0 mt-0.5" />
+            <ShoppingBag className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold text-slate-900">Sign in to complete your order</p>
               <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
@@ -238,7 +238,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
               </div>
             </div>
             {resendSuccess ? (
-              <div className="flex items-center gap-1.5 text-[#0b5c37] font-semibold text-[11px] bg-emerald-50 border border-emerald-200 p-2 rounded-lg">
+              <div className="flex items-center gap-1.5 text-[#e58400] font-semibold text-[11px] bg-amber-50 border border-amber-300 p-2 rounded-lg">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Verification email resent! Please check your inbox or spam folder.</span>
               </div>
@@ -267,7 +267,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           <div className="space-y-4">
             {resetEmailSent ? (
               <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 text-center space-y-3">
-                <div className="w-10 h-10 bg-emerald-50 border border-emerald-300 rounded-full flex items-center justify-center text-[#0b5c37] mx-auto">
+                <div className="w-10 h-10 bg-amber-50 border border-amber-300 rounded-full flex items-center justify-center text-[#e58400] mx-auto">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div>
@@ -282,7 +282,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                     setIsForgotPasswordMode(false);
                     setResetEmailSent(false);
                   }}
-                  className="w-full min-h-[44px] px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] px-4 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
                 >
                   Back to Sign In
                 </button>
@@ -303,7 +303,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                       placeholder="you@example.com"
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
-                      className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                      className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400]"
                     />
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
@@ -320,7 +320,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                   <button
                     type="submit"
                     disabled={isSendingReset}
-                    className="flex-1 min-h-[44px] py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 min-h-[44px] py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {isSendingReset ? (
                       <span>Sending Link...</span>
@@ -369,7 +369,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                     placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400]"
                   />
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -396,7 +396,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full min-h-[44px] py-2.5 pl-10 pr-11 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] font-mono"
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-11 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400] font-mono"
                   />
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <button
@@ -416,7 +416,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-200 bg-slate-50 accent-[#0b5c37] cursor-pointer"
+                    className="w-4 h-4 rounded border-slate-200 bg-slate-50 accent-[#e58400] cursor-pointer"
                   />
                   <span>Remember this session</span>
                 </label>
@@ -452,7 +452,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
         </div>
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 text-center">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
+          <ShieldCheck className="w-3.5 h-3.5 text-[#e58400] shrink-0" />
           <span>Protected by encrypted Supabase authentication</span>
         </div>
       </div>

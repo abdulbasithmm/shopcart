@@ -108,7 +108,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('home')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#0b5c37] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#e58400] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Home className="w-3.5 h-3.5" />
               <span>{t.nav.home}</span>
@@ -116,7 +116,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('categories')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#0b5c37] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#e58400] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <LayoutGrid className="w-3.5 h-3.5" />
               <span>{t.nav.categories}</span>
@@ -124,7 +124,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('shop')}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#0b5c37] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-[#e58400] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>{t.common.shopNow}</span>
@@ -138,10 +138,10 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
             onClick={() => onNavigate('cart')}
             className="relative px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <ShoppingCart className="w-3.5 h-3.5 text-[#0b5c37]" />
+            <ShoppingCart className="w-3.5 h-3.5 text-[#e58400]" />
             <span>{t.nav.cart}</span>
             {cartCount > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0b5c37] text-white text-[10px] font-extrabold flex items-center justify-center">
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#e58400] text-white text-[10px] font-extrabold flex items-center justify-center">
                 {cartCount > 99 ? '99+' : cartCount}
               </span>
             )}
@@ -151,7 +151,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
             onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
             className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <UserIcon className="w-3.5 h-3.5 text-[#0b5c37]" />
+            <UserIcon className="w-3.5 h-3.5 text-[#e58400]" />
             <span>{isAuthenticated && user ? user.name.split(' ')[0] : t.nav.account}</span>
           </button>
         </div>
@@ -164,7 +164,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
       <div className="min-h-[calc(100dvh-3.5rem)] md:min-h-screen bg-black md:bg-slate-50 flex flex-col">
         {desktopNavBar}
         <div className="flex-1 flex flex-col items-center justify-center gap-3 px-4">
-          <Loader2 className="w-7 h-7 animate-spin text-emerald-400 md:text-[#0b5c37]" />
+          <Loader2 className="w-7 h-7 animate-spin text-amber-200 md:text-[#e58400]" />
           <p className="text-sm text-slate-300 md:text-slate-600 font-medium">{t.common.loading}</p>
         </div>
       </div>
@@ -177,7 +177,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
         {desktopNavBar}
         <div className="flex-1 flex items-center justify-center py-12 px-4">
           <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-4">
-            <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0b5c37] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#e58400] flex items-center justify-center mx-auto">
               <Film className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-bold text-slate-900">{t.videos.emptyTitle}</h1>
@@ -185,7 +185,7 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('shop')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] text-white text-sm font-bold rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#e58400] hover:bg-[#c76f00] text-white text-sm font-bold rounded-lg transition-colors cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
               <span>{t.common.shopNow}</span>

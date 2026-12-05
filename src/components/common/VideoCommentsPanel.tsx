@@ -158,7 +158,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
     >
       <div className="flex items-center justify-between">
         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-          <MessageSquare className="w-3.5 h-3.5 text-[#0b5c37]" />
+          <MessageSquare className="w-3.5 h-3.5 text-[#e58400]" />
           <span>Customer Comments</span>
         </h4>
         <span className="text-xs font-semibold text-slate-500 tabular-nums">
@@ -177,13 +177,13 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
               maxLength={500}
               disabled={isSubmitting || migrationPending}
               placeholder="Ask a question or share your thoughts on this product..."
-              className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] focus:ring-1 focus:ring-[#0b5c37] resize-none disabled:opacity-60"
+              className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400] focus:ring-1 focus:ring-[#e58400] resize-none disabled:opacity-60"
             />
             <button
               type="submit"
               disabled={isSubmitting || migrationPending || !draft.trim()}
               aria-label="Post comment"
-              className="shrink-0 min-h-[38px] px-3.5 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="shrink-0 min-h-[38px] px-3.5 py-2 rounded-lg bg-[#e58400] hover:bg-[#c76f00] disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               {isSubmitting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -209,7 +209,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
           <button
             type="button"
             onClick={onRequireSignIn}
-            className="shrink-0 px-3 py-1.5 rounded-md bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold transition-colors cursor-pointer"
+            className="shrink-0 px-3 py-1.5 rounded-md bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold transition-colors cursor-pointer"
           >
             Sign In
           </button>
@@ -219,7 +219,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
       {/* Comments Feed */}
       {isLoading ? (
         <div className="py-4 flex items-center justify-center gap-2 text-xs text-slate-500">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0b5c37]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#e58400]" />
           <span>Loading comments...</span>
         </div>
       ) : migrationPending ? (

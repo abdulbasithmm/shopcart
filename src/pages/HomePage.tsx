@@ -198,7 +198,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     allProducts[0];
 
   return (
-    <div className="bg-slate-50 text-white space-y-6 sm:space-y-8 pb-4 sm:pb-8 selection:bg-[#0b5c37] selection:text-white w-full max-w-full overflow-x-hidden">
+    <div className="bg-slate-50 text-white space-y-6 sm:space-y-8 pb-4 sm:pb-8 selection:bg-[#e58400] selection:text-white w-full max-w-full overflow-x-hidden">
       {/* --------------------------------------------------------------------- */}
       {/* 1. HERO BANNER + VALUE PROPOSITION FEATURE BAR (FULL-WIDTH GROUP)     */}
       {/* --------------------------------------------------------------------- */}
@@ -250,7 +250,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       <h1 className="text-2xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
                         {t.home.heroSlide1TitleTop}
                       </h1>
-                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#0b5c37] tracking-tight leading-none">
+                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#e58400] tracking-tight leading-none">
                         {t.home.heroSlide1TitleAccent}
                       </div>
                     </div>
@@ -262,7 +262,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     <div className="flex items-center gap-3 flex-wrap">
                       <button
                         onClick={() => onNavigate('shop')}
-                        className="px-6 py-2.5 min-h-[42px] bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
+                        className="px-6 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
                       >
                         <span>{t.common.shopNow}</span>
                         <ArrowRight className="w-4 h-4" />
@@ -277,21 +277,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
                     <div className="pt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-slate-600 font-semibold border-t border-slate-200">
                       <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#0b5c37] flex items-center justify-center text-[10px] shrink-0">
+                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#e58400] flex items-center justify-center text-[10px] shrink-0">
                           <Percent className="w-3 h-3 stroke-[2.5]" />
                         </div>
                         <span>{t.home.heroBadgePrices}</span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#0b5c37] flex items-center justify-center text-[10px] shrink-0">
+                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#e58400] flex items-center justify-center text-[10px] shrink-0">
                           <Check className="w-3 h-3 stroke-[3]" />
                         </div>
                         <span>{t.home.heroBadgeOriginal}</span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#0b5c37] flex items-center justify-center text-[10px] shrink-0">
+                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#e58400] flex items-center justify-center text-[10px] shrink-0">
                           <RotateCcw className="w-3 h-3 stroke-[2.5]" />
                         </div>
                         <span>{t.home.heroBadgeReturns}</span>
@@ -353,7 +353,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 {/* SLIDE 1 */}
                 <div className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 xl:gap-14 items-center">
                   <div className="lg:col-span-6 xl:col-span-5 space-y-4 sm:space-y-5 z-10 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 text-[#0b5c37] rounded-md text-xs font-bold uppercase tracking-wider">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 text-[#e58400] rounded-md text-xs font-bold uppercase tracking-wider">
                       <Zap className="w-3.5 h-3.5 fill-current" />
                       <span>{t.home.heroSlide2Badge}</span>
                     </div>
@@ -362,7 +362,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       <h2 className="text-2xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
                         {t.home.heroSlide2TitleTop}
                       </h2>
-                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#0b5c37] tracking-tight leading-none">
+                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#e58400] tracking-tight leading-none">
                         {t.home.heroSlide2TitleAccent}
                       </div>
                     </div>
@@ -374,7 +374,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     <div className="flex items-center gap-3 flex-wrap">
                       <button
                         onClick={() => onNavigate('shop', { category: 'Electronics' })}
-                        className="px-6 py-2.5 min-h-[42px] bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
+                        className="px-6 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
                       >
                         <span>{t.home.heroSlide2PrimaryCta}</span>
                         <ArrowRight className="w-4 h-4" />
@@ -389,15 +389,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
                     <div className="pt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-slate-600 font-semibold border-t border-slate-200">
                       <div className="flex items-center gap-1.5">
-                        <Truck className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <Truck className="w-4 h-4 text-[#e58400] shrink-0" />
                         <span>{t.home.pillarFastDeliveryTitle}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Award className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <Award className="w-4 h-4 text-[#e58400] shrink-0" />
                         <span>1-Yr Warranty</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <ShieldCheck className="w-4 h-4 text-[#e58400] shrink-0" />
                         <span>{t.home.heroBadgeOriginal}</span>
                       </div>
                     </div>
@@ -415,10 +415,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                               <ProductImage product={slide1Left} size="sm" showBadge={false} className="!h-full" />
                             </div>
                             <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
                                 {slide1Left.name}
                               </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
                                 {formatPrice(slide1Left.price)}
                               </span>
                             </div>
@@ -434,10 +434,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                               <ProductImage product={slide1Right} size="sm" showBadge={false} className="!h-full" />
                             </div>
                             <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
                                 {slide1Right.name}
                               </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
                                 {formatPrice(slide1Right.price)}
                               </span>
                             </div>
@@ -446,7 +446,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       </div>
                     ) : (
                       <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 p-6 sm:p-8 text-center space-y-2">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0b5c37] flex items-center justify-center mx-auto">
+                        <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#e58400] flex items-center justify-center mx-auto">
                           <MessageCircle className="w-6 h-6" />
                         </div>
                         <p className="text-sm font-extrabold text-slate-900">{t.shop.emptyCatalogTitle}</p>
@@ -468,7 +468,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       <h2 className="text-2xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
                         {t.home.heroSlide3TitleTop}
                       </h2>
-                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#0b5c37] tracking-tight leading-none">
+                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#e58400] tracking-tight leading-none">
                         {t.home.heroSlide3TitleAccent}
                       </div>
                     </div>
@@ -480,7 +480,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     <div className="flex items-center gap-3 flex-wrap">
                       <button
                         onClick={() => onNavigate('shop', { category: 'Home & Kitchen' })}
-                        className="px-6 py-2.5 min-h-[42px] bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
+                        className="px-6 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
                       >
                         <span>{t.home.heroSlide3PrimaryCta}</span>
                         <ArrowRight className="w-4 h-4" />
@@ -495,15 +495,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
                     <div className="pt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-slate-600 font-semibold border-t border-slate-200">
                       <div className="flex items-center gap-1.5">
-                        <Check className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <Check className="w-4 h-4 text-[#e58400] shrink-0" />
                         <span>Food-Grade Safe</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <RotateCcw className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <RotateCcw className="w-4 h-4 text-[#e58400] shrink-0" />
                         <span>10-Day Exchange</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Percent className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                        <Percent className="w-4 h-4 text-[#e58400] shrink-0" />
                         <span>Special Bundles</span>
                       </div>
                     </div>
@@ -521,10 +521,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                               <ProductImage product={slide2Left} size="sm" showBadge={false} className="!h-full" />
                             </div>
                             <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
                                 {slide2Left.name}
                               </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
                                 {formatPrice(slide2Left.price)}
                               </span>
                             </div>
@@ -540,10 +540,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                               <ProductImage product={slide2Right} size="sm" showBadge={false} className="!h-full" />
                             </div>
                             <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] line-clamp-1">
+                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
                                 {slide2Right.name}
                               </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#0b5c37]">
+                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
                                 {formatPrice(slide2Right.price)}
                               </span>
                             </div>
@@ -582,7 +582,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     onClick={() => setHeroSlide(idx)}
                     className={`transition-all duration-300 rounded-full cursor-pointer ${
                       heroSlide === idx
-                        ? 'w-7 h-2.5 bg-emerald-400'
+                        ? 'w-7 h-2.5 bg-amber-200'
                         : 'w-2.5 h-2.5 bg-slate-200 hover:bg-slate-400'
                     }`}
                     aria-label={`Go to slide ${idx + 1}`}
@@ -607,7 +607,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <ScrollReveal animation="fade-up" delay={50} className="w-full px-3 sm:px-6 lg:px-10 xl:px-14">
           <div className="bg-white rounded-xl border border-slate-200 px-3 py-3 sm:px-5 sm:py-4 lg:px-6 lg:py-4 grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-3 sm:gap-x-5 sm:gap-y-4 lg:gap-6 lg:divide-x divide-slate-200 items-center">
             <div className="flex items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-              <div className="text-[#0b5c37] shrink-0 mt-0.5 sm:mt-0">
+              <div className="text-[#e58400] shrink-0 mt-0.5 sm:mt-0">
                 <Truck className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 stroke-[1.8]" />
               </div>
               <div className="min-w-0">
@@ -617,7 +617,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </div>
 
             <div className="flex items-start sm:items-center gap-2 sm:gap-3 lg:pl-6 min-w-0">
-              <div className="text-[#0b5c37] shrink-0 mt-0.5 sm:mt-0">
+              <div className="text-[#e58400] shrink-0 mt-0.5 sm:mt-0">
                 <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 stroke-[1.8]" />
               </div>
               <div className="min-w-0">
@@ -627,7 +627,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </div>
 
             <div className="flex items-start sm:items-center gap-2 sm:gap-3 lg:pl-6 min-w-0">
-              <div className="text-[#0b5c37] shrink-0 mt-0.5 sm:mt-0">
+              <div className="text-[#e58400] shrink-0 mt-0.5 sm:mt-0">
                 <Award className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 stroke-[1.8]" />
               </div>
               <div className="min-w-0">
@@ -637,7 +637,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             </div>
 
             <div className="flex items-start sm:items-center gap-2 sm:gap-3 lg:pl-6 min-w-0">
-              <div className="text-[#0b5c37] shrink-0 mt-0.5 sm:mt-0">
+              <div className="text-[#e58400] shrink-0 mt-0.5 sm:mt-0">
                 <Headphones className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 stroke-[1.8]" />
               </div>
               <div className="min-w-0">
@@ -659,7 +659,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.shopByCategory}</h2>
               <button
                 onClick={() => onNavigate('categories')}
-                className="text-xs sm:text-sm font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs sm:text-sm font-bold text-[#e58400] hover:text-[#c76f00] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>{t.home.seeAll}</span>
                 <span>&rarr;</span>
@@ -680,7 +680,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => onNavigate('shop', { category: cat.name })}
-                    className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full bg-white border border-slate-200 flex items-center justify-center p-0 group-hover:scale-105 group-hover:border-[#0b5c37] transition-all duration-200 cursor-pointer overflow-hidden"
+                    className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full bg-white border border-slate-200 flex items-center justify-center p-0 group-hover:scale-105 group-hover:border-[#e58400] transition-all duration-200 cursor-pointer overflow-hidden"
                   >
                     <ProductImage
                       product={cat.sampleProduct}
@@ -692,7 +692,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => onNavigate('shop', { category: cat.name })}
-                    className="text-xs font-semibold text-slate-700 group-hover:text-[#0b5c37] transition-colors leading-tight line-clamp-2 cursor-pointer"
+                    className="text-xs font-semibold text-slate-700 group-hover:text-[#e58400] transition-colors leading-tight line-clamp-2 cursor-pointer"
                   >
                     {cat.name}
                   </button>
@@ -736,7 +736,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
               <button
                 onClick={() => onNavigate('shop')}
-                className="text-xs sm:text-sm font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs sm:text-sm font-bold text-[#e58400] hover:text-[#c76f00] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>{t.home.seeAll}</span>
                 <span>&rarr;</span>
@@ -804,7 +804,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                         )}
                       </div>
 
-                      <h3 className="text-xs font-semibold text-slate-900 line-clamp-2 group-hover:text-[#0b5c37] transition-colors leading-snug">
+                      <h3 className="text-xs font-semibold text-slate-900 line-clamp-2 group-hover:text-[#e58400] transition-colors leading-snug">
                         {deal.name}
                       </h3>
 
@@ -832,7 +832,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     <button
                       onClick={(e) => handleAddToCart(e, deal)}
                       disabled={!deal.inStock}
-                      className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-200 disabled:opacity-50 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      className="py-2 bg-[#2e3338] hover:bg-[#1d2125] text-white disabled:opacity-50 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <ShoppingBag className="w-3 h-3 shrink-0" />
                       <span className="truncate">{t.common.addToCart}</span>
@@ -841,7 +841,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       onClick={(e) => handleBuyNowOnWhatsApp(e, deal)}
                       disabled={!deal.inStock}
                       title={t.common.buyNowOnWhatsApp}
-                      className="py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white disabled:opacity-50 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      className="py-2 bg-[#e58400] hover:bg-[#c76f00] text-white disabled:opacity-50 rounded text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <MessageCircle className="w-3 h-3 shrink-0" />
                       <span className="truncate">WhatsApp</span>
@@ -862,14 +862,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           <ScrollReveal animation="fade-in" className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
-                <Film className="w-5 h-5 text-[#0b5c37]" />
+                <Film className="w-5 h-5 text-[#e58400]" />
                 <span>{t.home.demoVideosTitle}</span>
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">{t.home.demoVideosSubtitle}</p>
             </div>
             <button
               onClick={() => onNavigate('play')}
-              className="text-xs sm:text-sm font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+              className="text-xs sm:text-sm font-bold text-[#e58400] hover:text-[#c76f00] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
             >
               <span>{t.home.watchAllVideos}</span>
               <span>&rarr;</span>
@@ -893,7 +893,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               <p className="text-sm font-bold text-slate-900">{t.home.noVideosYet}</p>
               <button
                 onClick={() => onNavigate('play')}
-                className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
                 <span>{t.home.watchAllVideos}</span>
@@ -922,7 +922,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
                     shop cart
                   </span>
-                  <span className="text-xl sm:text-2xl font-bold text-[#0b5c37] tracking-tight italic">
+                  <span className="text-xl sm:text-2xl font-bold text-[#e58400] tracking-tight italic">
                     plus
                   </span>
                 </div>
@@ -939,7 +939,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 <div>
                   <button
                     onClick={() => onNavigate('shop')}
-                    className="px-5 py-2.5 min-h-[42px] bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs sm:text-sm rounded-md transition-colors cursor-pointer"
+                    className="px-5 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md transition-colors cursor-pointer"
                   >
                     {t.home.membershipCta}
                   </button>
@@ -959,17 +959,17 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                         <span className="text-[10px] font-bold text-slate-900">shop cart</span>
                         <span className="text-[8px] font-mono bg-slate-50 text-slate-900 px-1 rounded">express</span>
                       </div>
-                      <div className="h-1 bg-[#0b5c37] w-12 rounded" />
+                      <div className="h-1 bg-[#e58400] w-12 rounded" />
                     </div>
                   </div>
 
                   <div
                     onClick={() => onNavigate('play')}
-                    className="w-48 sm:w-56 aspect-[16/10] bg-slate-50 rounded-xl p-3 border border-slate-200 hover:border-[#0b5c37] shadow-xl flex flex-col justify-between overflow-hidden relative cursor-pointer group transition-colors"
+                    className="w-48 sm:w-56 aspect-[16/10] bg-slate-50 rounded-xl p-3 border border-slate-200 hover:border-[#e58400] shadow-xl flex flex-col justify-between overflow-hidden relative cursor-pointer group transition-colors"
                   >
                     <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-bold text-[#0b5c37]">ShopCart Play</span>
-                      <Film className="w-3.5 h-3.5 text-[#0b5c37]" />
+                      <span className="text-[10px] font-bold text-[#e58400]">ShopCart Play</span>
+                      <Film className="w-3.5 h-3.5 text-[#e58400]" />
                     </div>
                     <div className="text-left space-y-0.5">
                       <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 tracking-tight">
@@ -981,8 +981,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                           : t.home.demoVideosSubtitle}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#0b5c37]">
-                      <Play className="w-3 h-3 fill-emerald-400" />
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#e58400]">
+                      <Play className="w-3 h-3 fill-amber-200" />
                       <span>{t.home.watchAllVideos}</span>
                     </div>
                   </div>
@@ -992,19 +992,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
             <div className="bg-white border-t border-slate-200 py-3 px-3 sm:px-6 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 text-xs font-semibold text-slate-600">
               <div className="flex items-center justify-center gap-2">
-                <Truck className="w-4 h-4 text-[#0b5c37]" />
+                <Truck className="w-4 h-4 text-[#e58400]" />
                 <span>{t.home.membershipBenefitDelivery}</span>
               </div>
               <div className="flex items-center justify-center gap-2">
-                <Play className="w-4 h-4 text-[#0b5c37]" />
+                <Play className="w-4 h-4 text-[#e58400]" />
                 <span>{t.home.membershipBenefitVideos}</span>
               </div>
               <div className="flex items-center justify-center gap-2">
-                <Tag className="w-4 h-4 text-[#0b5c37]" />
+                <Tag className="w-4 h-4 text-[#e58400]" />
                 <span>{t.home.membershipBenefitDeals}</span>
               </div>
               <div className="flex items-center justify-center gap-2">
-                <Headphones className="w-4 h-4 text-[#0b5c37]" />
+                <Headphones className="w-4 h-4 text-[#e58400]" />
                 <span>{t.home.membershipBenefitSupport}</span>
               </div>
             </div>
@@ -1021,7 +1021,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.featuredBestSellers}</h2>
             <button
               onClick={() => onNavigate('shop')}
-              className="text-xs sm:text-sm font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs sm:text-sm font-bold text-[#e58400] hover:text-[#c76f00] hover:underline flex items-center gap-1 cursor-pointer"
             >
               <span>{t.home.exploreFullCatalog}</span>
               <span>&rarr;</span>
@@ -1077,7 +1077,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">
                         {prod.brand}
                       </span>
-                      <h3 className="text-xs sm:text-sm font-semibold text-slate-900 line-clamp-2 group-hover:text-[#0b5c37] transition-colors leading-snug">
+                      <h3 className="text-xs sm:text-sm font-semibold text-slate-900 line-clamp-2 group-hover:text-[#e58400] transition-colors leading-snug">
                         {prod.name}
                       </h3>
 
@@ -1116,7 +1116,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     <button
                       onClick={(e) => handleAddToCart(e, prod)}
                       disabled={!prod.inStock}
-                      className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-200 disabled:opacity-50 text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2 bg-[#2e3338] hover:bg-[#1d2125] text-white disabled:opacity-50 text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{t.common.addToCart}</span>
@@ -1125,7 +1125,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       onClick={(e) => handleBuyNowOnWhatsApp(e, prod)}
                       disabled={!prod.inStock}
                       title={t.common.buyNowOnWhatsApp}
-                      className="w-full py-2 bg-[#0b5c37] hover:bg-[#08482b] text-white disabled:opacity-50 text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2 bg-[#e58400] hover:bg-[#c76f00] text-white disabled:opacity-50 text-[11px] sm:text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">WhatsApp</span>

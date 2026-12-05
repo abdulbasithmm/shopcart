@@ -115,7 +115,7 @@ const COUNTRIES = [
 
 const DARK_INPUT_BASE =
   'w-full px-3.5 py-2.5 min-h-[44px] text-sm text-slate-900 placeholder:text-slate-400 bg-slate-50 border rounded-xl transition-colors focus:outline-none focus:ring-2';
-const DARK_INPUT_NORMAL = 'border-slate-200 focus:border-[#0b5c37] focus:ring-[#0b5c37]/20';
+const DARK_INPUT_NORMAL = 'border-slate-200 focus:border-[#e58400] focus:ring-[#e58400]/20';
 const DARK_INPUT_ERROR = 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20 bg-rose-50';
 
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({
@@ -733,7 +733,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     return (
       <div className="min-h-[75vh] bg-slate-50 flex items-center justify-center px-3 sm:px-4 py-10 sm:py-16 w-full max-w-full overflow-x-hidden">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-200 text-[#0b5c37] flex items-center justify-center mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-200 text-[#e58400] flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
           </div>
 
@@ -799,12 +799,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-8 space-y-6">
             {/* Status Header */}
             <div className="text-center space-y-3">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-300 text-[#0b5c37] flex items-center justify-center mx-auto">
+              <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-300 text-[#e58400] flex items-center justify-center mx-auto">
                 <MessageCircle className="w-8 h-8" />
               </div>
 
               <div className="space-y-1.5">
-                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0b5c37]">
+                <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#e58400]">
                   Direct WhatsApp Checkout
                 </p>
 
@@ -824,7 +824,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <MessageCircle className="w-4 h-4 text-[#0b5c37]" />
+                    <MessageCircle className="w-4 h-4 text-[#e58400]" />
                     <span>Didn&apos;t see WhatsApp open?</span>
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
@@ -841,7 +841,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   href={whatsappHandoff.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 py-3.5 px-5 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2"
+                  className="flex-1 py-3.5 px-5 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Open WhatsApp ({WHATSAPP_BUSINESS_DISPLAY})</span>
@@ -855,7 +855,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 >
                   {copiedMessage ? (
                     <>
-                      <Check className="w-4 h-4 text-[#0b5c37]" />
+                      <Check className="w-4 h-4 text-[#e58400]" />
                       <span>Copied Message</span>
                     </>
                   ) : (
@@ -872,7 +872,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#0b5c37]" />
+                  <MapPin className="w-3.5 h-3.5 text-[#e58400]" />
                   <span>Customer &amp; Delivery Address</span>
                 </h3>
                 <div className="space-y-1 text-slate-600">
@@ -913,7 +913,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <h3 className="font-bold text-slate-900 uppercase font-mono text-[11px] tracking-wider flex items-center gap-1.5">
-                  <ShoppingBag className="w-3.5 h-3.5 text-[#0b5c37]" />
+                  <ShoppingBag className="w-3.5 h-3.5 text-[#e58400]" />
                   <span>Price Summary</span>
                 </h3>
                 <div className="space-y-1.5 text-slate-600">
@@ -924,7 +924,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </span>
                   </div>
                   {whatsappHandoff.discountAmount > 0 && (
-                    <div className="flex justify-between text-[#0b5c37] font-semibold">
+                    <div className="flex justify-between text-[#e58400] font-semibold">
                       <span>Discount:</span>
                       <span className="tabular-nums">-{formatPrice(whatsappHandoff.discountAmount)}</span>
                     </div>
@@ -945,7 +945,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   )}
                   <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-black text-slate-900">
                     <span>Final Total:</span>
-                    <span className="text-[#0b5c37] tabular-nums">
+                    <span className="text-[#e58400] tabular-nums">
                       {formatPrice(whatsappHandoff.totalAmount)}
                     </span>
                   </div>
@@ -1008,7 +1008,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   }
                   onNavigate('shop');
                 }}
-                className="flex-1 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="flex-1 py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <span>Done · Continue Shopping</span>
                 <ChevronRight className="w-4 h-4" />
@@ -1037,7 +1037,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
           <div className="flex flex-col sm:flex-row gap-3 justify-center items-center pt-2">
             <button
               onClick={() => onNavigate('shop')}
-              className="w-full sm:w-auto px-6 py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              className="w-full sm:w-auto px-6 py-3 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
             >
               Explore Catalog
             </button>
@@ -1079,12 +1079,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#0b5c37]">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#e58400]">
                 Shopcart WhatsApp Checkout
               </span>
               <span className="text-xs text-slate-500">·</span>
               <span className="text-xs text-slate-600 flex items-center gap-1">
-                <Lock className="w-3 h-3 text-[#0b5c37]" /> Signed in as {user?.email}
+                <Lock className="w-3 h-3 text-[#e58400]" /> Signed in as {user?.email}
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
@@ -1244,7 +1244,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
 
                 {user && (
-                  <span className="text-[11px] font-medium text-[#0b5c37] flex items-center gap-1.5 self-start sm:self-auto">
+                  <span className="text-[11px] font-medium text-[#e58400] flex items-center gap-1.5 self-start sm:self-auto">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Profile Sync Active</span>
                   </span>
@@ -1267,17 +1267,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                           onClick={() => void handleSelectSavedAddress(addr, false)}
                           className={`p-3.5 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between gap-2 ${
                             isSelected
-                              ? 'border-[#0b5c37] bg-slate-100'
+                              ? 'border-[#e58400] bg-slate-100'
                               : 'border-slate-200 bg-slate-50 hover:border-slate-400'
                           }`}
                         >
                           <div>
                             <div className="flex items-center justify-between mb-1.5">
                               <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                                <MapPin className="w-3.5 h-3.5 text-[#0b5c37]" />
+                                <MapPin className="w-3.5 h-3.5 text-[#e58400]" />
                                 <span>{addr.label || 'Home'}</span>
                                 {addr.isDefault && (
-                                  <span className="text-[10px] text-[#0b5c37] font-semibold">
+                                  <span className="text-[10px] text-[#e58400] font-semibold">
                                     · Default
                                   </span>
                                 )}
@@ -1287,7 +1287,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                                 name="savedAddressSelect"
                                 checked={isSelected}
                                 onChange={() => void handleSelectSavedAddress(addr, false)}
-                                className="accent-[#0b5c37] cursor-pointer"
+                                className="accent-[#e58400] cursor-pointer"
                               />
                             </div>
                             <p className="text-white/90 font-medium truncate">
@@ -1325,7 +1325,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       onClick={handleSelectNewAddress}
                       className={`p-3.5 rounded-xl border border-dashed text-xs cursor-pointer transition-all flex flex-col items-center justify-center min-h-[100px] text-center ${
                         selectedAddressId === 'new'
-                          ? 'border-[#0b5c37] bg-slate-100 text-slate-900'
+                          ? 'border-[#e58400] bg-slate-100 text-slate-900'
                           : 'border-slate-200 bg-slate-50 hover:border-slate-400 text-slate-600'
                       }`}
                     >
@@ -1566,7 +1566,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                             showPinError
                               ? DARK_INPUT_ERROR
                               : isPostalCodeValid
-                                ? 'border-[#0b5c37] focus:border-[#0b5c37] focus:ring-[#0b5c37]/20'
+                                ? 'border-[#e58400] focus:border-[#e58400] focus:ring-[#e58400]/20'
                                 : DARK_INPUT_NORMAL
                           }`}
                         />
@@ -1575,7 +1575,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                             <AlertCircle className="w-3 h-3 shrink-0" /> {errors.pinCode?.message}
                           </p>
                         ) : isPostalCodeValid ? (
-                          <p className="mt-1 text-[11px] text-[#0b5c37] font-medium flex items-center gap-1">
+                          <p className="mt-1 text-[11px] text-[#e58400] font-medium flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 shrink-0" />{' '}
                             {isIndiaSelected ? 'Valid 6-digit PIN code' : 'Valid postal code'}
                           </p>
@@ -1622,10 +1622,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         type="checkbox"
                         checked={saveAddressToProfile}
                         onChange={(e) => setSaveAddressToProfile(e.target.checked)}
-                        className="w-4 h-4 rounded bg-slate-50 border-slate-200 accent-[#0b5c37] cursor-pointer"
+                        className="w-4 h-4 rounded bg-slate-50 border-slate-200 accent-[#e58400] cursor-pointer"
                       />
                       <span className="font-medium flex items-center gap-1.5 text-slate-900">
-                        <Bookmark className="w-3.5 h-3.5 text-[#0b5c37]" />
+                        <Bookmark className="w-3.5 h-3.5 text-[#e58400]" />
                         <span>{t.checkout.saveAddressToProfile}</span>
                       </span>
                     </label>
@@ -1639,7 +1639,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       {isSavingAddressNow ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Save className="w-3.5 h-3.5 text-[#0b5c37]" />
+                        <Save className="w-3.5 h-3.5 text-[#e58400]" />
                       )}
                       <span>{editingAddressId ? 'Update Saved Address' : 'Save Address Now'}</span>
                     </button>
@@ -1660,7 +1660,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     <p className="text-xs text-slate-600">{t.checkout.whatsappCheckoutSubtitle}</p>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono font-semibold text-[#0b5c37] flex items-center gap-1.5 self-start sm:self-auto">
+                <span className="text-[11px] font-mono font-semibold text-[#e58400] flex items-center gap-1.5 self-start sm:self-auto">
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>Direct WhatsApp Order</span>
                 </span>
@@ -1669,7 +1669,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0b5c37] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-300 text-[#e58400] flex items-center justify-center shrink-0">
                       <MessageCircle className="w-5 h-5" />
                     </div>
                     <div>
@@ -1686,7 +1686,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider">
                       {t.checkout.payableTotal}:
                     </span>
-                    <span className="text-base font-black text-[#0b5c37] font-mono tabular-nums">
+                    <span className="text-base font-black text-[#e58400] font-mono tabular-nums">
                       {formatPrice(finalPayableTotal)}
                     </span>
                   </div>
@@ -1716,7 +1716,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     type="submit"
                     disabled={!canPlaceOrder}
                     aria-busy={isSubmitting}
-                    className="w-full min-h-[48px] py-3.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full min-h-[48px] py-3.5 bg-[#e58400] hover:bg-[#c76f00] disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {isSubmitting ? (
                       <>
@@ -1836,15 +1836,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             {/* Coupons & Vouchers */}
             <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                <Tag className="w-4 h-4 text-[#0b5c37]" />
+                <Tag className="w-4 h-4 text-[#e58400]" />
                 <span>Coupon Code / Voucher</span>
               </div>
 
               {coupon ? (
-                <div className="bg-slate-50 border border-emerald-300 rounded-xl p-3 flex items-center justify-between text-xs">
+                <div className="bg-slate-50 border border-amber-300 rounded-xl p-3 flex items-center justify-between text-xs">
                   <div>
                     <span className="font-mono font-bold text-slate-900">{coupon.code}</span>
-                    <span className="text-[#0b5c37] text-[11px] ml-2">(-{formatPrice(discountAmount)})</span>
+                    <span className="text-[#e58400] text-[11px] ml-2">(-{formatPrice(discountAmount)})</span>
                   </div>
                   <button
                     type="button"
@@ -1862,13 +1862,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value)}
                     placeholder="e.g. SHOPCART10"
-                    className="flex-1 px-3 py-2.5 text-xs uppercase bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] font-mono"
+                    className="flex-1 px-3 py-2.5 text-xs uppercase bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400] font-mono"
                   />
                   <button
                     type="button"
                     onClick={handleApplyCoupon}
                     disabled={isApplyingCoupon || !couponInput.trim()}
-                    className="px-4 py-2.5 bg-[#0b5c37] hover:bg-[#08482b] disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                    className="px-4 py-2.5 bg-[#e58400] hover:bg-[#c76f00] disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer"
                   >
                     Apply
                   </button>
@@ -1879,7 +1879,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             {/* Order Summary & Grand Total */}
             <section className="w-full max-w-full bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4">
               <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
-                <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-[#0b5c37] font-bold text-xs flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-[#e58400] font-bold text-xs flex items-center justify-center">
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div>
@@ -1898,7 +1898,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
                 {discountAmount > 0 && (
                   <>
-                    <div className="flex justify-between items-center text-[#0b5c37] font-semibold">
+                    <div className="flex justify-between items-center text-[#e58400] font-semibold">
                       <span>Discount Savings</span>
                       <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
                     </div>
@@ -1917,7 +1917,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   <span>Delivery Charges</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
                     {computedShippingFee === 0 ? (
-                      <span className="text-[#0b5c37] font-bold">FREE</span>
+                      <span className="text-[#e58400] font-bold">FREE</span>
                     ) : (
                       formatPrice(computedShippingFee)
                     )}
@@ -1966,7 +1966,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         : 'Includes product prices & delivery · INR (₹)'}
                     </span>
                   </div>
-                  <span className="text-2xl font-black text-[#0b5c37] tabular-nums">
+                  <span className="text-2xl font-black text-[#e58400] tabular-nums">
                     {formatPrice(finalPayableTotal)}
                   </span>
                 </div>
@@ -1974,7 +1974,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#0b5c37]" />
+                  <ShieldCheck className="w-4 h-4 text-[#e58400]" />
                   <span>Direct WhatsApp Support</span>
                 </div>
                 <div className="flex items-center gap-1.5">

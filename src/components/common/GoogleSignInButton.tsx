@@ -24,7 +24,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       className={`w-full py-3 px-4 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-55 disabled:cursor-not-allowed text-slate-800 border border-slate-300 hover:border-slate-400 rounded-xl text-sm font-semibold transition-all flex items-center justify-center gap-3 cursor-pointer shadow-xs ${className}`}
     >
       {isLoading ? (
-        <Loader2 className="w-4 h-4 animate-spin text-[#0b5c37]" />
+        <Loader2 className="w-4 h-4 animate-spin text-[#e58400]" />
       ) : (
         <svg
           className="w-4 h-4 shrink-0"

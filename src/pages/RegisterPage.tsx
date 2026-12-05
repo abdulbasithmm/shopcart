@@ -79,7 +79,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
 
     if (score <= 1) return { score: 1, text: 'Weak', color: 'bg-rose-500' };
     if (score === 2) return { score: 2, text: 'Medium', color: 'bg-amber-500' };
-    return { score: 3, text: 'Strong', color: 'bg-emerald-500' };
+    return { score: 3, text: 'Strong', color: 'bg-amber-500' };
   };
 
   const strength = getPasswordStrength();
@@ -183,11 +183,11 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
             onClick={() => onNavigate('home')}
             className="cursor-pointer inline-flex items-center gap-2 group mb-1"
           >
-            <div className="w-10 h-10 rounded-xl bg-[#0b5c37] flex items-center justify-center text-white shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-[#e58400] flex items-center justify-center text-white shadow-sm">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Shop<span className="text-[#0b5c37]">cart</span>
+              Shop<span className="text-[#e58400]">cart</span>
             </span>
           </div>
 
@@ -216,7 +216,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
         {/* Awaiting Email Verification Screen */}
         {awaitingVerification ? (
           <div className="space-y-4 text-center">
-            <div className="w-16 h-16 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center text-[#0b5c37] mx-auto">
+            <div className="w-16 h-16 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center text-[#e58400] mx-auto">
               <Inbox className="w-8 h-8" />
             </div>
 
@@ -233,7 +233,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
 
             <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-left text-xs text-slate-600 space-y-1.5">
               <div className="flex items-center gap-2 font-semibold text-slate-900">
-                <CheckCircle2 className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#e58400] shrink-0" />
                 <span>Next steps:</span>
               </div>
               <ul className="list-disc list-inside text-[11px] space-y-1 text-slate-600 pl-1">
@@ -244,7 +244,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
             </div>
 
             {resendDone ? (
-              <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-[#0b5c37] text-xs font-semibold">
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[#e58400] text-xs font-semibold">
                 New confirmation email dispatched to your inbox.
               </div>
             ) : (
@@ -268,7 +268,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="w-full min-h-[46px] py-3 bg-[#0b5c37] hover:bg-[#08482b] text-white font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Proceed to Sign In</span>
               <ArrowRight className="w-4 h-4" />
@@ -304,7 +304,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                     placeholder="e.g. Aarav Sharma"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400]"
                   />
                   <UserIcon className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -324,7 +324,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                     placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37]"
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400]"
                   />
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -341,7 +341,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                     placeholder="At least 6 characters"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full min-h-[44px] py-2.5 pl-10 pr-11 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] font-mono"
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-11 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400] font-mono"
                   />
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <button
@@ -377,7 +377,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                     placeholder="Repeat password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0b5c37] font-mono"
+                    className="w-full min-h-[44px] py-2.5 pl-10 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400] font-mono"
                   />
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
@@ -389,7 +389,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                   id="terms"
                   checked={agreeTerms}
                   onChange={(e) => setAgreeTerms(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 rounded border-slate-200 bg-slate-50 accent-[#0b5c37] cursor-pointer"
+                  className="w-4 h-4 mt-0.5 rounded border-slate-200 bg-slate-50 accent-[#e58400] cursor-pointer"
                 />
                 <label htmlFor="terms" className="text-xs text-slate-600 leading-tight cursor-pointer py-0.5">
                   I agree to the <span className="text-slate-900 font-semibold underline">Terms of Service</span> and{' '}
@@ -429,7 +429,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
         )}
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 text-center">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#0b5c37] shrink-0" />
+          <ShieldCheck className="w-3.5 h-3.5 text-[#e58400] shrink-0" />
           <span>Protected by encrypted Supabase authentication</span>
         </div>
       </div>

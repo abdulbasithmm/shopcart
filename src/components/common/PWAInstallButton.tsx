@@ -15,7 +15,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
   if (isInstalled) {
     if (justInstalled) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-[#0b5c37] bg-emerald-50 border border-emerald-200 rounded-full">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-[#e58400] bg-amber-50 border border-amber-300 rounded-full">
           <CheckCircle2 className="w-3.5 h-3.5" /> Installed
         </span>
       );
@@ -44,9 +44,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
         <button
           onClick={handleInstallClick}
           title="Install ShopCart App on your device"
-          className={`group flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0b5c37] bg-emerald-50 hover:bg-emerald-100/80 hover:text-[#08482b] border border-emerald-200 rounded-lg transition-all duration-200 cursor-pointer ${className}`}
+          className={`group flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#e58400] bg-amber-50 hover:bg-amber-200/80 hover:text-[#c76f00] border border-amber-300 rounded-lg transition-all duration-200 cursor-pointer ${className}`}
         >
-          <Smartphone className="w-3.5 h-3.5 text-[#0b5c37] group-hover:scale-110 transition-transform" />
+          <Smartphone className="w-3.5 h-3.5 text-[#e58400] group-hover:scale-110 transition-transform" />
           <span className="font-semibold">{label}</span>
         </button>
       )}
@@ -54,7 +54,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
       {variant === 'compact' && (
         <button
           onClick={handleInstallClick}
-          className={`flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-semibold text-white bg-[#0b5c37] hover:bg-[#08482b] rounded-xl shadow-xs transition-colors cursor-pointer ${className}`}
+          className={`flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-semibold text-white bg-[#e58400] hover:bg-[#c76f00] rounded-xl shadow-xs transition-colors cursor-pointer ${className}`}
         >
           <Download className="w-4 h-4" />
           <span>Install ShopCart App</span>
@@ -64,17 +64,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
       {variant === 'banner' && (
         <div className={`flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-white border border-slate-200 text-slate-900 rounded-2xl shadow-sm ${className}`}>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#0b5c37] shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-center text-[#e58400] shrink-0">
               <Smartphone className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#0b5c37]">ShopCart App</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#e58400]">ShopCart App</p>
               <p className="text-sm font-semibold text-slate-900">Install our fast app for instant WhatsApp ordering</p>
             </div>
           </div>
           <button
             onClick={handleInstallClick}
-            className="w-full sm:w-auto px-4 py-2 text-xs font-bold text-white bg-[#0b5c37] hover:bg-[#08482b] rounded-xl transition-all shadow-xs shrink-0 cursor-pointer"
+            className="w-full sm:w-auto px-4 py-2 text-xs font-bold text-white bg-[#e58400] hover:bg-[#c76f00] rounded-xl transition-all shadow-xs shrink-0 cursor-pointer"
           >
             Install Free
           </button>
@@ -84,7 +84,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
       {variant === 'footer' && (
         <button
           onClick={handleInstallClick}
-          className={`flex items-center gap-2 text-xs font-medium text-slate-300 hover:text-emerald-400 transition-colors cursor-pointer ${className}`}
+          className={`flex items-center gap-2 text-xs font-medium text-slate-300 hover:text-amber-200 transition-colors cursor-pointer ${className}`}
         >
           <Download className="w-3.5 h-3.5" />
           <span>Install ShopCart Progressive Web App</span>
@@ -103,7 +103,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
             </button>
 
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#0b5c37] flex items-center justify-center text-white shadow-md">
+              <div className="w-12 h-12 rounded-2xl bg-[#e58400] flex items-center justify-center text-white shadow-md">
                 <Smartphone className="w-6 h-6" />
               </div>
               <div>
@@ -131,7 +131,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <div className="p-1 rounded-md bg-white border border-slate-200 text-[#0b5c37] shrink-0">
+                  <div className="p-1 rounded-md bg-white border border-slate-200 text-[#e58400] shrink-0">
                     <CheckCircle2 className="w-4 h-4" />
                   </div>
                   <p>
@@ -154,7 +154,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
 
             <button
               onClick={() => setShowIOSModal(false)}
-              className="mt-5 w-full py-2.5 text-xs font-bold text-white bg-[#0b5c37] hover:bg-[#08482b] rounded-xl transition-colors shadow-sm cursor-pointer"
+              className="mt-5 w-full py-2.5 text-xs font-bold text-white bg-[#e58400] hover:bg-[#c76f00] rounded-xl transition-colors shadow-sm cursor-pointer"
             >
               Got it, thanks!
             </button>

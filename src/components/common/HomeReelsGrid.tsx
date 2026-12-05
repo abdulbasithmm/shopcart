@@ -70,7 +70,7 @@ const HomeReelCard: React.FC<{
       type="button"
       onClick={() => onOpenReel(video.id)}
       aria-label={`Watch reel: ${video.title}`}
-      className="group relative w-full aspect-[9/16] rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/80 shadow-xs text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-offset-2"
+      className="group relative w-full aspect-[9/16] rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/80 shadow-xs text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-offset-2"
     >
       {coverImage ? (
         <img
@@ -100,7 +100,7 @@ const HomeReelCard: React.FC<{
 
       {/* Clean Shopcart Play Affordance — zero YouTube/platform branding */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#0b5c37]/92 group-hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+        <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#e58400]/92 group-hover:bg-[#c76f00] text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
           <Play className="w-5 h-5 sm:w-6 sm:h-6 fill-white ml-0.5" />
         </span>
       </div>
@@ -112,7 +112,7 @@ const HomeReelCard: React.FC<{
         </p>
         <div className="flex items-center justify-between gap-2 text-[11px] text-white/90">
           {linkedProduct ? (
-            <span className="font-bold text-emerald-300 tabular-nums truncate">
+            <span className="font-bold text-amber-300 tabular-nums truncate">
               {formatPrice(linkedProduct.price)}
             </span>
           ) : (

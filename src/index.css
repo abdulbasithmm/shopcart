@@ -9,8 +9,10 @@
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #94a3b8;
-  --brand-primary: #0b5c37;
-  --brand-primary-hover: #08482b;
+  --brand-primary: #e58400;
+  --brand-primary-hover: #c76f00;
+  --brand-charcoal: #2e3338;
+  --brand-charcoal-hover: #1d2125;
   color-scheme: light;
 }
 
