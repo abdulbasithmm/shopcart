@@ -827,8 +827,11 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
+  const isYouTubeVideo = parsed.provider === 'youtube';
+
   // 4. Clean Hosted Video Embeds (YouTube, Vimeo, Cloudflare Stream, Mux, Bunny Stream, Dailymotion, Streamable)
-  //    Standard unmodified iframe with honest Replay bar (never fakes native timeline/volume/download controls).
+  //    YouTube embeds render strictly as the unmodified standard YouTube iframe (no Shopcart Replay bar or profile chrome),
+  //    preserving YouTube's native Play/Pause, Timeline, Captions, Volume, and Fullscreen controls.
   if (!isActivated || !isVisible || !isActive) {
     return (
       <div
@@ -867,11 +870,15 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   }
 
   return (
-    <div ref={containerRef} className={`w-full bg-white ${className}`}>
-      <div className={`relative w-full ${aspectClass} bg-white overflow-hidden`}>
+    <div ref={containerRef} className={`w-full ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'} ${className}`}>
+      <div className={`relative w-full ${aspectClass} ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'} overflow-hidden`}>
         {!iframeLoaded && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
-            <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+          <div
+            className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 ${
+              isYouTubeVideo ? 'bg-slate-950 text-white/80' : 'bg-white text-slate-600'
+            }`}
+          >
+            <Loader2 className={`w-6 h-6 animate-spin ${isYouTubeVideo ? 'text-white' : 'text-[#0b5c37]'}`} />
             <span className="text-xs font-medium">Loading video...</span>
           </div>
         )}
@@ -881,29 +888,31 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           src={parsed.playUrl}
           title={title}
           loading="lazy"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => setIframeLoaded(true)}
           onError={() => setMediaError(true)}
-          className="w-full h-full border-0 block bg-white"
+          className={`w-full h-full border-0 block ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'}`}
         />
       </div>
 
-      <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-        <span className="inline-flex items-center gap-1 truncate font-medium">
-          <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
-          <span>External player</span>
-        </span>
-        <button
-          type="button"
-          onClick={handleReplayEmbed}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer shrink-0"
-        >
-          <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
-          <span>Replay</span>
-        </button>
-      </div>
+      {!isYouTubeVideo && (
+        <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1 truncate font-medium">
+            <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>External player</span>
+          </span>
+          <button
+            type="button"
+            onClick={handleReplayEmbed}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
+            <span>Replay</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

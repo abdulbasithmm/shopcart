@@ -35,6 +35,7 @@ export type VideoAspectHint = 'vertical' | 'landscape' | 'embed';
 export interface ParsedCleanVideoSuccess {
   valid: true;
   kind: CleanVideoKind;
+  provider?: 'youtube';
   embedSupported: boolean;
   allowDownload?: boolean;
   isNativeHosted?: boolean;
@@ -546,33 +547,35 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     }
   }
 
-  // 12. YouTube & YouTube Shorts (privacy-enhanced embed)
+  // 12. YouTube & YouTube Shorts (standard YouTube embed format with native controls)
   if (
     host === 'youtube.com' ||
     host === 'www.youtube.com' ||
     host === 'm.youtube.com' ||
     host === 'youtu.be' ||
-    host === 'www.youtube-nocookie.com'
+    host === 'www.youtube-nocookie.com' ||
+    host === 'youtube-nocookie.com'
   ) {
     let ytId = '';
-    const isShorts = pathname.startsWith('/shorts/');
+    const isShorts = /^\/shorts\/[A-Za-z0-9_-]{11}(?:\/|$)/i.test(pathname);
     if (host === 'youtu.be') {
       ytId = pathname.split('/').filter(Boolean)[0] || '';
     } else if (pathname.startsWith('/watch')) {
       ytId = parsed.searchParams.get('v') || '';
     } else {
-      const m = pathname.match(/^\/(?:embed|shorts)\/([A-Za-z0-9_-]{11})/);
+      const m = pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/i);
       if (m && m[1]) ytId = m[1];
     }
     if (/^[A-Za-z0-9_-]{11}$/.test(ytId)) {
       return {
         valid: true,
         kind: 'embed',
+        provider: 'youtube',
         embedSupported: true,
         canonicalUrl: isShorts
           ? `https://www.youtube.com/shorts/${ytId}`
           : `https://www.youtube.com/watch?v=${ytId}`,
-        playUrl: `https://www.youtube-nocookie.com/embed/${ytId}?rel=0&modestbranding=1&playsinline=1&iv_load_policy=3`,
+        playUrl: `https://www.youtube.com/embed/${ytId}?controls=1&fs=1&playsinline=1&rel=0`,
         providerLabel: isShorts ? 'YouTube Shorts' : 'YouTube Video',
         aspect: isShorts ? 'vertical' : 'landscape',
         shortcode: ytId,

@@ -5470,16 +5470,17 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       host === 'www.youtube.com' ||
       host === 'm.youtube.com' ||
       host === 'youtu.be' ||
-      host === 'www.youtube-nocookie.com'
+      host === 'www.youtube-nocookie.com' ||
+      host === 'youtube-nocookie.com'
     ) {
       let ytId = '';
-      const isShorts = pathname.startsWith('/shorts/');
+      const isShorts = /^\/shorts\/[A-Za-z0-9_-]{11}(?:\/|$)/i.test(pathname);
       if (host === 'youtu.be') {
         ytId = pathname.split('/').filter(Boolean)[0] || '';
       } else if (pathname.startsWith('/watch')) {
         ytId = parsed.searchParams.get('v') || '';
       } else {
-        const m = pathname.match(/^\/(?:embed|shorts)\/([A-Za-z0-9_-]{11})/);
+        const m = pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/i);
         if (m && m[1]) ytId = m[1];
       }
       if (/^[A-Za-z0-9_-]{11}$/.test(ytId)) {
