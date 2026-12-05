@@ -5296,7 +5296,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     ) {
       return {
         valid: false,
-        error: 'Direct file uploads and data/blob URLs are not allowed. Paste a public video URL from a supported platform.',
+        error: 'Data or blob URLs cannot be saved directly. Upload an MP4 video or paste a public HTTP(S) video URL.',
       };
     }
 
@@ -5408,8 +5408,11 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       return { valid: true, kind: 'unsupported_embed', canonicalUrl: parsed.toString() };
     }
 
-    // 6. Direct HTML5 Videos & CDNs
-    if (DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
+    // 6. Shopcart Native Hosted Videos (Supabase Storage 'product-videos') & Direct HTML5 Videos
+    const isSupabaseProductVideo =
+      host.endsWith('.supabase.co') &&
+      /^\/storage\/v1\/object\/(?:public|sign)\/product-videos\/.+/i.test(pathname);
+    if (isSupabaseProductVideo || DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
       return { valid: true, kind: 'direct', canonicalUrl: parsed.toString() };
     }
 
@@ -6722,12 +6725,230 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
     }
   });
 
-  // Video file uploads are intentionally disabled — store only hosted video URLs and metadata.
-  app.post('/api/admin/videos/upload', async (_req: Request, res: Response) => {
-    return res.status(410).json({
-      error: 'Direct video file uploads to storage are disabled. Please paste a hosted direct video URL (.mp4, .webm) or supported clean embed URL.',
-      code: 'VIDEO_UPLOAD_DISABLED',
-    });
+  // Helper: validate video binary magic bytes (MP4/MOV 'ftyp'/'moov'/'mdat' or WebM EBML header)
+  const hasValidVideoMagicBytes = (buf: Buffer, mime: string): boolean => {
+    if (!buf || buf.length < 12) return false;
+    if (mime === 'video/webm') {
+      return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+    }
+    // ISO Base Media File Format (MP4 / QuickTime MOV): box type at bytes 4..7
+    const boxType = buf.subarray(4, 8).toString('ascii');
+    return ['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip', 'pnot'].includes(boxType);
+  };
+
+  const ALLOWED_VIDEO_UPLOAD_MIMES: Record<string, string> = {
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+  };
+  const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (Supabase Storage bucket limit)
+
+  const ensureProductVideosBucket = async () => {
+    if (!activeSupabaseAdmin) return;
+    try {
+      const { data: buckets } = await activeSupabaseAdmin.storage.listBuckets();
+      const exists = Array.isArray(buckets) && buckets.some((b: any) => b.id === 'product-videos');
+      if (!exists) {
+        await activeSupabaseAdmin.storage.createBucket('product-videos', {
+          public: true,
+          fileSizeLimit: MAX_VIDEO_UPLOAD_BYTES,
+          allowedMimeTypes: Object.keys(ALLOWED_VIDEO_UPLOAD_MIMES),
+        });
+      }
+    } catch (bucketErr) {
+      console.warn('Could not auto-verify product-videos bucket:', bucketErr);
+    }
+  };
+
+  // Step 1 for large MP4 uploads (up to 50 MB, Vercel-safe): issue a Supabase Storage signed upload URL
+  // or authorize a direct admin RLS upload path when service_role is not configured in local dev.
+  app.post('/api/admin/videos/upload-url', async (req: Request, res: Response) => {
+    try {
+      const storageClient = activeSupabaseAdmin || (req as any).adminSupabase;
+      if (!storageClient) {
+        return res.status(503).json({
+          success: false,
+          error: 'Supabase Storage is not configured on the server.',
+        });
+      }
+
+      const { fileName, contentType, fileSize } = req.body || {};
+      const normalizedMime = String(contentType || '').toLowerCase().trim();
+      const mappedExt = ALLOWED_VIDEO_UPLOAD_MIMES[normalizedMime];
+      if (!mappedExt) {
+        return res.status(400).json({
+          success: false,
+          error: `Unsupported video format "${normalizedMime || 'unknown'}". Upload an MP4 (recommended), WebM, or MOV video.`,
+        });
+      }
+
+      const numericSize = Number(fileSize);
+      if (!Number.isFinite(numericSize) || numericSize <= 0 || numericSize > MAX_VIDEO_UPLOAD_BYTES) {
+        return res.status(400).json({
+          success: false,
+          error: 'Video file size must be between 1 byte and 50 MB.',
+        });
+      }
+
+      const safeBase = String(fileName || 'video')
+        .replace(/\.[^.]+$/, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 36) || 'product-video';
+      const randomSuffix = crypto.randomBytes(6).toString('hex');
+      const objectPath = `videos/${Date.now()}-${safeBase}-${randomSuffix}.${mappedExt}`;
+
+      await ensureProductVideosBucket();
+
+      const { data: pubData } = storageClient.storage
+        .from('product-videos')
+        .getPublicUrl(objectPath);
+      const publicUrl = pubData?.publicUrl || '';
+      if (!publicUrl) {
+        return res.status(500).json({
+          success: false,
+          error: 'Could not resolve Supabase Storage public URL for product-videos.',
+        });
+      }
+
+      // Preferred path: signed upload URL via service_role (bypasses Vercel 4.5 MB API payload limit)
+      if (activeSupabaseAdmin) {
+        const { data: signedData, error: signedErr } = await activeSupabaseAdmin.storage
+          .from('product-videos')
+          .createSignedUploadUrl(objectPath);
+
+        if (!signedErr && signedData?.signedUrl && signedData?.token) {
+          return res.json({
+            success: true,
+            mode: 'signed',
+            bucket: 'product-videos',
+            path: objectPath,
+            token: signedData.token,
+            signedUrl: signedData.signedUrl,
+            publicUrl,
+            contentType: normalizedMime,
+            maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+          });
+        }
+      }
+
+      // Fallback path when service_role is absent (e.g. local preview): client uploads directly
+      // using the verified admin's Supabase JWT against storage.objects RLS ('product-videos' + is_admin()).
+      return res.json({
+        success: true,
+        mode: 'client_rls',
+        bucket: 'product-videos',
+        path: objectPath,
+        publicUrl,
+        contentType: normalizedMime,
+        maxBytes: MAX_VIDEO_UPLOAD_BYTES,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Unexpected error preparing video upload.',
+      });
+    }
+  });
+
+  // Direct API upload endpoint for small MP4/WebM/MOV files (<= 4 MB) with binary header verification
+  app.post('/api/admin/videos/upload', async (req: Request, res: Response) => {
+    try {
+      const storageClient = activeSupabaseAdmin || (req as any).adminSupabase;
+      if (!storageClient) {
+        return res.status(503).json({
+          success: false,
+          error: 'Supabase Storage is not configured on the server.',
+        });
+      }
+
+      const { fileName, contentType, base64Data } = req.body || {};
+      const normalizedMime = String(contentType || '').toLowerCase().trim();
+      const mappedExt = ALLOWED_VIDEO_UPLOAD_MIMES[normalizedMime];
+      if (!mappedExt) {
+        return res.status(400).json({
+          success: false,
+          error: `Unsupported video format "${normalizedMime || 'unknown'}". Only MP4, WebM, and MOV videos are allowed.`,
+        });
+      }
+
+      if (typeof base64Data !== 'string' || !base64Data.trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'Video payload is required. For files over 4 MB, use /api/admin/videos/upload-url.',
+        });
+      }
+
+      const rawBase64 = base64Data.replace(/^data:video\/[a-zA-Z0-9+.-]+;base64,/i, '').trim();
+      const fileBuffer = Buffer.from(rawBase64, 'base64');
+      const maxDirectApiBytes = 4 * 1024 * 1024; // 4 MB safe serverless limit
+      if (!fileBuffer.length || fileBuffer.length > maxDirectApiBytes) {
+        return res.status(400).json({
+          success: false,
+          error: 'Direct API upload supports files up to 4 MB. Use signed storage upload (/api/admin/videos/upload-url) for files up to 50 MB.',
+        });
+      }
+
+      if (!hasValidVideoMagicBytes(fileBuffer, normalizedMime)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid video file signature. Please upload a valid MP4, WebM, or MOV video file.',
+        });
+      }
+
+      await ensureProductVideosBucket();
+
+      const safeBase = String(fileName || 'video')
+        .replace(/\.[^.]+$/, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 36) || 'product-video';
+      const objectPath = `videos/${Date.now()}-${safeBase}-${crypto.randomBytes(6).toString('hex')}.${mappedExt}`;
+
+      const { data: uploaded, error: uploadErr } = await storageClient.storage
+        .from('product-videos')
+        .upload(objectPath, fileBuffer, {
+          cacheControl: '3600',
+          upsert: false,
+          contentType: normalizedMime,
+        });
+
+      if (uploadErr || !uploaded?.path) {
+        const msg = uploadErr?.message || 'Failed to upload video to Supabase Storage.';
+        return res.status(500).json({
+          success: false,
+          error: msg.toLowerCase().includes('bucket')
+            ? "Supabase Storage bucket 'product-videos' is missing. Run supabase/product_videos_complete_migration.sql in Supabase SQL Editor and retry."
+            : msg,
+        });
+      }
+
+      const { data: pubData } = storageClient.storage
+        .from('product-videos')
+        .getPublicUrl(uploaded.path);
+
+      if (!pubData?.publicUrl) {
+        return res.status(500).json({
+          success: false,
+          error: 'Video uploaded but public URL could not be resolved.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        url: pubData.publicUrl,
+        path: uploaded.path,
+        contentType: normalizedMime,
+        size: fileBuffer.length,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Unexpected error uploading video.',
+      });
+    }
   });
 
   // ===========================================================================

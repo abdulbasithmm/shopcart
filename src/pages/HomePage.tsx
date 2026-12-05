@@ -16,10 +16,8 @@ import {
   ShoppingBag,
   Sparkles,
   Zap,
-  Heart,
   Film,
   MessageCircle,
-  MessageSquare,
 } from 'lucide-react';
 import { Product, PageView, VideoItem, CartItem } from '../types';
 import { fetchProducts } from '../services/productService';
@@ -902,136 +900,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Vertical Scrollable Reels Feed (Mobile-first + Desktop Centered) */}
-              <div
-                className={
-                  demoVideos.length > 1
-                    ? 'lg:col-span-7 flex justify-center'
-                    : 'lg:col-span-12 flex justify-center'
-                }
-              >
-                <ReelsFeed
-                  videos={demoVideos}
-                  products={allProducts}
-                  onVideosChange={setDemoVideos}
-                  onNavigate={onNavigate}
-                  activeIndex={homeReelIdx}
-                  onActiveIndexChange={setHomeReelIdx}
-                  variant="homepage"
-                />
-              </div>
-
-              {/* Responsive Desktop Up-Next Reels Rail */}
-              {demoVideos.length > 1 && (
-                <aside className="hidden lg:block lg:col-span-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      Up Next Reels
-                    </h3>
-                    <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                      {demoVideos.length} videos
-                    </span>
-                  </div>
-
-                  <div className="space-y-2.5 max-h-[760px] overflow-y-auto pr-1">
-                    {demoVideos.map((video, idx) => {
-                      const isActive = idx === homeReelIdx;
-                      const itemProduct =
-                        video.product ||
-                        (video.productId
-                          ? allProducts.find((p) => p.id === video.productId)
-                          : undefined);
-                      const previewThumb =
-                        video.thumbnailUrl ||
-                        itemProduct?.image ||
-                        itemProduct?.images?.[0] ||
-                        null;
-                      const itemDiscount =
-                        itemProduct &&
-                        itemProduct.originalPrice > itemProduct.price &&
-                        itemProduct.originalPrice > 0
-                          ? Math.round(
-                              ((itemProduct.originalPrice - itemProduct.price) /
-                                itemProduct.originalPrice) *
-                                100
-                            )
-                          : 0;
-
-                      return (
-                        <button
-                          key={video.id}
-                          type="button"
-                          onClick={() => setHomeReelIdx(idx)}
-                          className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
-                            isActive
-                              ? 'bg-white border-[#0b5c37] ring-1 ring-[#0b5c37]/20 shadow-xs'
-                              : 'bg-white border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="relative w-14 aspect-[9/16] rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center">
-                            {previewThumb ? (
-                              <img
-                                src={previewThumb}
-                                alt={video.title}
-                                loading="lazy"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Film className="w-5 h-5 text-slate-400" />
-                            )}
-                            <span className="absolute inset-0 bg-slate-950/20 flex items-center justify-center">
-                              <Play
-                                className={`w-4 h-4 ${
-                                  isActive
-                                    ? 'text-white fill-white'
-                                    : 'text-white/90 fill-white/80'
-                                }`}
-                              />
-                            </span>
-                          </div>
-
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <p className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                              {video.title}
-                            </p>
-
-                            {itemProduct && (
-                              <div className="flex items-baseline gap-1.5 flex-wrap">
-                                <span className="text-xs font-extrabold text-slate-900 tabular-nums">
-                                  {formatPrice(itemProduct.price)}
-                                </span>
-                                {itemProduct.originalPrice > itemProduct.price && (
-                                  <span className="text-[11px] text-slate-500 line-through tabular-nums">
-                                    {formatPrice(itemProduct.originalPrice)}
-                                  </span>
-                                )}
-                                {itemDiscount > 0 && (
-                                  <span className="text-[11px] font-bold text-[#0b5c37] tabular-nums">
-                                    {itemDiscount}% off
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            <div className="flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
-                              <span className="inline-flex items-center gap-1">
-                                <Heart className="w-3 h-3" />
-                                {video.likesCount}
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <MessageSquare className="w-3 h-3" />
-                                {Number(video.commentsCount ?? 0)}
-                              </span>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </aside>
-              )}
-            </div>
+            <ReelsFeed
+              videos={demoVideos}
+              products={allProducts}
+              onVideosChange={setDemoVideos}
+              onNavigate={onNavigate}
+              activeIndex={homeReelIdx}
+              onActiveIndexChange={setHomeReelIdx}
+              variant="homepage"
+              desktopMaxItems={6}
+            />
           )}
         </div>
       </section>

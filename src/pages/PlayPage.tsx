@@ -1,19 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Film,
-  Heart,
-  Loader2,
-  MessageSquare,
-  Play,
-  ShoppingBag,
-} from 'lucide-react';
+import { Film, Loader2, ShoppingBag } from 'lucide-react';
 import { CartItem, PageView, Product, VideoItem } from '../types';
 import { fetchDemoVideos } from '../services/videoService';
 import { fetchProducts } from '../services/productService';
 import { ReelsFeed } from '../components/common/ReelsFeed';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { formatPrice } from '../utils/format';
 
 interface PlayPageProps {
   onNavigate: (
@@ -25,13 +17,6 @@ interface PlayPageProps {
       buyNowItem?: CartItem | null;
     }
   ) => void;
-}
-
-function getDiscountPercent(price: number, originalPrice: number): number {
-  if (!Number.isFinite(price) || !Number.isFinite(originalPrice) || originalPrice <= price || originalPrice <= 0) {
-    return 0;
-  }
-  return Math.round(((originalPrice - price) / originalPrice) * 100);
 }
 
 export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
@@ -125,137 +110,35 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
   }
 
   return (
-    <div className="min-h-screen bg-white sm:bg-slate-50 py-4 sm:py-7">
-      <div className="max-w-5xl mx-auto px-3 sm:px-6 space-y-4">
+    <div className="min-h-screen bg-white sm:bg-slate-50 py-4 sm:py-8">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-5">
         {/* Clean Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div className="space-y-0.5">
             <p className="text-[11px] font-bold uppercase tracking-widest text-[#0b5c37]">
-              Shopcart Reels
+              Shopcart Videos
             </p>
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
               {t.videos.pageTitle}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600">{t.videos.pageSubtitle}</p>
           </div>
+          <p className="text-xs font-semibold text-slate-500 tabular-nums">
+            {videos.length} {videos.length === 1 ? 'video' : 'videos'}
+          </p>
         </div>
 
-        {/* Vertical Scrollable Reels Feed + Responsive Desktop Playlist Rail */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div
-            className={
-              videos.length > 1
-                ? 'lg:col-span-7 flex justify-center'
-                : 'lg:col-span-12 flex justify-center'
-            }
-          >
-            <ReelsFeed
-              videos={videos}
-              products={products}
-              onVideosChange={setVideos}
-              onNavigate={onNavigate}
-              activeIndex={activeIdx}
-              onActiveIndexChange={handleSelectVideo}
-              initialOpenCommentsVideoId={initialCommentsVideoId}
-              variant="fullpage"
-            />
-          </div>
-
-          {/* Synced Playlist Rail (Desktop + Quick Jump) */}
-          {videos.length > 1 && (
-            <aside className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  More Product Reels
-                </h2>
-                <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                  {videos.length} videos
-                </span>
-              </div>
-
-              <div className="space-y-2.5 lg:max-h-[calc(100dvh-210px)] lg:overflow-y-auto lg:pr-1">
-                {videos.map((v, idx) => {
-                  const isActive = idx === activeIdx;
-                  const itemProduct =
-                    v.product || (v.productId ? products.find((p) => p.id === v.productId) : null);
-                  const previewThumb =
-                    v.thumbnailUrl || itemProduct?.image || itemProduct?.images?.[0] || null;
-                  const itemDiscount = itemProduct
-                    ? getDiscountPercent(itemProduct.price, itemProduct.originalPrice)
-                    : 0;
-
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => handleSelectVideo(idx)}
-                      className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
-                        isActive
-                          ? 'bg-white border-[#0b5c37] ring-1 ring-[#0b5c37]/20 shadow-xs'
-                          : 'bg-white border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="relative w-14 aspect-[9/16] rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center">
-                        {previewThumb ? (
-                          <img
-                            src={previewThumb}
-                            alt={v.title}
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Film className="w-5 h-5 text-slate-400" />
-                        )}
-                        <span className="absolute inset-0 bg-slate-950/20 flex items-center justify-center">
-                          <Play
-                            className={`w-4 h-4 ${
-                              isActive ? 'text-white fill-white' : 'text-white/90 fill-white/80'
-                            }`}
-                          />
-                        </span>
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                          {v.title}
-                        </p>
-
-                        {itemProduct && (
-                          <div className="flex items-baseline gap-1.5 flex-wrap">
-                            <span className="text-xs font-extrabold text-slate-900 tabular-nums">
-                              {formatPrice(itemProduct.price)}
-                            </span>
-                            {itemProduct.originalPrice > itemProduct.price && (
-                              <span className="text-[11px] text-slate-500 line-through tabular-nums">
-                                {formatPrice(itemProduct.originalPrice)}
-                              </span>
-                            )}
-                            {itemDiscount > 0 && (
-                              <span className="text-[11px] font-bold text-[#0b5c37] tabular-nums">
-                                {itemDiscount}% off
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
-                          <span className="inline-flex items-center gap-1">
-                            <Heart className="w-3 h-3" />
-                            {v.likesCount}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <MessageSquare className="w-3 h-3" />
-                            {Number(v.commentsCount ?? 0)}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </aside>
-          )}
-        </div>
+        {/* Mobile: Vertical Reels Feed | Desktop: Responsive Multi-Column Video Card Grid */}
+        <ReelsFeed
+          videos={videos}
+          products={products}
+          onVideosChange={setVideos}
+          onNavigate={onNavigate}
+          activeIndex={activeIdx}
+          onActiveIndexChange={handleSelectVideo}
+          initialOpenCommentsVideoId={initialCommentsVideoId}
+          variant="fullpage"
+        />
       </div>
     </div>
   );

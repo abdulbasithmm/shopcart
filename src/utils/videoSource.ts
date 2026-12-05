@@ -37,6 +37,7 @@ export interface ParsedCleanVideoSuccess {
   kind: CleanVideoKind;
   embedSupported: boolean;
   allowDownload?: boolean;
+  isNativeHosted?: boolean;
   canonicalUrl: string;
   playUrl: string;
   providerLabel: string;
@@ -155,7 +156,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     return {
       valid: false,
       error:
-        'Direct file uploads and data/blob URLs are not allowed. Paste a public video URL from a supported platform.',
+        'Data or blob URLs cannot be saved directly. Upload an MP4 video to Shopcart Storage or paste a public HTTP(S) video URL.',
     };
   }
 
@@ -414,13 +415,33 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     };
   }
 
-  // 6. Direct HTML5 video files (.mp4, .webm, .mov, .m4v, .ogv)
+  // 6. Shopcart Native Hosted Videos (Supabase Storage 'product-videos' bucket)
+  const isSupabaseProductVideo =
+    host.endsWith('.supabase.co') &&
+    /^\/storage\/v1\/object\/(?:public|sign)\/product-videos\/.+/i.test(pathname);
+
+  if (isSupabaseProductVideo) {
+    return {
+      valid: true,
+      kind: 'direct',
+      embedSupported: true,
+      allowDownload: true,
+      isNativeHosted: true,
+      canonicalUrl: parsed.toString(),
+      playUrl: parsed.toString(),
+      providerLabel: 'Shopcart Native Video',
+      aspect: 'vertical',
+    };
+  }
+
+  // 7. Direct HTML5 video files (.mp4, .webm, .mov, .m4v, .ogv)
   if (DIRECT_VIDEO_EXT_REGEX.test(pathname)) {
     return {
       valid: true,
       kind: 'direct',
       embedSupported: true,
       allowDownload: true,
+      isNativeHosted: false,
       canonicalUrl: parsed.toString(),
       playUrl: parsed.toString(),
       providerLabel: 'Direct Video',
@@ -428,7 +449,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     };
   }
 
-  // 7. Direct video CDN delivery streams
+  // 8. Direct video CDN delivery streams
   const isDirectVideoCdn =
     (host === 'res.cloudinary.com' && pathname.includes('/video/upload/')) ||
     host === 'videos.pexels.com' ||
@@ -443,6 +464,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
       kind: 'direct',
       embedSupported: true,
       allowDownload: true,
+      isNativeHosted: false,
       canonicalUrl: parsed.toString(),
       playUrl: parsed.toString(),
       providerLabel: 'Direct Video Stream',
@@ -639,6 +661,34 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
   return {
     valid: false,
     error:
-      'Unsupported video link. Paste a public video URL from Instagram, Facebook, X (Twitter), Reddit, TikTok, YouTube, Vimeo, Dailymotion, Streamable, or a direct video link (.mp4, .webm, .mov).',
+      'Unsupported video link. Upload an MP4 video directly or paste a public direct video link (.mp4, .webm, .mov) or supported external video URL.',
   };
+}
+
+/**
+ * Builds a browser-friendly download URL for direct videos.
+ * Supabase Storage public URLs natively honor `?download=<filename>` to send Content-Disposition: attachment.
+ */
+export function buildVideoDownloadUrl(playUrl: string, title?: string): string {
+  try {
+    const parsed = new URL(playUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return playUrl;
+    const safeSlug = String(title || 'shopcart-video')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'shopcart-video';
+    const extMatch = parsed.pathname.match(/\.(mp4|webm|mov|m4v|ogv)$/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : 'mp4';
+    if (
+      parsed.hostname.toLowerCase().endsWith('.supabase.co') &&
+      parsed.pathname.includes('/storage/v1/object/public/')
+    ) {
+      parsed.searchParams.set('download', `${safeSlug}.${ext}`);
+      return parsed.toString();
+    }
+    return playUrl;
+  } catch {
+    return playUrl;
+  }
 }

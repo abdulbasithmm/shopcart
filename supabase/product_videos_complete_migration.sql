@@ -8,8 +8,10 @@
 -- - Never drops or resets tables, products, profiles, orders, or existing data.
 -- - Reuses existing public.videos and public.video_likes tables safely.
 -- - Creates missing public.video_comments and public.saved_videos tables.
--- - Enforces strict Row Level Security (RLS) on all video tables.
--- - Stores only external video URLs and metadata (never uploads video files).
+-- - Enforces strict Row Level Security (RLS) on all video tables & storage bucket.
+-- - Ensures the 'product-videos' public Supabase Storage bucket (50 MB, MP4/WebM/MOV)
+--   with public read and admin-only upload/update/delete policies.
+-- - Preserves all existing Instagram / external URL video records as fallback.
 -- - Reloads Supabase PostgREST schema cache via NOTIFY pgrst, 'reload schema'.
 -- ==============================================================================
 
@@ -412,5 +414,52 @@ GRANT INSERT ON public.video_shares TO anon, authenticated;
 GRANT SELECT ON public.video_shares TO authenticated;
 GRANT ALL ON public.video_shares TO service_role;
 
--- 9. Reload Supabase PostgREST schema cache immediately
+-- 9. Supabase Storage Bucket: product-videos (Public read, Admin-only upload/update/delete)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'product-videos',
+  'product-videos',
+  true,
+  52428800, -- 50 MB limit
+  ARRAY['video/mp4', 'video/webm', 'video/quicktime']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = true,
+  file_size_limit = 52428800,
+  allowed_mime_types = ARRAY['video/mp4', 'video/webm', 'video/quicktime'];
+
+DROP POLICY IF EXISTS "Public Read Product Videos" ON storage.objects;
+CREATE POLICY "Public Read Product Videos"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'product-videos');
+
+DROP POLICY IF EXISTS "Admin Upload Product Videos" ON storage.objects;
+CREATE POLICY "Admin Upload Product Videos"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'product-videos'
+    AND public.is_admin()
+  );
+
+DROP POLICY IF EXISTS "Admin Update Product Videos" ON storage.objects;
+CREATE POLICY "Admin Update Product Videos"
+  ON storage.objects FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'product-videos'
+    AND public.is_admin()
+  )
+  WITH CHECK (
+    bucket_id = 'product-videos'
+    AND public.is_admin()
+  );
+
+DROP POLICY IF EXISTS "Admin Delete Product Videos" ON storage.objects;
+CREATE POLICY "Admin Delete Product Videos"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'product-videos'
+    AND public.is_admin()
+  );
+
+-- 10. Reload Supabase PostgREST schema cache immediately
 NOTIFY pgrst, 'reload schema';

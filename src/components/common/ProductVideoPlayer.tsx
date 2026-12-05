@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   Download,
+  ExternalLink,
   Film,
   Loader2,
   Maximize2,
@@ -14,7 +15,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { isSafeHttpUrl, parseCleanVideoUrl } from '../../utils/videoSource';
+import {
+  buildVideoDownloadUrl,
+  isSafeHttpUrl,
+  parseCleanVideoUrl,
+} from '../../utils/videoSource';
 
 interface ProductVideoPlayerProps {
   url: string;
@@ -22,17 +27,22 @@ interface ProductVideoPlayerProps {
   thumbnailUrl?: string | null;
   productImageUrl?: string | null;
   /**
-   * True when this video is the currently active slide in the Reels feed.
-   * Active videos auto-play (HTML5) or mount cleanly (embeds); inactive videos pause/unload
-   * so background audio never overlaps and returning always resets playback cleanly.
+   * True when this video is currently active in the mobile Reels feed or focused view.
    */
   isActive?: boolean;
   /**
-   * When true, loads automatically once visible via IntersectionObserver.
+   * When true, active direct HTML5 videos automatically start playing (used on Mobile Reels).
+   * Set to false on Desktop Grid so videos wait for user click and don't play simultaneously.
+   */
+  autoPlayWhenActive?: boolean;
+  /**
+   * When true, mounts direct HTML5 media metadata once visible via IntersectionObserver.
    */
   autoLoadWhenVisible?: boolean;
   className?: string;
 }
+
+const ACTIVE_PLAY_EVENT = 'shopcart:native-video-play';
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -48,9 +58,11 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   thumbnailUrl,
   productImageUrl,
   isActive = true,
+  autoPlayWhenActive = true,
   autoLoadWhenVisible = true,
   className = '',
 }) => {
+  const playerId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -67,13 +79,60 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const [duration, setDuration] = useState(0);
   const [embedReloadKey, setEmbedReloadKey] = useState(0);
   const [autoplayMutedHint, setAutoplayMutedHint] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [productImgFailed, setProductImgFailed] = useState(false);
+  // Explicit user opt-in before loading any legacy social iframe (never auto-mounts Instagram UI!)
+  const [userOpenedExternalFallback, setUserOpenedExternalFallback] = useState(false);
 
   const parsed = parseCleanVideoUrl(url);
-  const posterImage =
-    (thumbnailUrl && isSafeHttpUrl(thumbnailUrl) ? thumbnailUrl : null) ||
-    (productImageUrl && isSafeHttpUrl(productImageUrl) ? productImageUrl : null);
+
+  const isLikelySocialWebpageUrl = (candidate: string): boolean => {
+    try {
+      const h = new URL(candidate).hostname.toLowerCase();
+      return (
+        h.includes('instagram.com') ||
+        h.includes('facebook.com') ||
+        h === 'fb.watch' ||
+        h === 'x.com' ||
+        h.endsWith('.x.com') ||
+        h.includes('twitter.com') ||
+        h.includes('reddit.com') ||
+        h.includes('tiktok.com') ||
+        h.includes('youtube.com') ||
+        h === 'youtu.be'
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  const validThumbUrl =
+    !thumbFailed && thumbnailUrl && isSafeHttpUrl(thumbnailUrl) && !isLikelySocialWebpageUrl(thumbnailUrl)
+      ? thumbnailUrl
+      : null;
+  const validProductUrl =
+    !productImgFailed && productImageUrl && isSafeHttpUrl(productImageUrl)
+      ? productImageUrl
+      : null;
+  const posterImage = validThumbUrl || validProductUrl;
+
+  const handlePosterError = () => {
+    if (validThumbUrl) {
+      setThumbFailed(true);
+    } else if (validProductUrl) {
+      setProductImgFailed(true);
+    }
+  };
 
   const isDirectVideo = parsed.valid && parsed.kind === 'direct';
+  const isLegacySocialFallback =
+    parsed.valid &&
+    (parsed.kind === 'instagram' ||
+      parsed.kind === 'facebook' ||
+      parsed.kind === 'x' ||
+      parsed.kind === 'reddit' ||
+      parsed.kind === 'tiktok');
   const canLegallyDownload = Boolean(isDirectVideo && parsed.valid && parsed.allowDownload === true);
 
   // Reset all playback state cleanly whenever video source changes
@@ -88,7 +147,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     setDuration(0);
     setEmbedReloadKey(0);
     setAutoplayMutedHint(false);
-  }, [url]);
+    setUserOpenedExternalFallback(false);
+    setThumbFailed(false);
+    setProductImgFailed(false);
+  }, [url, thumbnailUrl, productImageUrl]);
 
   // Lazy-load on intersection
   useEffect(() => {
@@ -121,22 +183,45 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     return () => observer.disconnect();
   }, [autoLoadWhenVisible, url]);
 
-  // Auto-play active video & auto-pause inactive video (HTML5 direct videos)
+  // Coordinate playback across desktop grid cards: when another Shopcart video starts playing, pause this one
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isDirectVideo) return;
+    const onOtherVideoPlay = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ playerId?: string }>).detail;
+      if (detail?.playerId && detail.playerId !== playerId) {
+        const video = videoRef.current;
+        if (video && !video.paused) {
+          video.pause();
+        }
+      }
+    };
+    window.addEventListener(ACTIVE_PLAY_EVENT, onOtherVideoPlay);
+    return () => window.removeEventListener(ACTIVE_PLAY_EVENT, onOtherVideoPlay);
+  }, [isDirectVideo, playerId]);
+
+  const notifyOtherPlayers = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ACTIVE_PLAY_EVENT, { detail: { playerId } }));
+    }
+  };
+
+  // Auto-play active native video (on Mobile Reels) & auto-pause inactive video
   useEffect(() => {
     if (!isDirectVideo) return;
     const video = videoRef.current;
     if (!video) return;
 
-    if (isActive && isVisible && isActivated && !mediaError) {
+    if (isActive && autoPlayWhenActive && isVisible && isActivated && !mediaError) {
       if (video.ended || hasEnded) {
         video.currentTime = 0;
         setHasEnded(false);
       }
       video.volume = volume;
+      notifyOtherPlayers();
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
-          // Browser blocked unmuted autoplay -> fall back cleanly to muted autoplay
+          // Browser blocked unmuted autoplay -> fall back cleanly to muted autoplay with quick unmute pill
           video.muted = true;
           setIsMuted(true);
           setAutoplayMutedHint(true);
@@ -151,14 +236,14 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
       }
       setIsPlaying(false);
     }
-  }, [isActive, isVisible, isActivated, isDirectVideo, mediaError]);
+  }, [isActive, autoPlayWhenActive, isVisible, isActivated, isDirectVideo, mediaError]);
 
-  // For cross-origin embeds: reset iframe loaded flag when slide deactivates/reactivates
-  // so scrolling away stops background audio and scrolling back always starts fresh & replayable
+  // For fallback embeds: deactivate cleanly when slide leaves active viewport
   useEffect(() => {
     if (isDirectVideo) return;
     if (!isActive) {
       setIframeLoaded(false);
+      setUserOpenedExternalFallback(false);
     } else if (isVisible && autoLoadWhenVisible) {
       setIsActivated(true);
     }
@@ -173,10 +258,12 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         video.currentTime = 0;
         setCurrentTime(0);
         setHasEnded(false);
+        notifyOtherPlayers();
         await video.play();
         return;
       }
       if (video.paused) {
+        notifyOtherPlayers();
         await video.play();
       } else {
         video.pause();
@@ -185,6 +272,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
       try {
         video.muted = true;
         setIsMuted(true);
+        notifyOtherPlayers();
         await video.play();
       } catch {
         setMediaError(true);
@@ -195,18 +283,24 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const handleReplayDirect = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
     const video = videoRef.current;
-    if (!video) return;
+    if (!video) {
+      setMediaError(false);
+      setEmbedReloadKey((k) => k + 1);
+      return;
+    }
     setMediaError(false);
     setHasEnded(false);
     setAutoplayMutedHint(false);
     try {
       video.currentTime = 0;
       setCurrentTime(0);
+      notifyOtherPlayers();
       await video.play();
     } catch {
       try {
         video.muted = true;
         setIsMuted(true);
+        notifyOtherPlayers();
         await video.play();
       } catch {
         setMediaError(true);
@@ -286,29 +380,93 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
 
   const handleFullscreen = (e: React.MouseEvent) => {
     e.stopPropagation();
+    const container = containerRef.current as any;
     const video = videoRef.current as any;
-    if (!video) return;
-    if (typeof video.requestFullscreen === 'function') {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    if (container && typeof container.requestFullscreen === 'function') {
+      container.requestFullscreen().catch(() => {
+        if (video && typeof video.requestFullscreen === 'function') {
+          video.requestFullscreen().catch(() => {});
+        }
+      });
+    } else if (video && typeof video.requestFullscreen === 'function') {
       video.requestFullscreen().catch(() => {});
-    } else if (typeof video.webkitEnterFullscreen === 'function') {
+    } else if (video && typeof video.webkitEnterFullscreen === 'function') {
       video.webkitEnterFullscreen();
     }
   };
 
-  // 1. Honest fallback when a platform does not support inline embedding or media fails
+  const handleDownloadDirect = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!parsed.valid || !canLegallyDownload || isDownloading) return;
+    const downloadUrl = buildVideoDownloadUrl(parsed.playUrl, title);
+    const safeFilename = `${
+      String(title || 'shopcart-video')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'shopcart-video'
+    }.mp4`;
+
+    // Supabase Storage public URLs natively trigger an attachment download via ?download=...
+    if (downloadUrl.includes('?download=') || downloadUrl.includes('&download=')) {
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = safeFilename;
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+
+    // For other direct MP4 URLs, try CORS blob download first so the browser downloads the file
+    setIsDownloading(true);
+    try {
+      const res = await fetch(parsed.playUrl);
+      if (res.ok) {
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = safeFilename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        return;
+      }
+    } catch {
+      // Cross-origin without CORS headers — fall back to direct browser link
+    } finally {
+      setIsDownloading(false);
+    }
+
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = safeFilename;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  // 1. Honest fallback when a platform does not support inline playback or media fails
   if (!parsed.valid || !parsed.embedSupported || parsed.kind === 'unsupported_embed' || mediaError) {
-    const fallbackHeading =
-      mediaError
-        ? 'Could not load video'
-        : parsed.valid && !parsed.embedSupported
-          ? `${parsed.providerLabel} cannot play inline`
-          : 'Video playback unavailable';
-    const fallbackDetail =
-      mediaError
-        ? 'The video stream failed to load. You can retry playback or view the featured product below.'
-        : parsed.valid && parsed.fallbackReason
-          ? parsed.fallbackReason
-          : 'This video source does not support direct embedded playback. Explore the featured product below to order.';
+    const fallbackHeading = mediaError
+      ? 'Could not load video'
+      : parsed.valid && !parsed.embedSupported
+        ? 'External video unavailable inline'
+        : 'Video playback unavailable';
+    const fallbackDetail = mediaError
+      ? 'The video stream failed to load. You can retry playback or view the featured product below.'
+      : parsed.valid && parsed.fallbackReason
+        ? parsed.fallbackReason
+        : 'This external source does not provide a direct playable video stream. Explore the featured product below to order.';
 
     return (
       <div
@@ -320,6 +478,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             src={posterImage}
             alt={title}
             loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={handlePosterError}
             className="absolute inset-0 w-full h-full object-cover opacity-20"
           />
         )}
@@ -348,56 +508,56 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     parsed.aspect === 'landscape'
       ? 'aspect-video'
       : parsed.aspect === 'embed'
-        ? 'min-h-[450px] sm:min-h-[480px]'
+        ? 'min-h-[420px] sm:min-h-[460px]'
         : 'aspect-[9/16]';
 
-  // 2. Lightweight poster when offscreen, not activated, OR when an embed slide is inactive
-  //    (Unmounting inactive cross-origin iframes guarantees inactive Reels pause & stop audio!)
-  if (!isActivated || !isVisible || (!isDirectVideo && !isActive)) {
-    return (
-      <div
-        ref={containerRef}
-        className={`relative w-full ${aspectClass} bg-white overflow-hidden group ${className}`}
-      >
-        {posterImage ? (
-          <img
-            src={posterImage}
-            alt={title}
-            loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-          />
-        ) : (
-          <div className="absolute inset-0 bg-slate-50 flex items-center justify-center">
-            <Film className="w-12 h-12 text-slate-300" />
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => {
-            setIsVisible(true);
-            setIsActivated(true);
-          }}
-          aria-label={`Play video: ${title}`}
-          className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-inset"
-        >
-          <span className="w-14 h-14 rounded-full bg-[#0b5c37] group-hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
-            <Play className="w-6 h-6 fill-white ml-0.5" />
-          </span>
-        </button>
-      </div>
-    );
-  }
-
-  // 3. Direct HTML5 Video Player with Full Real Native Controls
-  //    (Play/Pause, Replay, -10s/+10s seek, Timeline, Mute/Unmute, Volume -/slider/+, Fullscreen, Download)
+  // 2. Direct HTML5 Native Video Player (PRIMARY — Shopcart Supabase Storage MP4s & direct playable video URLs)
+  //    Full real native controls: Play/Pause, Replay, -10s/+10s seek, Timeline, Mute/Unmute, Volume -/slider/+, Fullscreen, Download
   if (parsed.kind === 'direct') {
+    if (!isActivated || !isVisible) {
+      return (
+        <div
+          ref={containerRef}
+          className={`relative w-full aspect-[9/16] bg-slate-950 overflow-hidden group ${className}`}
+        >
+          {posterImage ? (
+            <img
+              src={posterImage}
+              alt={title}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={handlePosterError}
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-slate-100 flex items-center justify-center">
+              <Film className="w-12 h-12 text-slate-300" />
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsVisible(true);
+              setIsActivated(true);
+            }}
+            aria-label={`Play video: ${title}`}
+            className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-inset"
+          >
+            <span className="w-14 h-14 rounded-full bg-[#0b5c37] group-hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+              <Play className="w-6 h-6 fill-white ml-0.5" />
+            </span>
+          </button>
+        </div>
+      );
+    }
+
     const progressMax = duration > 0 ? duration : 100;
 
     return (
       <div
         ref={containerRef}
-        className={`relative w-full aspect-[9/16] bg-white overflow-hidden group select-none ${className}`}
+        className={`relative w-full aspect-[9/16] bg-slate-950 overflow-hidden group select-none ${className}`}
       >
         <video
           ref={videoRef}
@@ -426,15 +586,15 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
           onError={() => setMediaError(true)}
-          className="w-full h-full object-cover block cursor-pointer bg-white"
+          className="w-full h-full object-contain bg-slate-950 block cursor-pointer"
         />
 
-        {/* Autoplay muted quick-unmute badge */}
+        {/* Autoplay muted quick-unmute trigger */}
         {autoplayMutedHint && isMuted && isPlaying && (
           <button
             type="button"
             onClick={handleToggleMute}
-            className="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-slate-950/90 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer backdrop-blur-xs"
+            className="absolute top-3 right-3 z-20 px-2.5 py-1.5 rounded-lg bg-slate-950/80 hover:bg-slate-950 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer backdrop-blur-xs"
           >
             <VolumeX className="w-3.5 h-3.5" />
             <span>Tap for sound</span>
@@ -442,8 +602,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         )}
 
         {isBuffering && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/25">
-            <Loader2 className="w-7 h-7 animate-spin text-[#0b5c37]" />
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/30">
+            <Loader2 className="w-7 h-7 animate-spin text-white" />
           </div>
         )}
 
@@ -453,7 +613,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             type="button"
             onClick={hasEnded ? handleReplayDirect : handleTogglePlay}
             aria-label={hasEnded ? `Replay ${title}` : `Play ${title}`}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/15 cursor-pointer focus:outline-none"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950/20 cursor-pointer focus:outline-none"
           >
             <span className="w-14 h-14 rounded-full bg-[#0b5c37]/95 hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105">
               {hasEnded ? (
@@ -463,21 +623,21 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               )}
             </span>
             {hasEnded && (
-              <span className="px-3 py-1 rounded-full bg-slate-950/75 text-white text-xs font-bold">
+              <span className="px-3 py-1 rounded-lg bg-slate-950/80 text-white text-xs font-bold">
                 Replay video
               </span>
             )}
           </button>
         )}
 
-        {/* Full Native Playback Control Deck */}
+        {/* Full Native HTML5 Playback Control Deck */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`absolute inset-x-0 bottom-0 z-20 px-3 pb-2.5 pt-7 bg-gradient-to-t from-slate-950/85 via-slate-950/55 to-transparent space-y-2 transition-opacity duration-200 ${
+          className={`absolute inset-x-0 bottom-0 z-20 px-3 pb-2.5 pt-8 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent space-y-2 transition-opacity duration-200 ${
             isPlaying ? 'opacity-100 sm:opacity-95 sm:group-hover:opacity-100' : 'opacity-100'
           }`}
         >
-          {/* Timeline / Progress Bar + Time Readout */}
+          {/* Timeline / Seek Slider + Time Readout */}
           <div className="flex items-center gap-2 text-white">
             <span className="text-[11px] font-medium tabular-nums shrink-0 text-white/95">
               {formatTime(currentTime)}
@@ -492,14 +652,14 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               aria-label="Video timeline"
               className="flex-1 h-1.5 accent-[#0b5c37] cursor-pointer"
             />
-            <span className="text-[11px] font-medium tabular-nums shrink-0 text-white/80">
+            <span className="text-[11px] font-medium tabular-nums shrink-0 text-white/85">
               {duration > 0 ? formatTime(duration) : '0:00'}
             </span>
           </div>
 
-          {/* Primary Transport + Volume + Fullscreen + Legal Download */}
+          {/* Transport (-10s, Play/Pause/Replay, +10s) + Volume (-/slider/+, Mute) + Download + Fullscreen */}
           <div className="flex items-center justify-between gap-1 text-white">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               <button
                 type="button"
                 onClick={hasEnded ? handleReplayDirect : handleTogglePlay}
@@ -539,8 +699,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               </button>
             </div>
 
-            {/* Volume Controls (Mute/Unmute + Decrease/Slider/Increase) */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               <button
                 type="button"
                 onClick={handleToggleMute}
@@ -573,7 +732,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
                 value={isMuted ? 0 : volume}
                 onChange={handleVolumeSlider}
                 aria-label="Volume level"
-                className="w-12 sm:w-14 h-1 accent-[#0b5c37] cursor-pointer"
+                className="w-11 sm:w-14 h-1 accent-[#0b5c37] cursor-pointer"
               />
 
               <button
@@ -587,17 +746,20 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               </button>
 
               {canLegallyDownload && (
-                <a
-                  href={parsed.playUrl}
-                  download
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={handleDownloadDirect}
+                  disabled={isDownloading}
                   aria-label="Download video"
-                  title="Download video"
-                  className="w-7 h-7 rounded-md hover:bg-white/15 flex items-center justify-center cursor-pointer text-white"
+                  title="Download MP4"
+                  className="w-7 h-7 rounded-md hover:bg-white/15 flex items-center justify-center cursor-pointer text-white disabled:opacity-50"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                </a>
+                  {isDownloading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                </button>
               )}
 
               <button
@@ -616,168 +778,76 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  // Helper: thin honest Replay bar beneath embedded iframes so watched videos can ALWAYS
-  // be replayed inside Shopcart (even after Instagram/Facebook shows an end-card) without
-  // creating fake timeline/volume controls for cross-origin iframes.
-  const renderEmbedReplayBar = () => (
-    <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-      <span className="truncate font-medium">Product Reel</span>
-      <button
-        type="button"
-        onClick={handleReplayEmbed}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer shrink-0"
-      >
-        <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
-        <span>Replay</span>
-      </button>
-    </div>
-  );
-
-  // 4. Instagram Reels / Posts (?hidecaption=1)
-  //    Responsive white 9:16 clipped viewport trims Instagram's top profile bar (~54px) and
-  //    bottom social bar (Like/Comment/Share/Save/Watch on Instagram/View more on Instagram ~138px)
-  //    without breaking playback or overlaying clicks.
-  if (parsed.kind === 'instagram') {
-    return (
-      <div ref={containerRef} className={`w-full bg-white ${className}`}>
-        <div className="relative w-full aspect-[9/16] bg-white overflow-hidden">
-          {!iframeLoaded && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
-              <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
-              <span className="text-xs font-medium">Loading video...</span>
+  // 3. Legacy External Social URL Fallback (Instagram, Facebook, X, Reddit, TikTok)
+  //    By default, displays ZERO Instagram profile info, ZERO third-party social controls,
+  //    ZERO promotional links, and performs ZERO cross-origin iframe manipulation.
+  //    Existing records remain intact and playable via explicit user fallback opt-in.
+  if (isLegacySocialFallback) {
+    if (!userOpenedExternalFallback || !isActive) {
+      return (
+        <div
+          ref={containerRef}
+          className={`relative w-full aspect-[9/16] bg-slate-50 overflow-hidden flex flex-col items-center justify-center text-center p-5 ${className}`}
+        >
+          {posterImage ? (
+            <img
+              src={posterImage}
+              alt={title}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={handlePosterError}
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-slate-100 flex items-center justify-center">
+              <Film className="w-12 h-12 text-slate-300" />
             </div>
           )}
 
-          <iframe
-            key={`${parsed.playUrl}-${embedReloadKey}`}
-            src={parsed.playUrl}
-            title={title}
-            loading="lazy"
-            scrolling="no"
-            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-            onLoad={() => setIframeLoaded(true)}
-            onError={() => setMediaError(true)}
-            className="w-full h-[calc(100%+192px)] -mt-[54px] border-0 block bg-white"
-          />
-        </div>
-        {renderEmbedReplayBar()}
-      </div>
-    );
-  }
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/35 to-slate-950/20" />
 
-  // 5. Facebook Reels & Videos (official plugins/video.php?show_text=false)
-  if (parsed.kind === 'facebook') {
+          <div className="relative z-10 flex flex-col items-center gap-3 max-w-[260px]">
+            <button
+              type="button"
+              onClick={() => {
+                setIsVisible(true);
+                setIsActivated(true);
+                setUserOpenedExternalFallback(true);
+              }}
+              aria-label={`Play fallback video: ${title}`}
+              className="w-14 h-14 rounded-full bg-[#0b5c37] hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+            >
+              <Play className="w-6 h-6 fill-white ml-0.5" />
+            </button>
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-white drop-shadow-xs">
+                External video fallback
+              </p>
+              <p className="text-[11px] text-white/85 leading-relaxed">
+                Uses the external source player. Native Shopcart controls apply to uploaded MP4 videos.
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div ref={containerRef} className={`w-full bg-white ${className}`}>
         <div className={`relative w-full ${aspectClass} bg-white overflow-hidden`}>
           {!iframeLoaded && (
             <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
               <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
-              <span className="text-xs font-medium">Loading Facebook video...</span>
+              <span className="text-xs font-medium">Loading external video...</span>
             </div>
           )}
 
+          {/* Standard unmodified external embed — never manipulates cross-origin iframe contents */}
           <iframe
             key={`${parsed.playUrl}-${embedReloadKey}`}
             src={parsed.playUrl}
             title={title}
             loading="lazy"
-            scrolling="no"
-            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-            onLoad={() => setIframeLoaded(true)}
-            onError={() => setMediaError(true)}
-            className="w-full h-full border-0 block bg-white"
-          />
-        </div>
-        {renderEmbedReplayBar()}
-      </div>
-    );
-  }
-
-  // 6. X (Twitter) Video Posts
-  if (parsed.kind === 'x') {
-    return (
-      <div ref={containerRef} className={`w-full bg-white ${className}`}>
-        <div className="relative w-full min-h-[450px] sm:min-h-[490px] bg-white overflow-hidden">
-          {!iframeLoaded && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
-              <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
-              <span className="text-xs font-medium">Loading X video...</span>
-            </div>
-          )}
-
-          <iframe
-            key={`${parsed.playUrl}-${embedReloadKey}`}
-            src={parsed.playUrl}
-            title={title}
-            loading="lazy"
-            scrolling="no"
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-            onLoad={() => setIframeLoaded(true)}
-            onError={() => setMediaError(true)}
-            className="w-full h-[542px] sm:h-[582px] border-0 block bg-white"
-          />
-        </div>
-        {renderEmbedReplayBar()}
-      </div>
-    );
-  }
-
-  // 7. Reddit Video Posts
-  if (parsed.kind === 'reddit') {
-    return (
-      <div ref={containerRef} className={`w-full bg-white ${className}`}>
-        <div className="relative w-full min-h-[430px] sm:min-h-[470px] bg-white overflow-hidden">
-          {!iframeLoaded && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
-              <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
-              <span className="text-xs font-medium">Loading Reddit video...</span>
-            </div>
-          )}
-
-          <iframe
-            key={`${parsed.playUrl}-${embedReloadKey}`}
-            src={parsed.playUrl}
-            title={title}
-            loading="lazy"
-            scrolling="no"
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-            onLoad={() => setIframeLoaded(true)}
-            onError={() => setMediaError(true)}
-            className="w-full h-[486px] sm:h-[526px] border-0 block bg-white"
-          />
-        </div>
-        {renderEmbedReplayBar()}
-      </div>
-    );
-  }
-
-  // 8. TikTok Vertical Embed
-  if (parsed.kind === 'tiktok') {
-    return (
-      <div ref={containerRef} className={`w-full bg-white ${className}`}>
-        <div className="relative w-full aspect-[9/16] bg-white overflow-hidden">
-          {!iframeLoaded && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
-              <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
-              <span className="text-xs font-medium">Loading video...</span>
-            </div>
-          )}
-
-          <iframe
-            key={`${parsed.playUrl}-${embedReloadKey}`}
-            src={parsed.playUrl}
-            title={title}
-            loading="lazy"
-            scrolling="no"
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
@@ -786,12 +856,70 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             className="w-full h-full border-0 block bg-white"
           />
         </div>
-        {renderEmbedReplayBar()}
+
+        <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span className="truncate font-medium">External fallback player</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleReplayEmbed}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
+              <span>Replay</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUserOpenedExternalFallback(false)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-semibold transition-colors cursor-pointer"
+            >
+              <span>Close</span>
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
-  // 9. Other Supported Clean Embeds (YouTube, YouTube Shorts, Vimeo, Dailymotion, Streamable, Cloudflare, Mux, Bunny)
+  // 4. Clean Hosted Video Embeds (YouTube, Vimeo, Cloudflare Stream, Mux, Bunny Stream, Dailymotion, Streamable)
+  //    Standard unmodified iframe with honest Replay bar (never fakes native timeline/volume/download controls).
+  if (!isActivated || !isVisible || !isActive) {
+    return (
+      <div
+        ref={containerRef}
+        className={`relative w-full ${aspectClass} bg-slate-100 overflow-hidden group ${className}`}
+      >
+        {posterImage ? (
+          <img
+            src={posterImage}
+            alt={title}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={handlePosterError}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Film className="w-12 h-12 text-slate-300" />
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setIsVisible(true);
+            setIsActivated(true);
+          }}
+          aria-label={`Play video: ${title}`}
+          className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/15 cursor-pointer"
+        >
+          <span className="w-14 h-14 rounded-full bg-[#0b5c37] hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center">
+            <Play className="w-6 h-6 fill-white ml-0.5" />
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div ref={containerRef} className={`w-full bg-white ${className}`}>
       <div className={`relative w-full ${aspectClass} bg-white overflow-hidden`}>
@@ -815,7 +943,21 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           className="w-full h-full border-0 block bg-white"
         />
       </div>
-      {renderEmbedReplayBar()}
+
+      <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+        <span className="inline-flex items-center gap-1 truncate font-medium">
+          <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+          <span>External player</span>
+        </span>
+        <button
+          type="button"
+          onClick={handleReplayEmbed}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer shrink-0"
+        >
+          <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
+          <span>Replay</span>
+        </button>
+      </div>
     </div>
   );
 };

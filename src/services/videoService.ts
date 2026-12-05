@@ -1,5 +1,5 @@
 import { VideoComment, VideoItem } from '../types';
-import { getAuthHeaders } from '../lib/supabase';
+import { getAuthHeaders, supabase } from '../lib/supabase';
 import { parseCleanVideoUrl } from '../utils/videoSource';
 
 export async function fetchDemoVideos(): Promise<{ videos: VideoItem[]; migrationPending?: boolean }> {
@@ -351,5 +351,169 @@ export async function deleteAdminVideo(videoId: string): Promise<{ success: bool
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to delete product video.' };
+  }
+}
+
+const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const MAX_ADMIN_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
+
+function inferVideoContentType(file: File): string {
+  const mime = String(file.type || '').toLowerCase().trim();
+  if (ALLOWED_VIDEO_MIMES.has(mime)) return mime;
+  const lowerName = String(file.name || '').toLowerCase();
+  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) return 'video/mp4';
+  if (lowerName.endsWith('.webm')) return 'video/webm';
+  if (lowerName.endsWith('.mov')) return 'video/quicktime';
+  return mime;
+}
+
+function uploadFileViaSignedXhr(
+  signedUrl: string,
+  file: File,
+  contentType: string,
+  onProgress?: (percent: number) => void
+): Promise<{ ok: boolean; error?: string }> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', signedUrl, true);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.setRequestHeader('x-upsert', 'false');
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        const pct = Math.min(99, Math.max(1, Math.round((evt.loaded / evt.total) * 100)));
+        onProgress?.(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve({ ok: true });
+      } else {
+        let msg = `Storage upload failed (HTTP ${xhr.status}).`;
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}');
+          if (parsed?.message || parsed?.error) {
+            msg = String(parsed.message || parsed.error);
+          }
+        } catch {
+          // keep default message
+        }
+        resolve({ ok: false, error: msg });
+      }
+    };
+
+    xhr.onerror = () => {
+      resolve({ ok: false, error: 'Network error while uploading video to storage.' });
+    };
+
+    xhr.send(file);
+  });
+}
+
+export async function uploadAdminVideoFile(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<{ success: boolean; url?: string; path?: string; error?: string }> {
+  const contentType = inferVideoContentType(file);
+  if (!ALLOWED_VIDEO_MIMES.has(contentType)) {
+    return {
+      success: false,
+      error: 'Unsupported video format. Please upload an MP4 (recommended), WebM, or MOV video file.',
+    };
+  }
+  if (!file.size || file.size > MAX_ADMIN_VIDEO_BYTES) {
+    return {
+      success: false,
+      error: 'Video size must be under 50 MB.',
+    };
+  }
+
+  try {
+    onProgress?.(5);
+    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+    if (!headers.Authorization) {
+      return { success: false, error: 'Admin sign-in is required to upload videos.' };
+    }
+
+    const initRes = await fetch('/api/admin/videos/upload-url', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        fileName: file.name,
+        contentType,
+        fileSize: file.size,
+      }),
+    });
+    const initData = await initRes.json().catch(() => ({}));
+    if (!initRes.ok || !initData?.success) {
+      return {
+        success: false,
+        error: initData?.error || `Could not prepare video upload (HTTP ${initRes.status}).`,
+      };
+    }
+
+    onProgress?.(12);
+
+    if (initData.mode === 'signed' && initData.signedUrl) {
+      const putResult = await uploadFileViaSignedXhr(
+        initData.signedUrl,
+        file,
+        contentType,
+        onProgress
+      );
+      if (!putResult.ok) {
+        return { success: false, error: putResult.error || 'Video upload failed.' };
+      }
+      return {
+        success: true,
+        url: initData.publicUrl,
+        path: initData.path,
+      };
+    }
+
+    onProgress?.(30);
+    const { data: uploaded, error: uploadErr } = await supabase.storage
+      .from(initData.bucket || 'product-videos')
+      .upload(initData.path, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType,
+      });
+
+    if (uploadErr || !uploaded?.path) {
+      const msg = uploadErr?.message || 'Failed to upload video to Supabase Storage.';
+      const lowerMsg = msg.toLowerCase();
+      if (
+        lowerMsg.includes('bucket') ||
+        lowerMsg.includes('not found') ||
+        lowerMsg.includes('row-level security') ||
+        lowerMsg.includes('policy')
+      ) {
+        return {
+          success: false,
+          error:
+            "Supabase Storage bucket 'product-videos' or its admin upload policy is not configured yet. Run supabase/product_videos_complete_migration.sql in Supabase SQL Editor and retry.",
+        };
+      }
+      return { success: false, error: msg };
+    }
+
+    onProgress?.(100);
+    const { data: pub } = supabase.storage
+      .from(initData.bucket || 'product-videos')
+      .getPublicUrl(uploaded.path);
+
+    return {
+      success: true,
+      url: pub?.publicUrl || initData.publicUrl,
+      path: uploaded.path,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Unexpected error while uploading video.',
+    };
   }
 }

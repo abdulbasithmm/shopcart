@@ -37,13 +37,15 @@ interface ReelsFeedProps {
       buyNowItem?: CartItem | null;
     }
   ) => void;
-  /** Controlled active index (optional, used by PlayPage to sync with playlist rail & URL query) */
+  /** Optional controlled active index (used for URL ?video=... sync on mobile) */
   activeIndex?: number;
   onActiveIndexChange?: (index: number) => void;
   /** Initial video id to open comments on if ?comments=1 is set */
   initialOpenCommentsVideoId?: string | null;
-  /** Visual variant: 'homepage' embeds neatly inside HomePage; 'fullpage' gives full PlayPage height */
+  /** Visual variant: 'homepage' embeds neatly inside HomePage; 'fullpage' gives full PlayPage height on mobile */
   variant?: 'homepage' | 'fullpage';
+  /** Optional cap on items shown on homepage desktop grid (defaults to all) */
+  desktopMaxItems?: number;
 }
 
 function getDiscountPercent(price: number, originalPrice: number): number {
@@ -51,6 +53,29 @@ function getDiscountPercent(price: number, originalPrice: number): number {
     return 0;
   }
   return Math.round(((originalPrice - price) / originalPrice) * 100);
+}
+
+/**
+ * Matches mobile (< 768px) vs desktop (>= 768px) so ONLY ONE video DOM tree mounts at a time:
+ * - Mobile (< 768px): Smooth vertical snap-scrolling Reels feed.
+ * - Desktop (>= 768px): Clean responsive multi-column video card grid (never forces mobile vertical Reels scroll).
+ */
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(max-width: 767px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    setIsMobile(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener?.('change', handler);
+    return () => mq.removeEventListener?.('change', handler);
+  }, []);
+
+  return isMobile;
 }
 
 export const ReelsFeed: React.FC<ReelsFeedProps> = ({
@@ -62,10 +87,12 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
   onActiveIndexChange,
   initialOpenCommentsVideoId = null,
   variant = 'fullpage',
+  desktopMaxItems,
 }) => {
   const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
+  const isMobile = useIsMobileViewport();
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -88,14 +115,12 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
     onActiveIndexChange?.(clamped);
   };
 
-  // Sync open comments if initialOpenCommentsVideoId arrives async
   useEffect(() => {
     if (initialOpenCommentsVideoId) {
       setOpenCommentsIds((prev) => ({ ...prev, [initialOpenCommentsVideoId]: true }));
     }
   }, [initialOpenCommentsVideoId]);
 
-  // Smoothly scroll to controlled activeIndex when changed externally (e.g., PlayPage playlist click or ?video=...)
   const scrollToIndex = (index: number, behavior: ScrollBehavior = 'smooth') => {
     const target = slideRefs.current[index];
     const root = scrollContainerRef.current;
@@ -111,7 +136,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
   };
 
   useEffect(() => {
-    if (typeof controlledIndex !== 'number') return;
+    if (!isMobile || typeof controlledIndex !== 'number') return;
     const root = scrollContainerRef.current;
     const target = slideRefs.current[controlledIndex];
     if (!root || !target) return;
@@ -119,10 +144,11 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
     if (delta > 40) {
       scrollToIndex(controlledIndex, 'smooth');
     }
-  }, [controlledIndex, videos.length]);
+  }, [isMobile, controlledIndex, videos.length]);
 
-  // Track the active visible Reel inside the vertical scroll container
+  // Mobile vertical Reels IntersectionObserver: auto-play visible Reel, pause inactive Reels
   useEffect(() => {
+    if (!isMobile) return;
     const root = scrollContainerRef.current;
     if (!root || videos.length === 0 || typeof IntersectionObserver === 'undefined') return;
 
@@ -159,7 +185,7 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
     });
 
     return () => observer.disconnect();
-  }, [videos.length, activeIdx]);
+  }, [isMobile, videos.length, activeIdx]);
 
   const handleStep = (delta: number) => {
     if (videos.length <= 1) return;
@@ -271,20 +297,213 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
     }
   };
 
-  const hasAnyCommentsOpen = Object.values(openCommentsIds).some(Boolean);
+  // Shared card renderer used in BOTH Mobile Vertical Reels Feed and Desktop Responsive Grid
+  // Guarantees ONLY Shopcart's 3 native buttons (Like, Comment, Share) + linked product + ORDER NOW
+  const renderVideoCard = (
+    video: VideoItem,
+    opts: { isSlideActive: boolean; autoPlayWhenActive: boolean; isDesktopGrid: boolean }
+  ) => {
+    const linkedProduct: Product | null =
+      video.product || (video.productId ? products.find((p) => p.id === video.productId) || null : null);
+    const linkedProductImage = linkedProduct?.image || linkedProduct?.images?.[0] || null;
+    const discountPct = linkedProduct
+      ? getDiscountPercent(linkedProduct.price, linkedProduct.originalPrice)
+      : 0;
+    const isCommentsOpen = Boolean(openCommentsIds[video.id]);
+    const commentsCount = Number(video.commentsCount ?? 0);
 
+    return (
+      <article className="w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
+        {/* Native HTML5 Video Player (or clean fallback for legacy URLs) */}
+        <div className="bg-slate-950">
+          <ProductVideoPlayer
+            url={video.videoUrl}
+            title={video.title}
+            thumbnailUrl={video.thumbnailUrl}
+            productImageUrl={linkedProductImage}
+            isActive={opts.isSlideActive}
+            autoPlayWhenActive={opts.autoPlayWhenActive}
+            autoLoadWhenVisible={true}
+          />
+        </div>
+
+        {/* ONLY Shopcart's 3 Native Interactions: Like, Comment, Share */}
+        <div className="px-3 py-2.5 bg-white border-t border-slate-200 grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => handleToggleLike(video)}
+            disabled={likingId === video.id}
+            aria-pressed={video.userHasLiked}
+            className={`min-h-[40px] px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+              video.userHasLiked
+                ? 'bg-rose-50 border-rose-300 text-rose-700'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Heart
+              className={`w-4 h-4 shrink-0 ${
+                video.userHasLiked ? 'fill-rose-500 text-rose-600' : 'text-slate-600'
+              }`}
+            />
+            <span>{video.userHasLiked ? 'Liked' : 'Like'}</span>
+            <span className="tabular-nums text-[11px] opacity-80">{video.likesCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleComments(video.id)}
+            aria-expanded={isCommentsOpen}
+            className={`min-h-[40px] px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              isCommentsOpen
+                ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span>Comment</span>
+            <span className="tabular-nums text-[11px] opacity-80">{commentsCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleShareVideo(video, linkedProduct)}
+            className="min-h-[40px] px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Share2 className="w-4 h-4 shrink-0 text-[#0b5c37]" />
+            <span>{t.common.share}</span>
+            {Number(video.sharesCount || 0) > 0 && (
+              <span className="tabular-nums text-[11px] opacity-80">
+                {video.sharesCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Video Caption, Associated Shopcart Product & ORDER NOW CTA */}
+        <div className="px-3.5 pb-3.5 space-y-3 flex-1 flex flex-col justify-between">
+          <div className="space-y-3">
+            <div className="space-y-0.5">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">
+                {video.title}
+              </h3>
+              {video.description && (
+                <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                  {video.description}
+                </p>
+              )}
+            </div>
+
+            {linkedProduct && (
+              <div
+                onClick={() => onNavigate('product', { productId: linkedProduct.id })}
+                className="rounded-xl border border-slate-200 bg-slate-50 hover:border-[#0b5c37] transition-colors p-2.5 flex items-center gap-3 cursor-pointer group"
+              >
+                <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                  <ProductImage
+                    product={linkedProduct}
+                    size="sm"
+                    showBadge={false}
+                    className="max-h-full max-w-full !bg-transparent !p-0"
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#0b5c37] block">
+                    {t.videos.featuredProduct}
+                  </span>
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] transition-colors line-clamp-1">
+                    {linkedProduct.name}
+                  </p>
+                  <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
+                    <span className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums">
+                      {formatPrice(linkedProduct.price)}
+                    </span>
+                    {linkedProduct.originalPrice > linkedProduct.price && (
+                      <span className="text-xs text-slate-500 line-through tabular-nums">
+                        {formatPrice(linkedProduct.originalPrice)}
+                      </span>
+                    )}
+                    {discountPct > 0 && (
+                      <span className="text-xs font-bold text-[#0b5c37] tabular-nums">
+                        {discountPct}% off
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleOrderNow(linkedProduct)}
+            className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>ORDER NOW</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Inline Shopcart Comments Panel Directly Below Video */}
+        <VideoCommentsPanel
+          videoId={video.id}
+          isOpen={isCommentsOpen}
+          compact={opts.isDesktopGrid || variant === 'homepage'}
+          onRequireSignIn={() => onNavigate('login')}
+          onCommentsCountChange={handleCommentsCountChange}
+        />
+      </article>
+    );
+  };
+
+  // DESKTOP LAYOUT (>= 768px): Clean responsive multi-column video card grid (no forced mobile Reels scroll)
+  if (!isMobile) {
+    const displayedDesktopVideos =
+      typeof desktopMaxItems === 'number' && desktopMaxItems > 0
+        ? videos.slice(0, desktopMaxItems)
+        : videos;
+
+    return (
+      <div className="w-full">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-6 items-start">
+          {displayedDesktopVideos.map((video) => (
+            <div key={video.id} className="w-full">
+              {renderVideoCard(video, {
+                isSlideActive: true,
+                autoPlayWhenActive: false,
+                isDesktopGrid: true,
+              })}
+            </div>
+          ))}
+        </div>
+
+        <ShareModal
+          payload={shareState?.payload || null}
+          onClose={() => setShareState(null)}
+          onShareComplete={(channel) => {
+            if (shareState?.videoId) {
+              void persistShareEvent(shareState.videoId, channel);
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
+  // MOBILE LAYOUT (< 768px): Smooth vertical snap-scrolling Reels-style feed
+  const hasAnyCommentsOpen = Object.values(openCommentsIds).some(Boolean);
   const viewportHeightClass =
     variant === 'homepage'
       ? 'h-[82dvh] min-h-[580px] max-h-[860px]'
-      : 'h-[calc(100dvh-145px)] min-h-[580px] max-h-[920px]';
+      : 'h-[calc(100dvh-138px)] min-h-[580px] max-h-[920px]';
 
   return (
     <div className="relative w-full flex flex-col items-center">
-      {/* Reels Scroll Position & Previous / Next Controls */}
       {videos.length > 1 && (
         <div className="w-full max-w-[420px] mb-2.5 flex items-center justify-between gap-2 px-1">
           <span className="text-xs font-semibold text-slate-600">
-            Scroll up or down for more reels
+            Swipe or scroll for next video
           </span>
           <div className="flex items-center gap-1.5">
             <button
@@ -312,7 +531,6 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
         </div>
       )}
 
-      {/* Vertical Snap-Scrolling Reels Feed Container */}
       <div
         ref={scrollContainerRef}
         tabIndex={0}
@@ -330,179 +548,22 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
           hasAnyCommentsOpen ? 'snap-proximity' : 'snap-mandatory'
         } scroll-smooth overscroll-y-contain space-y-5 pr-0.5 focus:outline-none`}
       >
-        {videos.map((video, idx) => {
-          const isSlideActive = idx === activeIdx;
-          const linkedProduct: Product | null =
-            video.product || (video.productId ? products.find((p) => p.id === video.productId) || null : null);
-          const linkedProductImage = linkedProduct?.image || linkedProduct?.images?.[0] || null;
-          const discountPct = linkedProduct
-            ? getDiscountPercent(linkedProduct.price, linkedProduct.originalPrice)
-            : 0;
-          const isCommentsOpen = Boolean(openCommentsIds[video.id]);
-          const commentsCount = Number(video.commentsCount ?? 0);
-
-          return (
-            <div
-              key={video.id}
-              data-reel-index={idx}
-              ref={(el) => {
-                slideRefs.current[idx] = el;
-              }}
-              className="snap-start snap-always w-full pb-2"
-            >
-              <article className="w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-                {/* Clean White Video Player (Auto-plays active, pauses inactive, supports Replay) */}
-                <div className="bg-white">
-                  <ProductVideoPlayer
-                    url={video.videoUrl}
-                    title={video.title}
-                    thumbnailUrl={video.thumbnailUrl}
-                    productImageUrl={linkedProductImage}
-                    isActive={isSlideActive}
-                    autoLoadWhenVisible={true}
-                  />
-                </div>
-
-                {/* ONLY the 3 Existing Shopcart-Native Interactions: Like, Comment, Share */}
-                <div className="px-3 py-2.5 bg-white border-t border-slate-200 grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleLike(video)}
-                    disabled={likingId === video.id}
-                    aria-pressed={video.userHasLiked}
-                    className={`min-h-[40px] px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                      video.userHasLiked
-                        ? 'bg-rose-50 border-rose-300 text-rose-700'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Heart
-                      className={`w-4 h-4 shrink-0 ${
-                        video.userHasLiked ? 'fill-rose-500 text-rose-600' : 'text-slate-600'
-                      }`}
-                    />
-                    <span>{video.userHasLiked ? 'Liked' : 'Like'}</span>
-                    <span className="tabular-nums text-[11px] opacity-80">{video.likesCount}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleToggleComments(video.id)}
-                    aria-expanded={isCommentsOpen}
-                    className={`min-h-[40px] px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                      isCommentsOpen
-                        ? 'bg-emerald-50 border-[#0b5c37] text-[#0b5c37]'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <MessageSquare className="w-4 h-4 shrink-0" />
-                    <span>Comment</span>
-                    <span className="tabular-nums text-[11px] opacity-80">{commentsCount}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleShareVideo(video, linkedProduct)}
-                    className="min-h-[40px] px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Share2 className="w-4 h-4 shrink-0 text-[#0b5c37]" />
-                    <span>{t.common.share}</span>
-                    {Number(video.sharesCount || 0) > 0 && (
-                      <span className="tabular-nums text-[11px] opacity-80">
-                        {video.sharesCount}
-                      </span>
-                    )}
-                  </button>
-                </div>
-
-                {/* Video Caption, Linked Shopcart Product Card & ORDER NOW CTA */}
-                <div className="px-3.5 pb-3.5 space-y-3">
-                  <div className="space-y-0.5">
-                    <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">
-                      {video.title}
-                    </h3>
-                    {video.description && (
-                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
-                        {video.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {linkedProduct ? (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2.5">
-                      <div
-                        onClick={() => onNavigate('product', { productId: linkedProduct.id })}
-                        className="flex items-center gap-3 cursor-pointer group"
-                      >
-                        <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                          <ProductImage
-                            product={linkedProduct}
-                            size="sm"
-                            showBadge={false}
-                            className="max-h-full max-w-full !bg-transparent !p-0"
-                          />
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#0b5c37] block">
-                            {t.videos.featuredProduct}
-                          </span>
-                          <p className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#0b5c37] transition-colors line-clamp-1">
-                            {linkedProduct.name}
-                          </p>
-                          <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
-                            <span className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums">
-                              {formatPrice(linkedProduct.price)}
-                            </span>
-                            {linkedProduct.originalPrice > linkedProduct.price && (
-                              <span className="text-xs text-slate-500 line-through tabular-nums">
-                                {formatPrice(linkedProduct.originalPrice)}
-                              </span>
-                            )}
-                            {discountPct > 0 && (
-                              <span className="text-xs font-bold text-[#0b5c37] tabular-nums">
-                                {discountPct}% off
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleOrderNow(linkedProduct)}
-                        className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                      >
-                        <ShoppingBag className="w-4 h-4" />
-                        <span>ORDER NOW</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleOrderNow(null)}
-                      className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#0b5c37] hover:bg-[#08482b] text-white text-xs sm:text-sm font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>ORDER NOW</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Inline Shopcart Comments Panel Directly Below Video */}
-                <VideoCommentsPanel
-                  videoId={video.id}
-                  isOpen={isCommentsOpen}
-                  compact={variant === 'homepage'}
-                  onRequireSignIn={() => onNavigate('login')}
-                  onCommentsCountChange={handleCommentsCountChange}
-                />
-              </article>
-            </div>
-          );
-        })}
+        {videos.map((video, idx) => (
+          <div
+            key={video.id}
+            data-reel-index={idx}
+            ref={(el) => {
+              slideRefs.current[idx] = el;
+            }}
+            className="snap-start snap-always w-full pb-2"
+          >
+            {renderVideoCard(video, {
+              isSlideActive: idx === activeIdx,
+              autoPlayWhenActive: true,
+              isDesktopGrid: false,
+            })}
+          </div>
+        ))}
       </div>
 
       <ShareModal
