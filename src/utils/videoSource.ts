@@ -41,6 +41,7 @@ export interface ParsedCleanVideoSuccess {
   isNativeHosted?: boolean;
   canonicalUrl: string;
   playUrl: string;
+  posterUrl?: string;
   providerLabel: string;
   aspect: VideoAspectHint;
   shortcode?: string;
@@ -547,7 +548,7 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
     }
   }
 
-  // 12. YouTube & YouTube Shorts (standard YouTube embed format with native controls)
+  // 12. YouTube & YouTube Shorts (minimal-branding privacy-enhanced embed, full portrait 9:16)
   if (
     host === 'youtube.com' ||
     host === 'www.youtube.com' ||
@@ -575,9 +576,10 @@ export function parseCleanVideoUrl(rawUrl: string): ParsedCleanVideoResult {
         canonicalUrl: isShorts
           ? `https://www.youtube.com/shorts/${ytId}`
           : `https://www.youtube.com/watch?v=${ytId}`,
-        playUrl: `https://www.youtube.com/embed/${ytId}?controls=1&fs=1&playsinline=1&rel=0`,
+        playUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&controls=1&fs=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3`,
+        posterUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
         providerLabel: isShorts ? 'YouTube Shorts' : 'YouTube Video',
-        aspect: isShorts ? 'vertical' : 'landscape',
+        aspect: 'vertical',
         shortcode: ytId,
       };
     }

@@ -72,8 +72,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const [isDownloading, setIsDownloading] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [productImgFailed, setProductImgFailed] = useState(false);
-  // Explicit user opt-in before loading any legacy social iframe (never auto-mounts Instagram UI!)
+  const [providerPosterFailed, setProviderPosterFailed] = useState(false);
+  // Explicit user opt-in before loading any legacy social iframe or YouTube embed (hides idle YouTube splash logos!)
   const [userOpenedExternalFallback, setUserOpenedExternalFallback] = useState(false);
+  const [userClickedYouTubePlay, setUserClickedYouTubePlay] = useState(false);
 
   const parsed = parseCleanVideoUrl(url);
 
@@ -105,13 +107,19 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     !productImgFailed && productImageUrl && isSafeHttpUrl(productImageUrl)
       ? productImageUrl
       : null;
-  const posterImage = validThumbUrl || validProductUrl;
+  const validProviderPosterUrl =
+    !providerPosterFailed && parsed.valid && parsed.posterUrl && isSafeHttpUrl(parsed.posterUrl)
+      ? parsed.posterUrl
+      : null;
+  const posterImage = validThumbUrl || validProductUrl || validProviderPosterUrl;
 
   const handlePosterError = () => {
     if (validThumbUrl) {
       setThumbFailed(true);
     } else if (validProductUrl) {
       setProductImgFailed(true);
+    } else if (validProviderPosterUrl) {
+      setProviderPosterFailed(true);
     }
   };
 
@@ -140,8 +148,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     setEmbedReloadKey(0);
     setAutoplayMutedHint(false);
     setUserOpenedExternalFallback(false);
+    setUserClickedYouTubePlay(false);
     setThumbFailed(false);
     setProductImgFailed(false);
+    setProviderPosterFailed(false);
   }, [url, thumbnailUrl, productImageUrl]);
 
   // Keep fullscreen icon state synced with native browser fullscreen API
@@ -257,6 +267,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     if (!isActive) {
       setIframeLoaded(false);
       setUserOpenedExternalFallback(false);
+      setUserClickedYouTubePlay(false);
     } else if (isVisible && autoLoadWhenVisible) {
       setIsActivated(true);
     }
@@ -543,12 +554,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  const aspectClass =
-    parsed.aspect === 'landscape'
-      ? 'aspect-video'
-      : parsed.aspect === 'embed'
-        ? 'min-h-[420px] sm:min-h-[460px]'
-        : 'aspect-[9/16]';
+  // Enforce consistent full portrait 9:16 dimensions across all Shopcart videos
+  const aspectClass = 'aspect-[9/16]';
 
   // 2. Direct HTML5 Native Video Player (PRIMARY — Shopcart Supabase Storage MP4s & direct playable video URLs)
   //    Full real native controls: Play/Pause, Replay, -10s/+10s seek, Timeline, Mute/Unmute, Volume -/slider/+, Fullscreen, Download
@@ -830,13 +837,18 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const isYouTubeVideo = parsed.provider === 'youtube';
 
   // 4. Clean Hosted Video Embeds (YouTube, Vimeo, Cloudflare Stream, Mux, Bunny Stream, Dailymotion, Streamable)
-  //    YouTube embeds render strictly as the unmodified standard YouTube iframe (no Shopcart Replay bar or profile chrome),
-  //    preserving YouTube's native Play/Pause, Timeline, Captions, Volume, and Fullscreen controls.
-  if (!isActivated || !isVisible || !isActive) {
+  //    For YouTube: display Shopcart's clean 9:16 portrait cover until user clicks Play (eliminates idle YouTube
+  //    splash logo & "Watch on YouTube" chrome). On tap, mounts minimal-branding autoplay iframe keeping Volume,
+  //    Captions/Language, Timeline, and Fullscreen working natively.
+  const needsTapToPlay = isYouTubeVideo
+    ? !userClickedYouTubePlay || !isActive
+    : !isActivated || !isVisible || !isActive;
+
+  if (needsTapToPlay) {
     return (
       <div
         ref={containerRef}
-        className={`relative w-full ${aspectClass} bg-slate-100 overflow-hidden group ${className}`}
+        className={`relative w-full ${aspectClass} bg-slate-950 overflow-hidden group ${className}`}
       >
         {posterImage ? (
           <img
@@ -845,24 +857,29 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={handlePosterError}
-            className="absolute inset-0 w-full h-full object-cover"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
           />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Film className="w-12 h-12 text-slate-300" />
+          <div className="absolute inset-0 bg-slate-900 flex items-center justify-center">
+            <Film className="w-12 h-12 text-slate-600" />
           </div>
         )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/55 via-transparent to-slate-950/20" />
         <button
           type="button"
           onClick={() => {
             setIsVisible(true);
             setIsActivated(true);
+            if (isYouTubeVideo) {
+              setIframeLoaded(false);
+              setUserClickedYouTubePlay(true);
+            }
           }}
           aria-label={`Play video: ${title}`}
-          className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/15 cursor-pointer"
+          className="absolute inset-0 z-10 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] focus-visible:ring-inset"
         >
-          <span className="w-14 h-14 rounded-full bg-[#0b5c37] hover:bg-[#08482b] text-white shadow-lg flex items-center justify-center">
-            <Play className="w-6 h-6 fill-white ml-0.5" />
+          <span className="w-16 h-16 rounded-full bg-[#0b5c37]/95 group-hover:bg-[#08482b] text-white shadow-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+            <Play className="w-7 h-7 fill-white ml-0.5" />
           </span>
         </button>
       </div>

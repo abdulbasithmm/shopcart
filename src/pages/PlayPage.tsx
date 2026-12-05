@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Film, Loader2, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, Film, Loader2, ShoppingBag } from 'lucide-react';
 import { CartItem, PageView, Product, VideoItem } from '../types';
 import { fetchDemoVideos } from '../services/videoService';
 import { fetchProducts } from '../services/productService';
@@ -111,20 +111,27 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="min-h-screen bg-white sm:bg-slate-50 py-4 sm:py-8">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-5">
-        {/* Clean Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-          <div className="space-y-0.5">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#0b5c37]">
-              Shopcart Videos
-            </p>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-              {t.videos.pageTitle}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600">{t.videos.pageSubtitle}</p>
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
+        {/* Clean Header with Back-to-Home */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              aria-label="Back to Home"
+              className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
+                {t.videos.pageTitle}
+              </h1>
+              <p className="text-xs text-slate-600 truncate">{t.videos.pageSubtitle}</p>
+            </div>
           </div>
-          <p className="text-xs font-semibold text-slate-500 tabular-nums">
-            {videos.length} {videos.length === 1 ? 'video' : 'videos'}
+          <p className="text-xs font-semibold text-slate-500 tabular-nums shrink-0">
+            {videos.length} {videos.length === 1 ? 'reel' : 'reels'}
           </p>
         </div>
 

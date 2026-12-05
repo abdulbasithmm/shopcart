@@ -22,7 +22,7 @@ import {
 import { Product, PageView, VideoItem, CartItem } from '../types';
 import { fetchProducts } from '../services/productService';
 import { fetchDemoVideos } from '../services/videoService';
-import { ReelsFeed } from '../components/common/ReelsFeed';
+import { HomeReelsGrid } from '../components/common/HomeReelsGrid';
 import { ProductImage } from '../components/common/ProductImage';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -35,7 +35,13 @@ import { PWAInstallButton } from '../components/common/PWAInstallButton';
 interface HomePageProps {
   onNavigate: (
     page: PageView,
-    params?: { productId?: string; category?: string; query?: string; buyNowItem?: CartItem | null }
+    params?: {
+      productId?: string;
+      category?: string;
+      query?: string;
+      buyNowItem?: CartItem | null;
+      videoId?: string;
+    }
   ) => void;
   onQuickView: (product: Product) => void;
 }
@@ -59,7 +65,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [demoVideos, setDemoVideos] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
-  const [homeReelIdx, setHomeReelIdx] = useState(0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -900,15 +905,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               </button>
             </div>
           ) : (
-            <ReelsFeed
+            <HomeReelsGrid
               videos={demoVideos}
               products={allProducts}
-              onVideosChange={setDemoVideos}
-              onNavigate={onNavigate}
-              activeIndex={homeReelIdx}
-              onActiveIndexChange={setHomeReelIdx}
-              variant="homepage"
-              desktopMaxItems={6}
+              onOpenReel={(videoId) => onNavigate('play', { videoId })}
+              maxItems={8}
             />
           )}
         </div>

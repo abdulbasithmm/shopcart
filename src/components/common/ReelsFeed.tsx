@@ -96,7 +96,9 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const desktopCardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const isProgrammaticScrollRef = useRef(false);
+  const hasInitialSyncedRef = useRef(false);
 
   const [internalIndex, setInternalIndex] = useState(0);
   const activeIdx = typeof controlledIndex === 'number' ? controlledIndex : internalIndex;
@@ -136,13 +138,23 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
   };
 
   useEffect(() => {
-    if (!isMobile || typeof controlledIndex !== 'number') return;
-    const root = scrollContainerRef.current;
-    const target = slideRefs.current[controlledIndex];
-    if (!root || !target) return;
-    const delta = Math.abs(root.scrollTop - (target.offsetTop - root.offsetTop));
-    if (delta > 40) {
-      scrollToIndex(controlledIndex, 'smooth');
+    if (typeof controlledIndex !== 'number' || videos.length === 0) return;
+    if (isMobile) {
+      const root = scrollContainerRef.current;
+      const target = slideRefs.current[controlledIndex];
+      if (!root || !target) return;
+      const delta = Math.abs(root.scrollTop - (target.offsetTop - root.offsetTop));
+      if (delta > 40) {
+        const behavior: ScrollBehavior = hasInitialSyncedRef.current ? 'smooth' : 'auto';
+        scrollToIndex(controlledIndex, behavior);
+      }
+      hasInitialSyncedRef.current = true;
+    } else if (!hasInitialSyncedRef.current && controlledIndex > 0) {
+      const card = desktopCardRefs.current[controlledIndex];
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      hasInitialSyncedRef.current = true;
     }
   }, [isMobile, controlledIndex, videos.length]);
 
@@ -467,8 +479,14 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
     return (
       <div className="w-full">
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-6 items-start">
-          {displayedDesktopVideos.map((video) => (
-            <div key={video.id} className="w-full">
+          {displayedDesktopVideos.map((video, idx) => (
+            <div
+              key={video.id}
+              ref={(el) => {
+                desktopCardRefs.current[idx] = el;
+              }}
+              className="w-full"
+            >
               {renderVideoCard(video, {
                 isSlideActive: true,
                 autoPlayWhenActive: false,
