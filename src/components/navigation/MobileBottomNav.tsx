@@ -79,10 +79,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     onNavigate(id);
   };
 
+  const isPlayPage = currentPage === 'play';
+
   return (
     <nav
       aria-label="Mobile Bottom Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-[env(safe-area-inset-bottom,0px)]"
+      data-no-swipe="true"
+      className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-200 ${
+        isPlayPage
+          ? 'bg-slate-950/95 backdrop-blur-md border-slate-800 shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
+          : 'bg-white border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)]'
+      }`}
     >
       <div className="grid grid-cols-5 h-14 items-center px-1 w-full">
         {navItems.map((item) => {
@@ -109,14 +116,22 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 shadow-lg ${
                     isActive
                       ? 'bg-[#0b5c37] text-white scale-105 shadow-emerald-900/25'
-                      : 'bg-slate-900 text-white border border-slate-800 hover:bg-[#0b5c37]'
+                      : isPlayPage
+                        ? 'bg-slate-800 text-white border border-slate-700 hover:bg-[#0b5c37]'
+                        : 'bg-slate-900 text-white border border-slate-800 hover:bg-[#0b5c37]'
                   }`}
                 >
                   <IconComponent className={`w-5 h-5 stroke-[2.2] transition-transform ${isActive ? 'scale-110' : ''}`} />
                 </div>
                 <span
                   className={`text-[10px] font-bold mt-0.5 tracking-tight transition-colors ${
-                    isActive ? 'text-[#0b5c37]' : 'text-slate-500'
+                    isActive
+                      ? isPlayPage
+                        ? 'text-emerald-400'
+                        : 'text-[#0b5c37]'
+                      : isPlayPage
+                        ? 'text-slate-400'
+                        : 'text-slate-500'
                   }`}
                 >
                   {item.label}
@@ -136,8 +151,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 <IconComponent
                   className={`w-5 h-5 stroke-[1.8] transition-all duration-200 ${
                     isActive
-                      ? 'text-[#0b5c37] stroke-[2.3] scale-105'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? isPlayPage
+                        ? 'text-emerald-400 stroke-[2.3] scale-105'
+                        : 'text-[#0b5c37] stroke-[2.3] scale-105'
+                      : isPlayPage
+                        ? 'text-slate-400 hover:text-white'
+                        : 'text-slate-500 hover:text-slate-800'
                   }`}
                 />
                 {item.badge !== null && (
@@ -148,13 +167,23 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               </div>
               <span
                 className={`text-[10px] font-semibold tracking-tight transition-colors mt-0.5 ${
-                  isActive ? 'text-[#0b5c37] font-bold' : 'text-slate-500'
+                  isActive
+                    ? isPlayPage
+                      ? 'text-emerald-400 font-bold'
+                      : 'text-[#0b5c37] font-bold'
+                    : isPlayPage
+                      ? 'text-slate-400'
+                      : 'text-slate-500'
                 }`}
               >
                 {item.label}
               </span>
               {isActive && (
-                <span className="absolute bottom-0 w-6 h-0.5 bg-[#0b5c37] rounded-full" />
+                <span
+                  className={`absolute bottom-0 w-6 h-0.5 rounded-full ${
+                    isPlayPage ? 'bg-emerald-400' : 'bg-[#0b5c37]'
+                  }`}
+                />
               )}
             </button>
           );

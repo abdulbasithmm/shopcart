@@ -33,6 +33,11 @@ interface ProductVideoPlayerProps {
    * When true, mounts direct HTML5 media metadata once visible via IntersectionObserver.
    */
   autoLoadWhenVisible?: boolean;
+  /**
+   * When true, fills parent container height/width edge-to-edge (used for full-screen mobile Reels)
+   * while preserving the video's native aspect ratio via object-contain without distortion.
+   */
+  fullBleed?: boolean;
   className?: string;
 }
 
@@ -46,6 +51,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   isActive = true,
   autoPlayWhenActive = true,
   autoLoadWhenVisible = true,
+  fullBleed = false,
   className = '',
 }) => {
   const playerId = useId();
@@ -521,7 +527,9 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     return (
       <div
         ref={containerRef}
-        className={`relative w-full aspect-[9/16] bg-white overflow-hidden flex flex-col items-center justify-center text-center p-6 ${className}`}
+        className={`relative w-full ${
+          fullBleed ? 'h-full bg-black' : 'aspect-[9/16] bg-white'
+        } overflow-hidden flex flex-col items-center justify-center text-center p-6 ${className}`}
       >
         {posterImage && (
           <img
@@ -554,8 +562,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     );
   }
 
-  // Enforce consistent full portrait 9:16 dimensions across all Shopcart videos
-  const aspectClass = 'aspect-[9/16]';
+  // Enforce consistent full portrait 9:16 dimensions on cards, or full container height on mobile Reels
+  const frameSizeClass = fullBleed ? 'h-full' : 'aspect-[9/16]';
 
   // 2. Direct HTML5 Native Video Player (PRIMARY — Shopcart Supabase Storage MP4s & direct playable video URLs)
   //    Full real native controls: Play/Pause, Replay, -10s/+10s seek, Timeline, Mute/Unmute, Volume -/slider/+, Fullscreen, Download
@@ -564,7 +572,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
       return (
         <div
           ref={containerRef}
-          className={`relative w-full aspect-[9/16] bg-slate-950 overflow-hidden group ${className}`}
+          className={`relative w-full ${frameSizeClass} bg-black overflow-hidden group ${className}`}
         >
           {posterImage ? (
             <img
@@ -576,8 +584,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
           ) : (
-            <div className="absolute inset-0 bg-slate-100 flex items-center justify-center">
-              <Film className="w-12 h-12 text-slate-300" />
+            <div className="absolute inset-0 bg-slate-900 flex items-center justify-center">
+              <Film className="w-12 h-12 text-slate-600" />
             </div>
           )}
 
@@ -605,8 +613,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
         onKeyDown={handleNativeKeyDown}
         aria-label={`Native video player: ${title}`}
         className={`relative w-full ${
-          isFullscreen ? 'h-full' : 'aspect-[9/16]'
-        } bg-slate-950 overflow-hidden group select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] ${className}`}
+          isFullscreen || fullBleed ? 'h-full' : 'aspect-[9/16]'
+        } bg-black overflow-hidden group select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b5c37] ${className}`}
       >
         <video
           ref={videoRef}
@@ -648,7 +656,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             }
           }}
           onError={() => setMediaError(true)}
-          className="w-full h-full object-contain bg-slate-950 block cursor-pointer"
+          className="w-full h-full object-contain bg-black block cursor-pointer"
         />
 
         {/* Transient ±10s seek visual feedback */}
@@ -740,7 +748,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
       return (
         <div
           ref={containerRef}
-          className={`relative w-full aspect-[9/16] bg-slate-50 overflow-hidden flex flex-col items-center justify-center text-center p-5 ${className}`}
+          className={`relative w-full ${frameSizeClass} bg-black overflow-hidden flex flex-col items-center justify-center text-center p-5 ${className}`}
         >
           {posterImage ? (
             <img
@@ -752,8 +760,8 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
               className="absolute inset-0 w-full h-full object-cover"
             />
           ) : (
-            <div className="absolute inset-0 bg-slate-100 flex items-center justify-center">
-              <Film className="w-12 h-12 text-slate-300" />
+            <div className="absolute inset-0 bg-slate-900 flex items-center justify-center">
+              <Film className="w-12 h-12 text-slate-600" />
             </div>
           )}
 
@@ -786,11 +794,14 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     }
 
     return (
-      <div ref={containerRef} className={`w-full bg-white ${className}`}>
-        <div className={`relative w-full ${aspectClass} bg-white overflow-hidden`}>
+      <div
+        ref={containerRef}
+        className={`w-full ${fullBleed ? 'h-full flex flex-col bg-black' : 'bg-white'} ${className}`}
+      >
+        <div className={`relative w-full ${fullBleed ? 'flex-1 min-h-0 bg-black' : `${frameSizeClass} bg-white`} overflow-hidden`}>
           {!iframeLoaded && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-white text-slate-600">
-              <Loader2 className="w-6 h-6 animate-spin text-[#0b5c37]" />
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-950 text-white/80">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
               <span className="text-xs font-medium">Loading external video...</span>
             </div>
           )}
@@ -806,25 +817,39 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
             referrerPolicy="strict-origin-when-cross-origin"
             onLoad={() => setIframeLoaded(true)}
             onError={() => setMediaError(true)}
-            className="w-full h-full border-0 block bg-white"
+            className={`w-full h-full border-0 block ${fullBleed ? 'bg-black' : 'bg-white'}`}
           />
         </div>
 
-        <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div
+          className={`px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] shrink-0 ${
+            fullBleed
+              ? 'bg-slate-950 border-t border-white/10 text-slate-300'
+              : 'bg-white border-t border-slate-100 text-slate-500'
+          }`}
+        >
           <span className="truncate font-medium">External fallback player</span>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleReplayEmbed}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border font-semibold transition-colors cursor-pointer ${
+                fullBleed
+                  ? 'border-white/15 bg-white/10 hover:bg-white/20 text-white'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+              }`}
             >
-              <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
+              <RotateCcw className="w-3 h-3 text-emerald-500" />
               <span>Replay</span>
             </button>
             <button
               type="button"
               onClick={() => setUserOpenedExternalFallback(false)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-semibold transition-colors cursor-pointer"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border font-semibold transition-colors cursor-pointer ${
+                fullBleed
+                  ? 'border-white/15 bg-transparent hover:bg-white/10 text-slate-200'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+              }`}
             >
               <span>Close</span>
             </button>
@@ -837,7 +862,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   const isYouTubeVideo = parsed.provider === 'youtube';
 
   // 4. Clean Hosted Video Embeds (YouTube, Vimeo, Cloudflare Stream, Mux, Bunny Stream, Dailymotion, Streamable)
-  //    For YouTube: display Shopcart's clean 9:16 portrait cover until user clicks Play (eliminates idle YouTube
+  //    For YouTube: display Shopcart's clean portrait cover until user clicks Play (eliminates idle YouTube
   //    splash logo & "Watch on YouTube" chrome). On tap, mounts minimal-branding autoplay iframe keeping Volume,
   //    Captions/Language, Timeline, and Fullscreen working natively.
   const needsTapToPlay = isYouTubeVideo
@@ -848,7 +873,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
     return (
       <div
         ref={containerRef}
-        className={`relative w-full ${aspectClass} bg-slate-950 overflow-hidden group ${className}`}
+        className={`relative w-full ${frameSizeClass} bg-black overflow-hidden group ${className}`}
       >
         {posterImage ? (
           <img
@@ -887,15 +912,30 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
   }
 
   return (
-    <div ref={containerRef} className={`w-full ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'} ${className}`}>
-      <div className={`relative w-full ${aspectClass} ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'} overflow-hidden`}>
+    <div
+      ref={containerRef}
+      className={`w-full ${
+        fullBleed ? 'h-full flex flex-col bg-black' : isYouTubeVideo ? 'bg-slate-950' : 'bg-white'
+      } ${className}`}
+    >
+      <div
+        className={`relative w-full ${
+          fullBleed
+            ? 'flex-1 min-h-0 bg-black'
+            : `${frameSizeClass} ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'}`
+        } overflow-hidden`}
+      >
         {!iframeLoaded && (
           <div
             className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 ${
-              isYouTubeVideo ? 'bg-slate-950 text-white/80' : 'bg-white text-slate-600'
+              isYouTubeVideo || fullBleed ? 'bg-black text-white/80' : 'bg-white text-slate-600'
             }`}
           >
-            <Loader2 className={`w-6 h-6 animate-spin ${isYouTubeVideo ? 'text-white' : 'text-[#0b5c37]'}`} />
+            <Loader2
+              className={`w-6 h-6 animate-spin ${
+                isYouTubeVideo || fullBleed ? 'text-white' : 'text-[#0b5c37]'
+              }`}
+            />
             <span className="text-xs font-medium">Loading video...</span>
           </div>
         )}
@@ -910,12 +950,20 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => setIframeLoaded(true)}
           onError={() => setMediaError(true)}
-          className={`w-full h-full border-0 block ${isYouTubeVideo ? 'bg-slate-950' : 'bg-white'}`}
+          className={`w-full h-full border-0 block ${
+            isYouTubeVideo || fullBleed ? 'bg-black' : 'bg-white'
+          }`}
         />
       </div>
 
       {!isYouTubeVideo && (
-        <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div
+          className={`px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] shrink-0 ${
+            fullBleed
+              ? 'bg-slate-950 border-t border-white/10 text-slate-300'
+              : 'bg-white border-t border-slate-100 text-slate-500'
+          }`}
+        >
           <span className="inline-flex items-center gap-1 truncate font-medium">
             <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
             <span>External player</span>
@@ -923,9 +971,13 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({
           <button
             type="button"
             onClick={handleReplayEmbed}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer shrink-0"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border font-semibold transition-colors cursor-pointer shrink-0 ${
+              fullBleed
+                ? 'border-white/15 bg-white/10 hover:bg-white/20 text-white'
+                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+            }`}
           >
-            <RotateCcw className="w-3 h-3 text-[#0b5c37]" />
+            <RotateCcw className="w-3 h-3 text-emerald-500" />
             <span>Replay</span>
           </button>
         </div>

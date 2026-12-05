@@ -81,12 +81,101 @@ export interface FetchProductsFilter {
   inStockOnly?: boolean;
 }
 
+export interface CategorySummary {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  count: number;
+  icon: string;
+}
+
 /**
- * Fetch all categories from Supabase (with category list fallback only if table is empty/unavailable)
+ * Merges database categories with canonical Shopcart categories while guaranteeing
+ * zero duplicates (case-insensitive by name/id) and preserving all custom DB categories.
  */
-export async function fetchCategories(): Promise<{ id: string; name: string; count: number; icon: string }[]> {
+export function mergeAndDeduplicateCategories(
+  dbCategories: Array<{ id: string; name: string; slug?: string; description?: string; icon?: string }>
+): CategorySummary[] {
+  const seenNames = new Set<string>();
+  const merged: CategorySummary[] = [];
+
+  const pushUnique = (cat: {
+    id: string;
+    name: string;
+    slug?: string;
+    description?: string;
+    icon?: string;
+  }) => {
+    const cleanName = String(cat.name || '').trim();
+    if (!cleanName) return;
+    const key = cleanName.toLowerCase();
+    if (seenNames.has(key)) return;
+    seenNames.add(key);
+    merged.push({
+      id: cat.id || cleanName,
+      name: cleanName,
+      slug: cat.slug || cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      description: cat.description || 'Curated collection',
+      count: 0,
+      icon: cat.icon || 'LayoutGrid',
+    });
+  };
+
+  // Preserve DB records first so any custom icon/description/id from Supabase takes priority
+  for (const row of dbCategories) {
+    pushUnique(row);
+  }
+
+  // Ensure all canonical categories are available without creating duplicates
+  for (const canonical of CATEGORIES) {
+    pushUnique(canonical);
+  }
+
+  // Keep 'All Categories' first, followed by alphabetical category list
+  const allEntry = merged.find((c) => c.id === 'all' || c.name.toLowerCase() === 'all categories');
+  const rest = merged
+    .filter((c) => c !== allEntry)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return allEntry ? [allEntry, ...rest] : rest;
+}
+
+/**
+ * Returns only categories that currently contain at least one active product,
+ * so empty categories are never displayed unnecessarily on the customer homepage.
+ */
+export function getActiveHomepageCategories(
+  categories: CategorySummary[],
+  products: Product[]
+): Array<CategorySummary & { productCount: number; sampleProduct: Product }> {
+  const result: Array<CategorySummary & { productCount: number; sampleProduct: Product }> = [];
+  for (const cat of categories) {
+    if (cat.id === 'all' || cat.name.toLowerCase() === 'all categories') continue;
+    const catNameLower = cat.name.trim().toLowerCase();
+    const catIdLower = cat.id.trim().toLowerCase();
+    const matching = products.filter((p) => {
+      const pCat = String(p.category || '').trim().toLowerCase();
+      return pCat === catNameLower || pCat === catIdLower;
+    });
+    if (matching.length > 0) {
+      result.push({
+        ...cat,
+        count: matching.length,
+        productCount: matching.length,
+        sampleProduct: matching[0],
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Fetch all categories from Supabase and merge safely with canonical categories (zero duplicates).
+ */
+export async function fetchCategories(): Promise<CategorySummary[]> {
   if (!isSupabaseConfigured()) {
-    return CATEGORIES.map((c) => ({ ...c, count: 0 }));
+    return mergeAndDeduplicateCategories([]);
   }
 
   try {
@@ -96,18 +185,21 @@ export async function fetchCategories(): Promise<{ id: string; name: string; cou
       .order('name', { ascending: true });
 
     if (error || !data || data.length === 0) {
-      return CATEGORIES.map((c) => ({ ...c, count: 0 }));
+      return mergeAndDeduplicateCategories([]);
     }
 
-    return data.map((cat: any) => ({
-      id: cat.id,
-      name: cat.name,
-      count: 0,
-      icon: cat.icon || 'LayoutGrid',
-    }));
+    return mergeAndDeduplicateCategories(
+      data.map((cat: any) => ({
+        id: cat.id,
+        name: cat.name,
+        slug: cat.slug,
+        description: cat.description,
+        icon: cat.icon || 'LayoutGrid',
+      }))
+    );
   } catch (err) {
     console.warn('Unexpected error in fetchCategories:', err);
-    return CATEGORIES.map((c) => ({ ...c, count: 0 }));
+    return mergeAndDeduplicateCategories([]);
   }
 }
 

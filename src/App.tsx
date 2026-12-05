@@ -10,6 +10,7 @@ import { CartDrawer } from './components/common/CartDrawer';
 import { QuickViewModal } from './components/common/QuickViewModal';
 import { AdminGuard } from './components/AdminGuard';
 import { BackToTop } from './components/common/BackToTop';
+import { useHorizontalSwipeNav } from './hooks/useHorizontalSwipeNav';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { applyPageSeo } from './utils/seo';
 import { PRIVATE_NOINDEX_PAGES, SITE_BRAND } from './config/seo';
@@ -519,11 +520,23 @@ function AppContent() {
   }, []);
 
   const isAdminRoute = currentPage === 'admin' || currentPage === 'admin-login' || currentPage === 'access-denied';
+  const isPlayPage = currentPage === 'play';
+
+  const horizontalSwipeHandlers = useHorizontalSwipeNav({
+    currentPage,
+    isAuthenticated,
+    onNavigate: handleNavigate,
+    disabled: isAdminRoute || Boolean(quickViewProduct),
+  });
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900 selection:bg-[#0b5c37] selection:text-white overflow-x-hidden w-full max-w-full">
-      {/* Top Header - Hidden on dedicated Admin portal views for clean separation */}
-      {!isAdminRoute && (
+    <div
+      className={`min-h-screen flex flex-col ${
+        isPlayPage ? 'bg-black md:bg-slate-50' : 'bg-white'
+      } text-slate-900 selection:bg-[#0b5c37] selection:text-white overflow-x-hidden w-full max-w-full`}
+    >
+      {/* Top Header - Hidden on Admin portal views and on immersive Play/Reels page */}
+      {!isAdminRoute && !isPlayPage && (
         <Header
           currentPage={currentPage}
           onNavigate={handleNavigate}
@@ -531,8 +544,13 @@ function AppContent() {
         />
       )}
 
-      {/* Main Viewport Content */}
-      <main className={`flex-1 w-full max-w-full overflow-x-hidden ${isAdminRoute ? 'pb-16 md:pb-0' : 'pb-0'}`}>
+      {/* Main Viewport Content with guarded horizontal touch swipe between main pages */}
+      <main
+        {...horizontalSwipeHandlers}
+        className={`flex-1 w-full max-w-full overflow-x-hidden ${
+          isAdminRoute ? 'pb-16 md:pb-0' : isPlayPage ? 'pb-0' : 'pb-0'
+        }`}
+      >
         {currentPage === 'home' && (
           <HomePage
             onNavigate={handleNavigate}
@@ -623,8 +641,8 @@ function AppContent() {
         )}
       </main>
 
-      {/* Footer - Hidden on dedicated Admin portal views */}
-      {!isAdminRoute && (
+      {/* Footer - Hidden on dedicated Admin portal views and immersive Play/Reels page */}
+      {!isAdminRoute && !isPlayPage && (
         <Footer
           onNavigate={handleNavigate}
         />
@@ -646,8 +664,8 @@ function AppContent() {
       {/* Offline Connectivity Notification */}
       <OfflineIndicator />
 
-      {/* Floating Back to Top Button */}
-      <BackToTop />
+      {/* Floating Back to Top Button - Hidden on immersive Play/Reels page */}
+      {!isPlayPage && <BackToTop />}
 
       {/* Mobile Bottom Navigation */}
       <MobileBottomNav

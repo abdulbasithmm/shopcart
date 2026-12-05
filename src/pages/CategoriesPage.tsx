@@ -2,11 +2,19 @@ import React, { useState, useEffect } from 'react';
 import {
   Smartphone,
   Laptop,
+  Headphones,
   Shirt,
   Home,
   Sparkles,
   Smile,
   Activity,
+  BookOpen,
+  Coffee,
+  HeartPulse,
+  Gamepad2,
+  Baby,
+  Car,
+  PawPrint,
   LayoutGrid,
   ChevronRight,
   ArrowRight,
@@ -15,7 +23,7 @@ import {
 } from 'lucide-react';
 import { PageView, Product } from '../types';
 import { CATEGORIES } from '../data/mockData';
-import { fetchCategories, fetchProducts } from '../services/productService';
+import { CategorySummary, fetchCategories, fetchProducts } from '../services/productService';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
 import { useLanguage } from '../context/LanguageContext';
@@ -27,11 +35,19 @@ interface CategoriesPageProps {
 const iconMap: Record<string, React.ReactNode> = {
   Smartphone: <Smartphone className="w-6 h-6" />,
   Laptop: <Laptop className="w-6 h-6" />,
+  Headphones: <Headphones className="w-6 h-6" />,
   Shirt: <Shirt className="w-6 h-6" />,
   Home: <Home className="w-6 h-6" />,
   Sparkles: <Sparkles className="w-6 h-6" />,
   Smile: <Smile className="w-6 h-6" />,
   Activity: <Activity className="w-6 h-6" />,
+  BookOpen: <BookOpen className="w-6 h-6" />,
+  Coffee: <Coffee className="w-6 h-6" />,
+  HeartPulse: <HeartPulse className="w-6 h-6" />,
+  Gamepad2: <Gamepad2 className="w-6 h-6" />,
+  Baby: <Baby className="w-6 h-6" />,
+  Car: <Car className="w-6 h-6" />,
+  PawPrint: <PawPrint className="w-6 h-6" />,
   LayoutGrid: <LayoutGrid className="w-6 h-6" />,
 };
 
@@ -39,7 +55,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
   const { t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<string>('Electronics');
   const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState(CATEGORIES);
+  const [categories, setCategories] = useState<CategorySummary[]>(CATEGORIES);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -48,8 +64,23 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
     Promise.all([fetchCategories(), fetchProducts()])
       .then(([catsRes, prodsRes]) => {
         if (!mounted) return;
-        if (catsRes && catsRes.length > 0) setCategories(catsRes);
-        setProducts(prodsRes.products || []);
+        const loadedCats = catsRes && catsRes.length > 0 ? catsRes : CATEGORIES;
+        const loadedProds = prodsRes.products || [];
+        setCategories(loadedCats);
+        setProducts(loadedProds);
+
+        // Auto-select the first category that currently has products
+        const nonAllCats = loadedCats.filter((c) => c.id !== 'all');
+        const firstPopulated = nonAllCats.find((cat) =>
+          loadedProds.some(
+            (p) =>
+              p.category.toLowerCase() === cat.name.toLowerCase() ||
+              p.category.toLowerCase() === cat.id.toLowerCase()
+          )
+        );
+        if (firstPopulated) {
+          setSelectedCategory(firstPopulated.name);
+        }
       })
       .catch(() => {
         if (mounted) setProducts([]);
@@ -64,7 +95,9 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
 
   const filteredCategories = categories.filter((c) => c.id !== 'all');
   const activeCategoryProducts = products.filter(
-    (p) => selectedCategory === 'all' || p.category.toLowerCase() === selectedCategory.toLowerCase()
+    (p) =>
+      selectedCategory === 'all' ||
+      p.category.toLowerCase() === selectedCategory.toLowerCase()
   );
 
   return (
@@ -93,36 +126,51 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
 
       <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-4 sm:py-6">
         {/* Categories Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2 sm:gap-3 mb-5 sm:mb-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3 mb-5 sm:mb-8">
           {filteredCategories.map((cat) => {
-            const isSelected = selectedCategory.toLowerCase() === cat.id.toLowerCase();
+            const isSelected =
+              selectedCategory.toLowerCase() === cat.name.toLowerCase() ||
+              selectedCategory.toLowerCase() === cat.id.toLowerCase();
             const liveCount = products.filter(
-              (p) => p.category.toLowerCase() === cat.id.toLowerCase()
+              (p) =>
+                p.category.toLowerCase() === cat.name.toLowerCase() ||
+                p.category.toLowerCase() === cat.id.toLowerCase()
             ).length;
 
             return (
               <button
                 key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
+                type="button"
+                onClick={() => setSelectedCategory(cat.name)}
                 className={`p-3.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-2 group ${
                   isSelected
-                    ? 'bg-[#0b5c37] text-white border-[#0b5c37]'
+                    ? 'bg-[#0b5c37] text-white border-[#0b5c37] shadow-sm'
                     : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-900'
                 }`}
               >
                 <div
                   className={`w-12 h-12 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
-                    isSelected ? 'bg-slate-100 text-slate-900' : 'bg-slate-50 text-slate-600 group-hover:text-[#0b5c37]'
+                    isSelected
+                      ? 'bg-white/15 text-white'
+                      : 'bg-slate-50 text-slate-600 group-hover:text-[#0b5c37]'
                   }`}
                 >
                   {iconMap[cat.icon] || <LayoutGrid className="w-6 h-6" />}
                 </div>
                 <div>
-                  <span className="text-xs font-bold block text-slate-900">
+                  <span
+                    className={`text-xs font-bold block leading-snug ${
+                      isSelected ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
                     {cat.name}
                   </span>
-                  <span className={`text-[10px] ${isSelected ? 'text-emerald-900' : 'text-slate-500'}`}>
-                    {liveCount} items
+                  <span
+                    className={`text-[10px] ${
+                      isSelected ? 'text-emerald-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {liveCount} {liveCount === 1 ? 'item' : 'items'}
                   </span>
                 </div>
               </button>

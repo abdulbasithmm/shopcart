@@ -1,14 +1,19 @@
 import { Product, Review } from '../types';
 
 export const CATEGORIES = [
-  { id: 'all', name: 'All Categories', count: 14, icon: 'LayoutGrid' },
-  { id: 'Mobiles', name: 'Mobiles', count: 3, icon: 'Smartphone' },
-  { id: 'Electronics', name: 'Electronics', count: 4, icon: 'Laptop' },
-  { id: 'Fashion', name: 'Fashion', count: 3, icon: 'Shirt' },
-  { id: 'Home & Kitchen', name: 'Home & Kitchen', count: 4, icon: 'Home' },
-  { id: 'Beauty', name: 'Beauty', count: 2, icon: 'Sparkles' },
-  { id: 'Toys & Games', name: 'Toys & Games', count: 2, icon: 'Smile' },
-  { id: 'Sports', name: 'Sports', count: 2, icon: 'Activity' },
+  { id: 'all', slug: 'all', name: 'All Categories', description: 'Discover thousands of curated products', count: 0, icon: 'LayoutGrid' },
+  { id: 'Beauty', slug: 'beauty', name: 'Beauty', description: 'Skincare, botanical serums & beauty essentials', count: 0, icon: 'Sparkles' },
+  { id: 'Books', slug: 'books', name: 'Books', description: 'Curated reads, design & culinary editions', count: 0, icon: 'BookOpen' },
+  { id: 'Electronics', slug: 'electronics', name: 'Electronics', description: 'Smart tech, wireless audio & wearables', count: 0, icon: 'Headphones' },
+  { id: 'Fashion', slug: 'fashion', name: 'Fashion', description: 'Apparel, footwear & everyday essentials', count: 0, icon: 'Shirt' },
+  { id: 'Groceries', slug: 'groceries', name: 'Groceries', description: 'Pantry staples, artisan coffee & daily goods', count: 0, icon: 'Coffee' },
+  { id: 'Home & Kitchen', slug: 'home-kitchen', name: 'Home & Kitchen', description: 'Home decor, kitchenware & living essentials', count: 0, icon: 'Home' },
+  { id: 'Sports', slug: 'sports', name: 'Sports', description: 'Fitness gear, outdoor & athletic essentials', count: 0, icon: 'Activity' },
+  { id: 'Health & Personal Care', slug: 'health-personal-care', name: 'Health & Personal Care', description: 'Wellness, grooming & personal care essentials', count: 0, icon: 'HeartPulse' },
+  { id: 'Toys & Games', slug: 'toys-games', name: 'Toys & Games', description: 'Interactive toys, board games & playsets', count: 0, icon: 'Gamepad2' },
+  { id: 'Baby & Kids', slug: 'baby-kids', name: 'Baby & Kids', description: 'Gentle baby care & kids everyday gear', count: 0, icon: 'Baby' },
+  { id: 'Automotive', slug: 'automotive', name: 'Automotive', description: 'Car accessories, detailing & travel gear', count: 0, icon: 'Car' },
+  { id: 'Pet Supplies', slug: 'pet-supplies', name: 'Pet Supplies', description: 'Food, toys, grooming & pet care essentials', count: 0, icon: 'PawPrint' },
 ];
 
 export const PRODUCTS: Product[] = [

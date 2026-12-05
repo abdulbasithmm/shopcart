@@ -458,14 +458,52 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const prodRes = await fetchAdminProducts();
       setProducts(prodRes.products || []);
 
-      // 3. Fetch Categories
+      // 3. Fetch Categories & safely seed any missing canonical categories without duplicates
       if (isSupabaseConfigured()) {
         const { data: catsData } = await supabase
           .from('categories')
           .select('*')
           .order('name', { ascending: true });
-        if (catsData && catsData.length > 0) {
-          setCategories(catsData);
+        const existingList = Array.isArray(catsData) ? catsData : [];
+        const existingNames = new Set(
+          existingList.map((c: any) => String(c.name || '').trim().toLowerCase())
+        );
+        const existingSlugs = new Set(
+          existingList.map((c: any) => String(c.slug || '').trim().toLowerCase())
+        );
+        const missingCanonical = CATEGORIES.filter(
+          (c) =>
+            c.id !== 'all' &&
+            !existingNames.has(c.name.trim().toLowerCase()) &&
+            !existingSlugs.has((c.slug || c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')).trim().toLowerCase())
+        );
+
+        if (missingCanonical.length > 0) {
+          const rowsToInsert = missingCanonical.map((c) => ({
+            id: c.id,
+            name: c.name,
+            slug: c.slug || c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+            description: c.description || 'Curated collection',
+            icon: c.icon || 'LayoutGrid',
+          }));
+          const { error: seedErr } = await supabase
+            .from('categories')
+            .upsert(rowsToInsert, { onConflict: 'id', ignoreDuplicates: true });
+          if (!seedErr) {
+            const { data: refreshedCats } = await supabase
+              .from('categories')
+              .select('*')
+              .order('name', { ascending: true });
+            if (refreshedCats && refreshedCats.length > 0) {
+              setCategories(refreshedCats);
+            } else {
+              setCategories([...existingList, ...rowsToInsert]);
+            }
+          } else if (existingList.length > 0) {
+            setCategories(existingList);
+          }
+        } else if (existingList.length > 0) {
+          setCategories(existingList);
         }
       }
 
@@ -1584,15 +1622,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
-  // Add Category Handler
+  // Add Category Handler (duplicate-safe)
   const handleCreateCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCatName.trim()) return;
+    const trimmedName = newCatName.trim();
+    if (!trimmedName) return;
 
-    const slug = newCatSlug.trim() || newCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const slug = (newCatSlug.trim() || trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-')).toLowerCase();
+    const isDuplicate = categories.some(
+      (c: any) =>
+        String(c.name || '').trim().toLowerCase() === trimmedName.toLowerCase() ||
+        String(c.slug || '').trim().toLowerCase() === slug
+    );
+    if (isDuplicate) {
+      showToast(`Category "${trimmedName}" already exists.`, 'error');
+      return;
+    }
+
     const newCat = {
       id: `cat-${Date.now()}`,
-      name: newCatName.trim(),
+      name: trimmedName,
       slug,
       description: newCatDesc.trim() || 'Curated collection',
       icon: 'LayoutGrid',
@@ -1600,13 +1649,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     };
 
     if (isSupabaseConfigured()) {
-      await supabase.from('categories').insert({
+      const { error } = await supabase.from('categories').insert({
         id: newCat.id,
         name: newCat.name,
         slug: newCat.slug,
         description: newCat.description,
         icon: newCat.icon,
       });
+      if (error) {
+        showToast(error.message || 'Could not create category.', 'error');
+        return;
+      }
     }
 
     setCategories((prev) => [...prev, newCat]);

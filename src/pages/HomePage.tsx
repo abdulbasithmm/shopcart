@@ -20,7 +20,12 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import { Product, PageView, VideoItem, CartItem } from '../types';
-import { fetchProducts } from '../services/productService';
+import {
+  CategorySummary,
+  fetchCategories,
+  fetchProducts,
+  getActiveHomepageCategories,
+} from '../services/productService';
 import { fetchDemoVideos } from '../services/videoService';
 import { HomeReelsGrid } from '../components/common/HomeReelsGrid';
 import { ProductImage } from '../components/common/ProductImage';
@@ -60,8 +65,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   // Today's Deals pagination state
   const [dealsPage, setDealsPage] = useState(0);
 
-  // Live Supabase products & demo videos (strictly real catalog — never demo fallbacks)
+  // Live Supabase products, categories & demo videos (strictly real catalog — never demo fallbacks)
   const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
   const [demoVideos, setDemoVideos] = useState<VideoItem[]>([]);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
@@ -88,17 +94,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   useEffect(() => {
     let isMounted = true;
-    async function loadLiveProducts() {
+    async function loadLiveCatalog() {
       setIsLoadingProducts(true);
       try {
-        const res = await fetchProducts();
+        const [res, cats] = await Promise.all([fetchProducts(), fetchCategories()]);
         if (isMounted) {
           setAllProducts(res.products || []);
+          setCategories(cats || []);
         }
       } catch (err) {
         console.warn('Could not fetch live products for homepage:', err);
         if (isMounted) {
           setAllProducts([]);
+          setCategories([]);
         }
       } finally {
         if (isMounted) {
@@ -106,7 +114,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         }
       }
     }
-    loadLiveProducts();
+    loadLiveCatalog();
     return () => {
       isMounted = false;
     };
@@ -133,15 +141,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const totalDealsPages = Math.max(1, Math.ceil(todaysDeals.length / dealsPerPage));
   const currentDeals = todaysDeals.slice(dealsPage * dealsPerPage, (dealsPage + 1) * dealsPerPage);
 
-  const categoryList = [
-    { name: 'Mobiles', visualType: 'mobile', label: 'Mobiles' },
-    { name: 'Electronics', visualType: 'laptop', label: 'Electronics' },
-    { name: 'Fashion', visualType: 'coat', label: 'Fashion' },
-    { name: 'Home & Kitchen', visualType: 'chair', label: 'Home & Kitchen' },
-    { name: 'Beauty', visualType: 'beauty', label: 'Beauty' },
-    { name: 'Toys & Games', visualType: 'toys', label: 'Toys & Games' },
-    { name: 'Sports', visualType: 'sports', label: 'Sports' },
-  ];
+  // Only display categories that actually have active products on the customer homepage
+  const activeHomepageCategories = getActiveHomepageCategories(categories, allProducts);
 
   const handleAddToCart = (e: React.MouseEvent, prod: Product) => {
     e.stopPropagation();
@@ -205,6 +206,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <section
           aria-roledescription="carousel"
           aria-label="Featured collections"
+          data-no-swipe="true"
           onMouseEnter={() => setIsHeroPaused(true)}
           onMouseLeave={() => setIsHeroPaused(false)}
           onFocusCapture={() => setIsHeroPaused(true)}
@@ -648,70 +650,58 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       </div>
 
       {/* --------------------------------------------------------------------- */}
-      {/* 3. SHOP BY CATEGORY */}
+      {/* 3. SHOP BY CATEGORY (only displays categories with active products)   */}
       {/* --------------------------------------------------------------------- */}
-      <section className="w-full max-w-full overflow-x-hidden">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
-          <ScrollReveal animation="fade-in" className="flex items-center justify-between">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.shopByCategory}</h2>
-            <button
-              onClick={() => onNavigate('shop')}
-              className="text-xs sm:text-sm font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>{t.home.seeAll}</span>
-              <span>&rarr;</span>
-            </button>
-          </ScrollReveal>
-
-          <div className="flex md:grid md:grid-cols-7 gap-4 sm:gap-6 overflow-x-auto no-scrollbar touch-pan-x pb-2 md:pb-0 justify-start md:justify-center">
-            {categoryList.map((cat, idx) => (
-              <ScrollReveal
-                key={idx}
-                animation="zoom-in"
-                delay={idx * 60}
-                className="flex flex-col items-center gap-2.5 cursor-pointer group select-none text-center shrink-0 w-20 sm:w-24 md:w-auto"
+      {!isLoadingProducts && activeHomepageCategories.length > 0 && (
+        <section className="w-full max-w-full overflow-x-hidden">
+          <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
+            <ScrollReveal animation="fade-in" className="flex items-center justify-between">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">{t.home.shopByCategory}</h2>
+              <button
+                onClick={() => onNavigate('categories')}
+                className="text-xs sm:text-sm font-bold text-[#0b5c37] hover:text-[#08482b] hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <div
-                  onClick={() => onNavigate('shop', { category: cat.name })}
-                  className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full bg-white border border-slate-200 flex items-center justify-center p-3 group-hover:scale-105 group-hover:border-[#0b5c37] group-hover:bg-slate-100 transition-all duration-200"
+                <span>{t.home.seeAll}</span>
+                <span>&rarr;</span>
+              </button>
+            </ScrollReveal>
+
+            <div
+              data-no-swipe="true"
+              className="flex flex-nowrap sm:flex-wrap gap-4 sm:gap-6 overflow-x-auto no-scrollbar touch-pan-x pb-2 sm:pb-0 justify-start"
+            >
+              {activeHomepageCategories.map((cat, idx) => (
+                <ScrollReveal
+                  key={cat.id}
+                  animation="zoom-in"
+                  delay={idx * 60}
+                  className="flex flex-col items-center gap-2 cursor-pointer group select-none text-center shrink-0 w-24 sm:w-28"
                 >
-                  <ProductImage
-                    product={{
-                      id: `temp-${cat.name}`,
-                      name: cat.name,
-                      brand: 'Shop Cart',
-                      category: cat.name,
-                      price: 0,
-                      originalPrice: 0,
-                      rating: 5,
-                      reviewsCount: 0,
-                      inStock: true,
-                      stockCount: 10,
-                      shortDescription: '',
-                      fullDescription: '',
-                      features: [],
-                      specs: {},
-                      colors: [{ name: 'Default', hex: '#0b5c37' }],
-                      visualType: cat.visualType,
-                      accentColor: '#0b5c37',
-                      tags: [],
-                    }}
-                    size="sm"
-                    showBadge={false}
-                    className="!h-full !p-0 !bg-transparent"
-                  />
-                </div>
-                <span
-                  onClick={() => onNavigate('shop', { category: cat.name })}
-                  className="text-xs font-semibold text-slate-600 group-hover:text-[#0b5c37] transition-colors"
-                >
-                  {cat.label}
-                </span>
-              </ScrollReveal>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('shop', { category: cat.name })}
+                    className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full bg-white border border-slate-200 flex items-center justify-center p-3 group-hover:scale-105 group-hover:border-[#0b5c37] group-hover:bg-slate-100 transition-all duration-200 cursor-pointer overflow-hidden"
+                  >
+                    <ProductImage
+                      product={cat.sampleProduct}
+                      size="sm"
+                      showBadge={false}
+                      className="!h-full !w-full !p-0 !bg-transparent"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('shop', { category: cat.name })}
+                    className="text-xs font-semibold text-slate-700 group-hover:text-[#0b5c37] transition-colors leading-tight line-clamp-2 cursor-pointer"
+                  >
+                    {cat.name}
+                  </button>
+                </ScrollReveal>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* --------------------------------------------------------------------- */}
       {/* 4. TODAY'S DEALS CAROUSEL */}

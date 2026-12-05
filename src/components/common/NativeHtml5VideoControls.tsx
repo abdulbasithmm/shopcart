@@ -83,6 +83,7 @@ export const NativeHtml5VideoControls: React.FC<NativeHtml5VideoControlsProps> =
   return (
     <div
       data-native-video-controls="true"
+      data-no-swipe="true"
       onClick={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       className={`absolute inset-x-0 bottom-0 z-20 px-2.5 pb-2.5 pt-9 bg-gradient-to-t from-slate-950/92 via-slate-950/65 to-transparent space-y-2 transition-opacity duration-200 ${

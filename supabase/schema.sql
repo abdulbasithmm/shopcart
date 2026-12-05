@@ -975,13 +975,18 @@ CREATE POLICY "Admins can view and manage all wishlists" ON public.wishlist
 -- ==============================================================================
 INSERT INTO public.categories (id, slug, name, description, icon) VALUES
 ('all', 'all', 'All Categories', 'Discover thousands of premium curated products', 'LayoutGrid'),
-('Electronics', 'electronics', 'Electronics', 'Smart tech, wireless audio & modern wearables', 'Headphones'),
-('Fashion', 'fashion', 'Fashion', 'Apparel, waterproof outerwear & premium essentials', 'Shirt'),
-('Home & Kitchen', 'home-kitchen', 'Home & Kitchen', 'Minimalist aesthetics, lighting & ergonomic furniture', 'Home'),
 ('Beauty', 'beauty', 'Beauty', 'Clinical skincare, botanical serums & organic treatments', 'Sparkles'),
 ('Books', 'books', 'Books', 'Award-winning design, culinary arts & hardcover editions', 'BookOpen'),
+('Electronics', 'electronics', 'Electronics', 'Smart tech, wireless audio & modern wearables', 'Headphones'),
+('Fashion', 'fashion', 'Fashion', 'Apparel, waterproof outerwear & premium essentials', 'Shirt'),
 ('Groceries', 'groceries', 'Groceries', 'Artisan single-origin coffee & organic pantry goods', 'Coffee'),
-('Sports', 'sports', 'Sports', 'High-performance outdoor gear & titanium smartwatches', 'Activity')
+('Home & Kitchen', 'home-kitchen', 'Home & Kitchen', 'Minimalist aesthetics, lighting & ergonomic furniture', 'Home'),
+('Sports', 'sports', 'Sports', 'High-performance outdoor gear & titanium smartwatches', 'Activity'),
+('Health & Personal Care', 'health-personal-care', 'Health & Personal Care', 'Wellness essentials, grooming & personal care products', 'HeartPulse'),
+('Toys & Games', 'toys-games', 'Toys & Games', 'Interactive toys, board games & creative playsets', 'Gamepad2'),
+('Baby & Kids', 'baby-kids', 'Baby & Kids', 'Gentle baby care, kids essentials & everyday gear', 'Baby'),
+('Automotive', 'automotive', 'Automotive', 'Car accessories, detailing care & travel essentials', 'Car'),
+('Pet Supplies', 'pet-supplies', 'Pet Supplies', 'Nutrition, toys, grooming & daily care for pets', 'PawPrint')
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
