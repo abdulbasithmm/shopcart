@@ -741,13 +741,17 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                     >
                       {/* Image Area with Badges & Action Buttons */}
                       <div
-                        className="relative cursor-pointer p-2 sm:p-4 pb-1 sm:pb-2"
+                        className="relative aspect-square w-full overflow-hidden bg-slate-50 cursor-pointer"
                         onClick={() => onNavigate('product', { productId: product.id })}
                       >
-                        <ProductImage product={product} size="md" />
+                        <ProductImage
+                          product={product}
+                          size="md"
+                          className="!h-full !w-full !rounded-none"
+                        />
 
                         {/* Floating Action Buttons */}
-                        <div className="absolute top-3 sm:top-6 right-3 sm:right-6 flex flex-col gap-1.5 sm:gap-2 z-10">
+                        <div className="absolute top-2.5 right-2.5 flex flex-col gap-1.5 sm:gap-2 z-10">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -871,7 +875,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({
                       className="w-full sm:w-48 h-48 shrink-0 rounded-2xl overflow-hidden cursor-pointer bg-slate-50"
                       onClick={() => onNavigate('product', { productId: product.id })}
                     >
-                      <ProductImage product={product} size="md" />
+                      <ProductImage
+                        product={product}
+                        size="md"
+                        className="!h-full !w-full !rounded-none"
+                      />
                     </div>
 
                     <div className="flex-1 flex flex-col justify-between w-full h-full space-y-3">

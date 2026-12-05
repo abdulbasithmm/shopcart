@@ -323,7 +323,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                           className="absolute left-[8%] bottom-[26%] w-[30%] max-w-[180px] cursor-pointer hover:scale-105 transition-transform duration-300 drop-shadow-2xl"
                           title={heroHeadphones.name}
                         >
-                          <ProductImage product={heroHeadphones} size="sm" showBadge={false} className="!h-auto aspect-square p-1.5 sm:p-2.5 bg-white border border-slate-200" />
+                          <ProductImage product={heroHeadphones} size="sm" showBadge={false} className="!h-auto aspect-square !p-0 bg-white border border-slate-200" />
                         </div>
                       )}
 
@@ -333,7 +333,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                           className="absolute left-[36.5%] bottom-[32%] w-[26%] max-w-[155px] cursor-pointer hover:scale-105 transition-transform duration-300 drop-shadow-2xl z-10"
                           title={heroWatch.name}
                         >
-                          <ProductImage product={heroWatch} size="sm" showBadge={false} className="!h-auto aspect-square p-1.5 sm:p-2.5 bg-white border border-slate-200" />
+                          <ProductImage product={heroWatch} size="sm" showBadge={false} className="!h-auto aspect-square !p-0 bg-white border border-slate-200" />
                         </div>
                       )}
 
@@ -343,7 +343,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                           className="absolute right-[8%] bottom-[24%] w-[29%] max-w-[175px] cursor-pointer hover:scale-105 transition-transform duration-300 drop-shadow-2xl"
                           title={heroBlender.name}
                         >
-                          <ProductImage product={heroBlender} size="sm" showBadge={false} className="!h-auto aspect-square p-1.5 sm:p-2.5 bg-white border border-slate-200" />
+                          <ProductImage product={heroBlender} size="sm" showBadge={false} className="!h-auto aspect-square !p-0 bg-white border border-slate-200" />
                         </div>
                       )}
                     </div>
@@ -680,13 +680,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   <button
                     type="button"
                     onClick={() => onNavigate('shop', { category: cat.name })}
-                    className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full bg-white border border-slate-200 flex items-center justify-center p-3 group-hover:scale-105 group-hover:border-[#0b5c37] group-hover:bg-slate-100 transition-all duration-200 cursor-pointer overflow-hidden"
+                    className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-full bg-white border border-slate-200 flex items-center justify-center p-0 group-hover:scale-105 group-hover:border-[#0b5c37] transition-all duration-200 cursor-pointer overflow-hidden"
                   >
                     <ProductImage
                       product={cat.sampleProduct}
                       size="sm"
                       showBadge={false}
-                      className="!h-full !w-full !p-0 !bg-transparent"
+                      className="!h-full !w-full !rounded-full !p-0 !bg-transparent"
                     />
                   </button>
                   <button
@@ -775,8 +775,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   className="bg-white rounded-lg border border-slate-200 hover:border-slate-300 p-2 sm:p-3.5 flex flex-col justify-between transition-all duration-200 cursor-pointer group"
                 >
                   <div onClick={() => onNavigate('product', { productId: deal.id })}>
-                    <div className="relative aspect-square flex items-center justify-center p-1.5 bg-slate-50 rounded-md">
-                      <ProductImage product={deal} size="md" showBadge={false} />
+                    <div className="relative aspect-square w-full bg-slate-50 rounded-md overflow-hidden">
+                      <ProductImage
+                        product={deal}
+                        size="md"
+                        showBadge={false}
+                        className="!h-full !w-full !rounded-none"
+                      />
                     </div>
 
                     <div className="pt-3 space-y-1.5">
@@ -1054,8 +1059,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                   className="bg-white rounded-lg border border-slate-200 hover:border-slate-300 p-2 sm:p-4 flex flex-col justify-between transition-all cursor-pointer group"
                 >
                   <div onClick={() => onNavigate('product', { productId: prod.id })}>
-                    <div className="relative aspect-square flex items-center justify-center bg-slate-50 rounded-md p-1.5 sm:p-2">
-                      <ProductImage product={prod} size="md" showBadge={false} />
+                    <div className="relative aspect-square w-full bg-slate-50 rounded-md overflow-hidden">
+                      <ProductImage
+                        product={prod}
+                        size="md"
+                        showBadge={false}
+                        className="!h-full !w-full !rounded-none"
+                      />
                       {prod.badge && (
                         <span className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 bg-slate-50 border border-slate-200 text-slate-900 text-[9px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-sm uppercase tracking-wider">
                           {prod.badge}

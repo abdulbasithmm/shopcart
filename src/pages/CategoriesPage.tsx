@@ -233,12 +233,12 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                 onClick={() => onNavigate('product', { productId: prod.id })}
                 className="bg-white rounded-xl border border-slate-200 hover:border-slate-300 transition-all overflow-hidden flex flex-col cursor-pointer group"
               >
-                <div className="relative aspect-4/3 bg-slate-50 p-2 sm:p-4 flex items-center justify-center overflow-hidden">
+                <div className="relative aspect-4/3 w-full bg-slate-50 overflow-hidden">
                   <ProductImage
                     product={prod}
                     size="md"
                     showBadge={false}
-                    className="max-h-full max-w-full group-hover:scale-105 transition-transform duration-300"
+                    className="!h-full !w-full !rounded-none group-hover:scale-105 transition-transform duration-300"
                   />
                   {prod.discountPercentage && (
                     <span className="absolute top-2 left-2 px-1.5 sm:px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] sm:text-[10px] font-black uppercase tracking-wider">

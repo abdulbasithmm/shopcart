@@ -475,7 +475,9 @@ export const ProductImage: React.FC<ProductImageProps> = ({
 
   return (
     <div
-      className={`relative w-full ${sizeClasses[size]} bg-slate-50 rounded-lg overflow-hidden flex items-center justify-center p-3 transition-transform duration-200 group-hover:scale-[1.02] ${className}`}
+      className={`relative w-full ${sizeClasses[size]} bg-slate-50 rounded-lg overflow-hidden flex items-center justify-center ${
+        effectiveImageUrl ? 'p-0' : 'p-3'
+      } transition-transform duration-200 group-hover:scale-[1.02] ${className}`}
     >
       {/* Inner visual canvas */}
       <div className="w-full h-full flex items-center justify-center">
@@ -483,7 +485,7 @@ export const ProductImage: React.FC<ProductImageProps> = ({
           <img
             src={effectiveImageUrl}
             alt={product.name}
-            className="w-full h-full object-contain select-none"
+            className="w-full h-full object-cover object-center block select-none"
             loading="lazy"
             onError={() => setImgError(true)}
           />

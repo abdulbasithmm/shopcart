@@ -414,12 +414,12 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                 onClick={() => onNavigate('product', { productId: linkedProduct.id })}
                 className="rounded-xl border border-slate-200 bg-slate-50 hover:border-[#0b5c37] transition-colors p-2.5 flex items-center gap-3 cursor-pointer group"
               >
-                <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                <div className="w-14 h-14 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
                   <ProductImage
                     product={linkedProduct}
                     size="sm"
                     showBadge={false}
-                    className="max-h-full max-w-full !bg-transparent !p-0"
+                    className="!h-full !w-full !rounded-none !bg-transparent !p-0"
                   />
                 </div>
 
@@ -668,12 +668,12 @@ export const ReelsFeed: React.FC<ReelsFeedProps> = ({
                         onClick={() => onNavigate('product', { productId: linkedProduct.id })}
                         className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
                       >
-                        <div className="w-11 h-11 rounded-lg bg-white border border-white/15 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                        <div className="w-11 h-11 rounded-lg bg-white border border-white/15 flex items-center justify-center shrink-0 overflow-hidden">
                           <ProductImage
                             product={linkedProduct}
                             size="sm"
                             showBadge={false}
-                            className="max-h-full max-w-full !bg-transparent !p-0"
+                            className="!h-full !w-full !rounded-none !bg-transparent !p-0"
                           />
                         </div>
                         <div className="min-w-0 flex-1">

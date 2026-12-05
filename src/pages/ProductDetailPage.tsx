@@ -526,6 +526,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           showBadge={false}
                           selectedColor={activeColorObj?.hex}
                           imageUrl={view.imageUrl}
+                          className="!h-full !w-full !rounded-none"
                         />
                       </div>
                     </div>
@@ -539,7 +540,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {/* Main Interactive Image Canvas with Zoom Lens */}
               <div className="flex-1 w-full bg-white rounded-xl border border-slate-200 relative overflow-hidden group">
                 <div
-                  className="relative w-full h-72 sm:h-[480px] flex items-center justify-center p-3 sm:p-6 cursor-crosshair overflow-hidden select-none bg-slate-50"
+                  className="relative w-full h-72 sm:h-[480px] flex items-center justify-center cursor-crosshair overflow-hidden select-none bg-slate-50"
                   onMouseEnter={() => setIsZooming(true)}
                   onMouseLeave={() => setIsZooming(false)}
                   onMouseMove={handleMouseMove}
@@ -561,6 +562,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       size="xl"
                       selectedColor={activeColorObj?.hex}
                       imageUrl={(galleryViews[activeGalleryIndex] || galleryViews[0])?.imageUrl}
+                      className="!h-full !w-full !rounded-none"
                     />
                   </div>
 
