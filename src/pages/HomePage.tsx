@@ -13,7 +13,7 @@ import {
   Film,
   MessageCircle,
 } from 'lucide-react';
-import { Product, PageView, VideoItem, CartItem } from '../types';
+import { Product, PageView, VideoItem, CartItem, StorefrontPromoItem } from '../types';
 import {
   CategorySummary,
   fetchCategories,
@@ -21,7 +21,10 @@ import {
   getActiveHomepageCategories,
 } from '../services/productService';
 import { fetchDemoVideos } from '../services/videoService';
+import { fetchStorefrontPromos } from '../services/promoService';
+import { DEFAULT_AD_POSTERS, DEFAULT_HERO_BANNERS } from '../data/storefrontPromos';
 import { HomeReelsGrid } from '../components/common/HomeReelsGrid';
+import { AdPostersShowcase } from '../components/home/AdPostersShowcase';
 import { ProductImage } from '../components/common/ProductImage';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -45,52 +48,17 @@ interface HomePageProps {
   onQuickView: (product: Product) => void;
 }
 
-const HERO_BANNERS: ReadonlyArray<{
-  id: string;
-  src: string;
-  alt: string;
-  category: string;
-  fit: 'cover' | 'ambient-contain';
-  bgClass?: string;
-}> = [
-  {
-    id: 'banner-winter-collection',
-    src: '/assets/aistudio/0a89140509cd5c3d268cfbf5f220f5a5_9e08ce68.jpg',
-    alt: 'Winter Collection — Featured Fashion Arrivals',
-    category: 'Fashion',
-    fit: 'cover',
-  },
-  {
-    id: 'banner-electronics-offers',
-    src: '/assets/aistudio/22e9707022c7f280eba0d32b9407eac0_e0b1caf1.jpg',
-    alt: 'Exclusive Electronics & Gaming Deals',
-    category: 'Electronics',
-    fit: 'ambient-contain',
-    bgClass: 'bg-gradient-to-r from-[#ff7a00] via-[#ff9200] to-[#ff6b00]',
-  },
-  {
-    id: 'banner-dropshoulder-tees',
-    src: '/assets/aistudio/bda7541d2ee3ee4718aad13e3a96701e__1__acc74d3a.jpg',
-    alt: 'Premium Drop-Shoulder T-Shirts Collection',
-    category: 'Fashion',
-    fit: 'cover',
-  },
-  {
-    id: 'banner-spring-glow-beauty',
-    src: '/assets/aistudio/bdc5a5460c006fdc29993715f8f92c19_a6691014.jpg',
-    alt: 'Spring Glow Must-Haves — Beauty & Skincare',
-    category: 'Beauty',
-    fit: 'cover',
-  },
-];
-
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const { addToCart } = useCart();
   const { user } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
-  // Hero Banner Carousel State (4000ms auto-slide across 4 banners)
+  // Dynamic Hero Banners & Advertising Posters (managed from Admin Dashboard)
+  const [heroBanners, setHeroBanners] = useState<StorefrontPromoItem[]>(DEFAULT_HERO_BANNERS);
+  const [adPosters, setAdPosters] = useState<StorefrontPromoItem[]>(DEFAULT_AD_POSTERS);
+
+  // Hero Banner Carousel State (4000ms auto-slide)
   const [heroSlide, setHeroSlide] = useState(0);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -118,14 +86,38 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     };
   }, []);
 
+  // Load managed Hero Banners & Advertising Posters
+  useEffect(() => {
+    let isMounted = true;
+    fetchStorefrontPromos().then((res) => {
+      if (!isMounted) return;
+      if (res.banners.length > 0) {
+        setHeroBanners(res.banners);
+      }
+      if (res.posters.length > 0) {
+        setAdPosters(res.posters);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Keep active slide index in bounds if banner count changes
+  useEffect(() => {
+    if (heroSlide >= heroBanners.length && heroBanners.length > 0) {
+      setHeroSlide(0);
+    }
+  }, [heroSlide, heroBanners.length]);
+
   // Auto-play hero banner slider every 4 seconds unless hovered, focused, touched, or reduced motion
   useEffect(() => {
-    if (isHeroPaused || prefersReducedMotion) return;
+    if (isHeroPaused || prefersReducedMotion || heroBanners.length <= 1) return;
     const interval = setInterval(() => {
-      setHeroSlide((prev) => (prev + 1) % HERO_BANNERS.length);
+      setHeroSlide((prev) => (prev + 1) % heroBanners.length);
     }, 4000);
     return () => clearInterval(interval);
-  }, [isHeroPaused, prefersReducedMotion]);
+  }, [isHeroPaused, prefersReducedMotion, heroBanners.length]);
 
   useEffect(() => {
     let isMounted = true;
@@ -199,11 +191,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   };
 
   const handlePrevSlide = () => {
-    setHeroSlide((prev) => (prev > 0 ? prev - 1 : HERO_BANNERS.length - 1));
+    if (heroBanners.length <= 1) return;
+    setHeroSlide((prev) => (prev > 0 ? prev - 1 : heroBanners.length - 1));
   };
 
   const handleNextSlide = () => {
-    setHeroSlide((prev) => (prev + 1) % HERO_BANNERS.length);
+    if (heroBanners.length <= 1) return;
+    setHeroSlide((prev) => (prev + 1) % heroBanners.length);
   };
 
   const handleHeroTouchStart = (e: React.TouchEvent) => {
@@ -265,7 +259,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 }`}
                 style={{ transform: `translateX(-${heroSlide * 100}%)` }}
               >
-                {HERO_BANNERS.map((banner, idx) => (
+                {heroBanners.map((banner, idx) => (
                   <button
                     key={banner.id}
                     type="button"
@@ -274,9 +268,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                         heroDidSwipeRef.current = false;
                         return;
                       }
-                      onNavigate('shop', { category: banner.category });
+                      if (banner.productId) {
+                        onNavigate('product', { productId: banner.productId });
+                      } else if (banner.category) {
+                        onNavigate('shop', { category: banner.category });
+                      } else {
+                        onNavigate('shop');
+                      }
                     }}
-                    aria-label={`View ${banner.alt}`}
+                    aria-label={`View ${banner.title}`}
                     className={`relative w-full h-full shrink-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset ${
                       banner.bgClass || 'bg-slate-900'
                     }`}
@@ -285,22 +285,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                       <>
                         {/* Seamless ambient backdrop extends banner gradient edge-to-edge on every screen ratio */}
                         <img
-                          src={banner.src}
+                          src={banner.imageUrl}
                           alt=""
                           aria-hidden="true"
                           className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-90 pointer-events-none select-none"
                         />
                         <img
-                          src={banner.src}
-                          alt={banner.alt}
+                          src={banner.imageUrl}
+                          alt={banner.title}
                           loading={idx === 0 ? 'eager' : 'lazy'}
                           className="relative z-10 w-full h-full object-contain object-center block select-none"
                         />
                       </>
                     ) : (
                       <img
-                        src={banner.src}
-                        alt={banner.alt}
+                        src={banner.imageUrl}
+                        alt={banner.title}
                         loading={idx === 0 ? 'eager' : 'lazy'}
                         className="w-full h-full object-cover object-center block select-none"
                       />
@@ -310,51 +310,57 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               </div>
 
               {/* Left Arrow (Tablet & Desktop) */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handlePrevSlide();
-                }}
-                className="hidden sm:flex absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
-                aria-label="Previous banner"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
+              {heroBanners.length > 1 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePrevSlide();
+                  }}
+                  className="hidden sm:flex absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
+                  aria-label="Previous banner"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
 
               {/* Right Arrow (Tablet & Desktop) */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleNextSlide();
-                }}
-                className="hidden sm:flex absolute right-3 lg:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
-                aria-label="Next banner"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
+              {heroBanners.length > 1 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleNextSlide();
+                  }}
+                  className="hidden sm:flex absolute right-3 lg:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
+                  aria-label="Next banner"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
 
               {/* High-Contrast Indicator Pill (Visible over both light & dark banners) */}
-              <div className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-full bg-slate-950/45 backdrop-blur-sm border border-white/15">
-                {HERO_BANNERS.map((banner, idx) => (
-                  <button
-                    key={banner.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setHeroSlide(idx);
-                    }}
-                    className={`transition-all duration-300 rounded-full cursor-pointer ${
-                      heroSlide === idx
-                        ? 'w-6 sm:w-7 h-2 bg-[#f59e0b]'
-                        : 'w-2 h-2 bg-white/70 hover:bg-white'
-                    }`}
-                    aria-label={`Go to banner ${idx + 1}`}
-                    aria-current={heroSlide === idx ? 'true' : undefined}
-                  />
-                ))}
-              </div>
+              {heroBanners.length > 1 && (
+                <div className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-full bg-slate-950/45 backdrop-blur-sm border border-white/15">
+                  {heroBanners.map((banner, idx) => (
+                    <button
+                      key={banner.id}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setHeroSlide(idx);
+                      }}
+                      className={`transition-all duration-300 rounded-full cursor-pointer ${
+                        heroSlide === idx
+                          ? 'w-6 sm:w-7 h-2 bg-[#f59e0b]'
+                          : 'w-2 h-2 bg-white/70 hover:bg-white'
+                      }`}
+                      aria-label={`Go to banner ${idx + 1}`}
+                      aria-current={heroSlide === idx ? 'true' : undefined}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -611,6 +617,18 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           )}
         </div>
       </section>
+
+      {/* --------------------------------------------------------------------- */}
+      {/* 4B. FEATURED ADVERTISING POSTERS (SWIPEABLE / MOUSE-DRAGGABLE RAIL)   */}
+      {/* --------------------------------------------------------------------- */}
+      <AdPostersShowcase
+        posters={adPosters}
+        products={allProducts}
+        onSelectProduct={(productId) => onNavigate('product', { productId })}
+        onSelectCategory={(category) =>
+          onNavigate('shop', category ? { category } : undefined)
+        }
+      />
 
       {/* --------------------------------------------------------------------- */}
       {/* 5. REAL SUPABASE DEMO VIDEOS & LIKES SECTION */}

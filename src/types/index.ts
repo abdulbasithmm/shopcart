@@ -161,6 +161,31 @@ export interface VideoComment {
   isOwner?: boolean;
 }
 
+export type PromoPlacement = 'hero_banner' | 'ad_poster';
+
+export interface StorefrontPromoItem {
+  id: string;
+  placement: PromoPlacement;
+  title: string;
+  imageUrl: string;
+  productId?: string | null;
+  category?: string | null;
+  fit?: 'cover' | 'ambient-contain';
+  bgClass?: string | null;
+  displayOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  product?: {
+    id: string;
+    name: string;
+    price: number;
+    originalPrice?: number;
+    image?: string | null;
+    category?: string;
+  } | null;
+}
+
 export type OrderStatus =
   | 'pending_confirmation'
   | 'order_placed'

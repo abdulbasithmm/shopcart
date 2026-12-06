@@ -78,6 +78,9 @@ function parseCurrentRoute(): {
       customers: 'customers',
       inventory: 'inventory',
       payments: 'payments',
+      promos: 'promos',
+      banners: 'promos',
+      posters: 'promos',
       videos: 'videos',
       reviews: 'reviews',
       analytics: 'analytics',
@@ -113,6 +116,7 @@ function parseCurrentRoute(): {
     if (clean === 'admin/customers') return 'customers';
     if (clean === 'admin/inventory') return 'inventory';
     if (clean === 'admin/payments') return 'payments';
+    if (clean === 'admin/promos' || clean === 'admin/banners' || clean === 'admin/posters') return 'promos';
     if (clean === 'admin/videos') return 'videos';
     if (clean === 'admin/reviews') return 'reviews';
     if (clean === 'admin/analytics') return 'analytics';

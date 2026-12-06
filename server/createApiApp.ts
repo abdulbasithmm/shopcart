@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { GoogleGenAI } from '@google/genai';
 import nodemailer from 'nodemailer';
 import { registerDebugRoutes } from './routes/debug.js';
+import { registerPromoRoutes } from './routes/promos.js';
 import {
   createUserSupabaseClientFromEnv,
   getServerSupabaseClients,
@@ -7426,6 +7427,9 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       return res.status(500).json({ error: err?.message || 'Failed to delete review' });
     }
   });
+
+  // Storefront Hero Banners & Advertising Posters routes (public read + admin CRUD/upload)
+  registerPromoRoutes(app, { supabaseAnon, supabaseAdmin });
 
   // Catch-all JSON 404 for unknown /api/* routes (never return HTML on /api/*)
   app.use('/api', function handleApiNotFound(req: Request, res: Response) {

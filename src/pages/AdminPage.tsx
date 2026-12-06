@@ -96,6 +96,7 @@ import {
 import { buildCustomerWhatsAppChatUrl, SHOPCART_WHATSAPP_NUMBER_DISPLAY } from '../utils/whatsapp';
 import { ENABLE_ADMIN_ORDER_MANAGEMENT } from '../config/commerce';
 import { ProductImageGalleryEditor } from '../components/admin/ProductImageGalleryEditor';
+import { StorefrontPromosManager } from '../components/admin/StorefrontPromosManager';
 import {
   updateOrderStatus,
   updateOrderTracking,
@@ -143,6 +144,7 @@ export type AdminSection =
   | 'customers'
   | 'inventory'
   | 'payments'
+  | 'promos'
   | 'videos'
   | 'reviews'
   | 'analytics'
@@ -2097,6 +2099,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     ...(ENABLE_ADMIN_ORDER_MANAGEMENT
       ? [{ id: 'payments' as AdminSection, label: 'Payments', icon: CreditCard, badge: pendingUpiPayments.length > 0 ? `${pendingUpiPayments.length} Check` : null }]
       : []),
+    { id: 'promos', label: 'Banners & Posters', icon: FileImage },
     { id: 'videos', label: 'Product Videos', icon: Video, count: adminVideos.length || undefined },
     { id: 'reviews', label: 'Product Reviews', icon: MessageSquare },
     ...(ENABLE_ADMIN_ORDER_MANAGEMENT
@@ -2301,6 +2304,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <h1 className="text-2xl font-black text-slate-900 tracking-tight mt-1 capitalize">
               {activeSection === 'dashboard'
                 ? 'Store Overview & Metrics'
+                : activeSection === 'promos'
+                ? 'Banners & Advertising Posters'
                 : activeSection === 'analytics'
                 ? 'Sales & Revenue Analytics'
                 : activeSection === 'settings'
@@ -2370,16 +2375,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => {
-                  handleSelectSection('products');
-                  setIsAddProductOpen(true);
-                }}
-                className="px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Product</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  onClick={() => handleSelectSection('promos')}
+                  className="px-3.5 py-2 bg-white hover:bg-amber-100/70 text-slate-900 border border-amber-300 text-xs font-bold rounded-xl shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <FileImage className="w-4 h-4 text-[#e58400]" />
+                  <span>Banners &amp; Posters</span>
+                </button>
+                <button
+                  onClick={() => {
+                    handleSelectSection('products');
+                    setIsAddProductOpen(true);
+                  }}
+                  className="px-4 py-2 bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Product</span>
+                </button>
+              </div>
             </div>
 
             {/* Catalog & Store KPI Cards */}
@@ -4811,6 +4825,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* 10B. BANNERS & ADVERTISING POSTERS MANAGEMENT                         */}
+        {/* ===================================================================== */}
+        {activeSection === 'promos' && (
+          <StorefrontPromosManager products={products} categories={categories} />
         )}
 
         {/* ===================================================================== */}
