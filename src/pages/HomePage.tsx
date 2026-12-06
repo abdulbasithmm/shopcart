@@ -1,21 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  ArrowRight,
   Star,
   Truck,
   ShieldCheck,
   Award,
   Headphones,
-  Check,
-  RotateCcw,
-  Percent,
   Play,
   Tag,
   ShoppingBag,
-  Sparkles,
-  Zap,
   Film,
   MessageCircle,
 } from 'lucide-react';
@@ -51,16 +45,57 @@ interface HomePageProps {
   onQuickView: (product: Product) => void;
 }
 
+const HERO_BANNERS: ReadonlyArray<{
+  id: string;
+  src: string;
+  alt: string;
+  category: string;
+  fit: 'cover' | 'ambient-contain';
+  bgClass?: string;
+}> = [
+  {
+    id: 'banner-winter-collection',
+    src: '/assets/aistudio/0a89140509cd5c3d268cfbf5f220f5a5_9e08ce68.jpg',
+    alt: 'Winter Collection — Featured Fashion Arrivals',
+    category: 'Fashion',
+    fit: 'cover',
+  },
+  {
+    id: 'banner-electronics-offers',
+    src: '/assets/aistudio/22e9707022c7f280eba0d32b9407eac0_e0b1caf1.jpg',
+    alt: 'Exclusive Electronics & Gaming Deals',
+    category: 'Electronics',
+    fit: 'ambient-contain',
+    bgClass: 'bg-gradient-to-r from-[#ff7a00] via-[#ff9200] to-[#ff6b00]',
+  },
+  {
+    id: 'banner-dropshoulder-tees',
+    src: '/assets/aistudio/bda7541d2ee3ee4718aad13e3a96701e__1__acc74d3a.jpg',
+    alt: 'Premium Drop-Shoulder T-Shirts Collection',
+    category: 'Fashion',
+    fit: 'cover',
+  },
+  {
+    id: 'banner-spring-glow-beauty',
+    src: '/assets/aistudio/bdc5a5460c006fdc29993715f8f92c19_a6691014.jpg',
+    alt: 'Spring Glow Must-Haves — Beauty & Skincare',
+    category: 'Beauty',
+    fit: 'cover',
+  },
+];
+
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const { addToCart } = useCart();
   const { user } = useAuth();
   const { showToast } = useToast();
   const { t } = useLanguage();
 
-  // Hero Slider State (3000ms auto-slide)
+  // Hero Banner Carousel State (4000ms auto-slide across 4 banners)
   const [heroSlide, setHeroSlide] = useState(0);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const heroTouchStartXRef = useRef<number | null>(null);
+  const heroDidSwipeRef = useRef(false);
 
   // Today's Deals pagination state
   const [dealsPage, setDealsPage] = useState(0);
@@ -83,12 +118,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     };
   }, []);
 
-  // Auto-play hero slider every 3 seconds (3000ms) unless hovered, focused, touched, or reduced motion
+  // Auto-play hero banner slider every 4 seconds unless hovered, focused, touched, or reduced motion
   useEffect(() => {
     if (isHeroPaused || prefersReducedMotion) return;
     const interval = setInterval(() => {
-      setHeroSlide((prev) => (prev + 1) % 3);
-    }, 3000);
+      setHeroSlide((prev) => (prev + 1) % HERO_BANNERS.length);
+    }, 4000);
     return () => clearInterval(interval);
   }, [isHeroPaused, prefersReducedMotion]);
 
@@ -164,11 +199,35 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   };
 
   const handlePrevSlide = () => {
-    setHeroSlide((prev) => (prev > 0 ? prev - 1 : 2));
+    setHeroSlide((prev) => (prev > 0 ? prev - 1 : HERO_BANNERS.length - 1));
   };
 
   const handleNextSlide = () => {
-    setHeroSlide((prev) => (prev < 2 ? prev + 1 : 0));
+    setHeroSlide((prev) => (prev + 1) % HERO_BANNERS.length);
+  };
+
+  const handleHeroTouchStart = (e: React.TouchEvent) => {
+    setIsHeroPaused(true);
+    heroDidSwipeRef.current = false;
+    if (e.touches.length === 1) {
+      heroTouchStartXRef.current = e.touches[0].clientX;
+    }
+  };
+
+  const handleHeroTouchEnd = (e: React.TouchEvent) => {
+    setIsHeroPaused(false);
+    if (heroTouchStartXRef.current !== null && e.changedTouches.length === 1) {
+      const dx = e.changedTouches[0].clientX - heroTouchStartXRef.current;
+      if (Math.abs(dx) >= 40) {
+        heroDidSwipeRef.current = true;
+        if (dx < 0) {
+          handleNextSlide();
+        } else {
+          handlePrevSlide();
+        }
+      }
+    }
+    heroTouchStartXRef.current = null;
   };
 
   const handlePrevDeals = () => {
@@ -179,424 +238,123 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     setDealsPage((prev) => (prev < totalDealsPages - 1 ? prev + 1 : 0));
   };
 
-  // Hero showcase items resolved from live catalog
-  const heroHeadphones =
-    allProducts.find((p) => p.visualType === 'headphones' || p.id === 'deal-prod-1') || allProducts[0];
-  const heroWatch =
-    allProducts.find((p) => p.visualType === 'watch' || p.id === 'deal-prod-2') || allProducts[1] || allProducts[0];
-  const heroBlender =
-    allProducts.find((p) => p.visualType === 'blender' || p.id === 'hero-prod-blender') || allProducts[7] || allProducts[0];
-  const slide1Left =
-    allProducts.find((p) => p.visualType === 'earbuds' || p.id === 'deal-prod-1') || allProducts[0];
-  const slide1Right =
-    allProducts.find((p) => p.visualType === 'watch' || p.id === 'deal-prod-2') || allProducts[1] || allProducts[0];
-  const slide2Left =
-    allProducts.find((p) => p.id === 'deal-prod-5' || p.category === 'Home & Kitchen') || allProducts[4] || allProducts[0];
-  const slide2Right =
-    allProducts.find((p) => p.id === 'deal-prod-3' || p.visualType === 'backpack' || p.category === 'Fashion') ||
-    allProducts[2] ||
-    allProducts[0];
-
   return (
     <div className="bg-slate-50 text-white space-y-6 sm:space-y-8 pb-4 sm:pb-8 selection:bg-[#e58400] selection:text-white w-full max-w-full overflow-x-hidden">
       {/* --------------------------------------------------------------------- */}
-      {/* 1. HERO BANNER + VALUE PROPOSITION FEATURE BAR (FULL-WIDTH GROUP)     */}
+      {/* 1. HERO BANNER CAROUSEL + VALUE PROPOSITION FEATURE BAR               */}
       {/* --------------------------------------------------------------------- */}
       <div className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-6">
         <section
           aria-roledescription="carousel"
-          aria-label="Featured collections"
+          aria-label="Featured promotional banners"
           data-no-swipe="true"
           onMouseEnter={() => setIsHeroPaused(true)}
           onMouseLeave={() => setIsHeroPaused(false)}
           onFocusCapture={() => setIsHeroPaused(true)}
           onBlurCapture={() => setIsHeroPaused(false)}
-          onTouchStart={() => setIsHeroPaused(true)}
-          onTouchEnd={() => setIsHeroPaused(false)}
-          className="relative overflow-x-hidden bg-slate-50 border-b border-slate-200 w-full max-w-full"
+          onTouchStart={handleHeroTouchStart}
+          onTouchEnd={handleHeroTouchEnd}
+          className="w-full max-w-full pt-2.5 sm:pt-4 lg:pt-5"
         >
-          {/* Full-width Carousel Container */}
-          <div className="w-full px-3 sm:px-14 lg:px-16 xl:px-20 pt-6 pb-12 sm:py-9 lg:py-10 relative sm:min-h-[410px] lg:min-h-[440px] flex items-center">
-            {/* Left Arrow */}
-            <button
-              type="button"
-              onClick={handlePrevSlide}
-              className="hidden sm:flex absolute left-2 sm:left-3 lg:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white hover:bg-slate-100 shadow-lg border border-slate-200 items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
-              aria-label="Previous slide"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-
-            {/* Right Arrow */}
-            <button
-              type="button"
-              onClick={handleNextSlide}
-              className="hidden sm:flex absolute right-2 sm:right-3 lg:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white hover:bg-slate-100 shadow-lg border border-slate-200 items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
-              aria-label="Next slide"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-
-            {/* Horizontal Smooth Slide Track */}
-            <div className="overflow-hidden w-full">
+          <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+            <div className="relative w-full aspect-[16/9] sm:aspect-[2/1] lg:aspect-[21/9] max-h-[470px] rounded-xl sm:rounded-2xl overflow-hidden bg-slate-900 border border-slate-200/90 shadow-md group">
+              {/* Horizontal Smooth Slide Track */}
               <div
-                className={`flex ${prefersReducedMotion ? '' : 'transition-transform duration-500 ease-out'}`}
+                className={`flex h-full w-full ${
+                  prefersReducedMotion ? '' : 'transition-transform duration-500 ease-out'
+                }`}
                 style={{ transform: `translateX(-${heroSlide * 100}%)` }}
               >
-                {/* SLIDE 0 */}
-                <div className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 xl:gap-14 items-center">
-                  <div className="lg:col-span-6 xl:col-span-5 space-y-4 sm:space-y-5 z-10 min-w-0">
-                    <div className="space-y-1">
-                      <h1 className="text-2xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                        {t.home.heroSlide1TitleTop}
-                      </h1>
-                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#e58400] tracking-tight leading-none">
-                        {t.home.heroSlide1TitleAccent}
-                      </div>
-                    </div>
-
-                    <p className="text-sm sm:text-base text-slate-600 max-w-xl font-medium leading-relaxed">
-                      {t.home.heroSlide1Subtitle}
-                    </p>
-
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <button
-                        onClick={() => onNavigate('shop')}
-                        className="px-6 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
-                      >
-                        <span>{t.common.shopNow}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => onNavigate('shop', { category: 'Electronics' })}
-                        className="px-4 py-2.5 min-h-[42px] bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm rounded-md border border-slate-200 transition-colors cursor-pointer"
-                      >
-                        {t.home.heroSlide1SecondaryCta}
-                      </button>
-                    </div>
-
-                    <div className="pt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-slate-600 font-semibold border-t border-slate-200">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#e58400] flex items-center justify-center text-[10px] shrink-0">
-                          <Percent className="w-3 h-3 stroke-[2.5]" />
-                        </div>
-                        <span>{t.home.heroBadgePrices}</span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#e58400] flex items-center justify-center text-[10px] shrink-0">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </div>
-                        <span>{t.home.heroBadgeOriginal}</span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-white border border-slate-200 text-[#e58400] flex items-center justify-center text-[10px] shrink-0">
-                          <RotateCcw className="w-3 h-3 stroke-[2.5]" />
-                        </div>
-                        <span>{t.home.heroBadgeReturns}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Dark Studio Pedestal Showcase */}
-                  <div className="lg:col-span-6 xl:col-span-7 relative flex items-center justify-center lg:justify-end min-w-0">
-                    <div className="relative w-full max-w-2xl xl:max-w-[740px] aspect-[3/2] flex items-center justify-center">
-                      <svg viewBox="0 0 600 400" className="w-full h-full" fill="none">
-                        <ellipse cx="180" cy="330" rx="90" ry="24" fill="#0f172a" opacity="0.08" />
-                        <ellipse cx="330" cy="315" rx="80" ry="22" fill="#0f172a" opacity="0.1" />
-                        <ellipse cx="460" cy="340" rx="95" ry="25" fill="#0f172a" opacity="0.08" />
-
-                        <path d="M 90 290 L 90 325 C 90 340, 270 340, 270 325 L 270 290 Z" fill="#e2e8f0" />
-                        <ellipse cx="180" cy="290" rx="90" ry="20" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1" />
-
-                        <path d="M 250 270 L 250 310 C 250 324, 410 324, 410 310 L 410 270 Z" fill="#e2e8f0" />
-                        <ellipse cx="330" cy="270" rx="80" ry="18" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1" />
-
-                        <path d="M 370 300 L 370 335 C 370 350, 550 350, 550 335 L 550 300 Z" fill="#e2e8f0" />
-                        <ellipse cx="460" cy="300" rx="90" ry="20" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1" />
-                      </svg>
-
-                      {heroHeadphones && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: heroHeadphones.id })}
-                          className="absolute left-[8%] bottom-[26%] w-[30%] max-w-[180px] cursor-pointer hover:scale-105 transition-transform duration-300 drop-shadow-2xl"
-                          title={heroHeadphones.name}
-                        >
-                          <ProductImage product={heroHeadphones} size="sm" showBadge={false} className="!h-auto aspect-square !p-0 bg-white border border-slate-200" />
-                        </div>
-                      )}
-
-                      {heroWatch && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: heroWatch.id })}
-                          className="absolute left-[36.5%] bottom-[32%] w-[26%] max-w-[155px] cursor-pointer hover:scale-105 transition-transform duration-300 drop-shadow-2xl z-10"
-                          title={heroWatch.name}
-                        >
-                          <ProductImage product={heroWatch} size="sm" showBadge={false} className="!h-auto aspect-square !p-0 bg-white border border-slate-200" />
-                        </div>
-                      )}
-
-                      {heroBlender && (
-                        <div
-                          onClick={() => onNavigate('product', { productId: heroBlender.id })}
-                          className="absolute right-[8%] bottom-[24%] w-[29%] max-w-[175px] cursor-pointer hover:scale-105 transition-transform duration-300 drop-shadow-2xl"
-                          title={heroBlender.name}
-                        >
-                          <ProductImage product={heroBlender} size="sm" showBadge={false} className="!h-auto aspect-square !p-0 bg-white border border-slate-200" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* SLIDE 1 */}
-                <div className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 xl:gap-14 items-center">
-                  <div className="lg:col-span-6 xl:col-span-5 space-y-4 sm:space-y-5 z-10 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 text-[#e58400] rounded-md text-xs font-bold uppercase tracking-wider">
-                      <Zap className="w-3.5 h-3.5 fill-current" />
-                      <span>{t.home.heroSlide2Badge}</span>
-                    </div>
-
-                    <div className="space-y-1">
-                      <h2 className="text-2xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                        {t.home.heroSlide2TitleTop}
-                      </h2>
-                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#e58400] tracking-tight leading-none">
-                        {t.home.heroSlide2TitleAccent}
-                      </div>
-                    </div>
-
-                    <p className="text-sm sm:text-base text-slate-600 max-w-xl font-medium leading-relaxed">
-                      {t.home.heroSlide2Subtitle}
-                    </p>
-
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <button
-                        onClick={() => onNavigate('shop', { category: 'Electronics' })}
-                        className="px-6 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
-                      >
-                        <span>{t.home.heroSlide2PrimaryCta}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => onNavigate('shop', { category: 'Mobiles' })}
-                        className="px-4 py-2.5 min-h-[42px] bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm rounded-md border border-slate-200 transition-colors cursor-pointer"
-                      >
-                        {t.home.heroSlide2SecondaryCta}
-                      </button>
-                    </div>
-
-                    <div className="pt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-slate-600 font-semibold border-t border-slate-200">
-                      <div className="flex items-center gap-1.5">
-                        <Truck className="w-4 h-4 text-[#e58400] shrink-0" />
-                        <span>{t.home.pillarFastDeliveryTitle}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Award className="w-4 h-4 text-[#e58400] shrink-0" />
-                        <span>1-Yr Warranty</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-[#e58400] shrink-0" />
-                        <span>{t.home.heroBadgeOriginal}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-6 xl:col-span-7 relative flex items-center justify-center lg:justify-end min-w-0">
-                    {slide1Left || slide1Right ? (
-                      <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6 w-full max-w-2xl xl:max-w-[680px]">
-                        {slide1Left && (
-                          <div
-                            onClick={() => onNavigate('product', { productId: slide1Left.id })}
-                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-xl border border-slate-200 hover:border-slate-400 transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                          >
-                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                              <ProductImage product={slide1Left} size="sm" showBadge={false} className="!h-full" />
-                            </div>
-                            <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
-                                {slide1Left.name}
-                              </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
-                                {formatPrice(slide1Left.price)}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-
-                        {slide1Right && (
-                          <div
-                            onClick={() => onNavigate('product', { productId: slide1Right.id })}
-                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-xl border border-slate-200 hover:border-slate-400 transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                          >
-                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                              <ProductImage product={slide1Right} size="sm" showBadge={false} className="!h-full" />
-                            </div>
-                            <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
-                                {slide1Right.name}
-                              </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
-                                {formatPrice(slide1Right.price)}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                {HERO_BANNERS.map((banner, idx) => (
+                  <button
+                    key={banner.id}
+                    type="button"
+                    onClick={() => {
+                      if (heroDidSwipeRef.current) {
+                        heroDidSwipeRef.current = false;
+                        return;
+                      }
+                      onNavigate('shop', { category: banner.category });
+                    }}
+                    aria-label={`View ${banner.alt}`}
+                    className={`relative w-full h-full shrink-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset ${
+                      banner.bgClass || 'bg-slate-900'
+                    }`}
+                  >
+                    {banner.fit === 'ambient-contain' ? (
+                      <>
+                        {/* Seamless ambient backdrop extends banner gradient edge-to-edge on every screen ratio */}
+                        <img
+                          src={banner.src}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-90 pointer-events-none select-none"
+                        />
+                        <img
+                          src={banner.src}
+                          alt={banner.alt}
+                          loading={idx === 0 ? 'eager' : 'lazy'}
+                          className="relative z-10 w-full h-full object-contain object-center block select-none"
+                        />
+                      </>
                     ) : (
-                      <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 p-6 sm:p-8 text-center space-y-2">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#e58400] flex items-center justify-center mx-auto">
-                          <MessageCircle className="w-6 h-6" />
-                        </div>
-                        <p className="text-sm font-extrabold text-slate-900">{t.shop.emptyCatalogTitle}</p>
-                        <p className="text-xs text-slate-600">{t.shop.emptyCatalogSubtitle}</p>
-                      </div>
+                      <img
+                        src={banner.src}
+                        alt={banner.alt}
+                        loading={idx === 0 ? 'eager' : 'lazy'}
+                        className="w-full h-full object-cover object-center block select-none"
+                      />
                     )}
-                  </div>
-                </div>
-
-                {/* SLIDE 2 */}
-                <div className="w-full shrink-0 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 xl:gap-14 items-center">
-                  <div className="lg:col-span-6 xl:col-span-5 space-y-4 sm:space-y-5 z-10 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-slate-200 text-amber-400 rounded-md text-xs font-bold uppercase tracking-wider">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>{t.home.heroSlide3Badge}</span>
-                    </div>
-
-                    <div className="space-y-1">
-                      <h2 className="text-2xl sm:text-4xl lg:text-[2.75rem] xl:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                        {t.home.heroSlide3TitleTop}
-                      </h2>
-                      <div className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#e58400] tracking-tight leading-none">
-                        {t.home.heroSlide3TitleAccent}
-                      </div>
-                    </div>
-
-                    <p className="text-sm sm:text-base text-slate-600 max-w-xl font-medium leading-relaxed">
-                      {t.home.heroSlide3Subtitle}
-                    </p>
-
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <button
-                        onClick={() => onNavigate('shop', { category: 'Home & Kitchen' })}
-                        className="px-6 py-2.5 min-h-[42px] bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-xs sm:text-sm rounded-md shadow-md transition-all cursor-pointer inline-flex items-center gap-2"
-                      >
-                        <span>{t.home.heroSlide3PrimaryCta}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => onNavigate('shop', { category: 'Fashion' })}
-                        className="px-4 py-2.5 min-h-[42px] bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs sm:text-sm rounded-md border border-slate-200 transition-colors cursor-pointer"
-                      >
-                        {t.home.heroSlide3SecondaryCta}
-                      </button>
-                    </div>
-
-                    <div className="pt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-slate-600 font-semibold border-t border-slate-200">
-                      <div className="flex items-center gap-1.5">
-                        <Check className="w-4 h-4 text-[#e58400] shrink-0" />
-                        <span>Food-Grade Safe</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <RotateCcw className="w-4 h-4 text-[#e58400] shrink-0" />
-                        <span>10-Day Exchange</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Percent className="w-4 h-4 text-[#e58400] shrink-0" />
-                        <span>Special Bundles</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-6 xl:col-span-7 relative flex items-center justify-center lg:justify-end min-w-0">
-                    {slide2Left || slide2Right ? (
-                      <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6 w-full max-w-2xl xl:max-w-[680px]">
-                        {slide2Left && (
-                          <div
-                            onClick={() => onNavigate('product', { productId: slide2Left.id })}
-                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-xl border border-slate-200 hover:border-slate-400 transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                          >
-                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                              <ProductImage product={slide2Left} size="sm" showBadge={false} className="!h-full" />
-                            </div>
-                            <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
-                                {slide2Left.name}
-                              </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
-                                {formatPrice(slide2Left.price)}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-
-                        {slide2Right && (
-                          <div
-                            onClick={() => onNavigate('product', { productId: slide2Right.id })}
-                            className="p-3 sm:p-5 lg:p-6 bg-white rounded-xl border border-slate-200 hover:border-slate-400 transition-all cursor-pointer group flex flex-col items-center text-center justify-between space-y-2.5"
-                          >
-                            <div className="w-24 h-24 sm:w-32 sm:h-32 lg:w-36 lg:h-36 flex items-center justify-center group-hover:scale-105 transition-transform">
-                              <ProductImage product={slide2Right} size="sm" showBadge={false} className="!h-full" />
-                            </div>
-                            <div className="space-y-1 w-full">
-                              <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#e58400] line-clamp-1">
-                                {slide2Right.name}
-                              </span>
-                              <span className="block text-xs sm:text-sm font-black text-[#e58400]">
-                                {formatPrice(slide2Right.price)}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 p-6 sm:p-8 text-center space-y-2">
-                        <div className="w-12 h-12 rounded-xl bg-slate-100 text-amber-400 flex items-center justify-center mx-auto">
-                          <Sparkles className="w-6 h-6" />
-                        </div>
-                        <p className="text-sm font-extrabold text-slate-900">{t.shop.emptyCatalogTitle}</p>
-                        <p className="text-xs text-slate-600">{t.shop.emptyCatalogSubtitle}</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  </button>
+                ))}
               </div>
-            </div>
 
-            {/* Dots & mobile prev/next navigation */}
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2.5 z-20">
+              {/* Left Arrow (Tablet & Desktop) */}
               <button
                 type="button"
-                onClick={handlePrevSlide}
-                className="sm:hidden w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
-                aria-label="Previous slide"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handlePrevSlide();
+                }}
+                className="hidden sm:flex absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
+                aria-label="Previous banner"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-5 h-5" />
               </button>
-              <div className="flex items-center gap-2">
-                {[0, 1, 2].map((idx) => (
+
+              {/* Right Arrow (Tablet & Desktop) */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleNextSlide();
+                }}
+                className="hidden sm:flex absolute right-3 lg:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
+                aria-label="Next banner"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+
+              {/* High-Contrast Indicator Pill (Visible over both light & dark banners) */}
+              <div className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-full bg-slate-950/45 backdrop-blur-sm border border-white/15">
+                {HERO_BANNERS.map((banner, idx) => (
                   <button
-                    key={idx}
+                    key={banner.id}
                     type="button"
-                    onClick={() => setHeroSlide(idx)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroSlide(idx);
+                    }}
                     className={`transition-all duration-300 rounded-full cursor-pointer ${
                       heroSlide === idx
-                        ? 'w-7 h-2.5 bg-amber-200'
-                        : 'w-2.5 h-2.5 bg-slate-200 hover:bg-slate-400'
+                        ? 'w-6 sm:w-7 h-2 bg-[#f59e0b]'
+                        : 'w-2 h-2 bg-white/70 hover:bg-white'
                     }`}
-                    aria-label={`Go to slide ${idx + 1}`}
+                    aria-label={`Go to banner ${idx + 1}`}
+                    aria-current={heroSlide === idx ? 'true' : undefined}
                   />
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={handleNextSlide}
-                className="sm:hidden w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
-                aria-label="Next slide"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
         </section>
