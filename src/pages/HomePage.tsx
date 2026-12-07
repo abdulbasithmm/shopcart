@@ -248,120 +248,100 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           onBlurCapture={() => setIsHeroPaused(false)}
           onTouchStart={handleHeroTouchStart}
           onTouchEnd={handleHeroTouchEnd}
-          className="w-full max-w-full pt-2.5 sm:pt-4 lg:pt-5"
+          className="w-full max-w-full"
         >
-          <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
-            <div className="relative w-full aspect-[16/9] sm:aspect-[2/1] lg:aspect-[21/9] max-h-[470px] rounded-xl sm:rounded-2xl overflow-hidden bg-slate-900 border border-slate-200/90 shadow-md group">
-              {/* Horizontal Smooth Slide Track */}
-              <div
-                className={`flex h-full w-full ${
-                  prefersReducedMotion ? '' : 'transition-transform duration-500 ease-out'
-                }`}
-                style={{ transform: `translateX(-${heroSlide * 100}%)` }}
+          <div className="relative w-full h-[215px] sm:h-[330px] md:h-[410px] lg:h-[485px] xl:h-[540px] 2xl:h-[580px] overflow-hidden bg-slate-900 group">
+            {/* Horizontal Smooth Slide Track */}
+            <div
+              className={`flex h-full w-full ${
+                prefersReducedMotion ? '' : 'transition-transform duration-500 ease-out'
+              }`}
+              style={{ transform: `translateX(-${heroSlide * 100}%)` }}
+            >
+              {heroBanners.map((banner, idx) => (
+                <button
+                  key={banner.id}
+                  type="button"
+                  onClick={() => {
+                    if (heroDidSwipeRef.current) {
+                      heroDidSwipeRef.current = false;
+                      return;
+                    }
+                    if (banner.productId) {
+                      onNavigate('product', { productId: banner.productId });
+                    } else if (banner.category) {
+                      onNavigate('shop', { category: banner.category });
+                    } else {
+                      onNavigate('shop');
+                    }
+                  }}
+                  aria-label={`View ${banner.title}`}
+                  className={`relative w-full h-full shrink-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset ${
+                    banner.bgClass || 'bg-slate-900'
+                  }`}
+                >
+                  <img
+                    src={banner.imageUrl}
+                    alt={banner.title}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    className="w-full h-full object-cover object-center block select-none"
+                  />
+                </button>
+              ))}
+            </div>
+
+            {/* Left Arrow (Tablet & Desktop) */}
+            {heroBanners.length > 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handlePrevSlide();
+                }}
+                className="hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
+                aria-label="Previous banner"
               >
+                <ChevronLeft className="w-5 h-5 lg:w-6 lg:h-6" />
+              </button>
+            )}
+
+            {/* Right Arrow (Tablet & Desktop) */}
+            {heroBanners.length > 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleNextSlide();
+                }}
+                className="hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-12 lg:h-12 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
+                aria-label="Next banner"
+              >
+                <ChevronRight className="w-5 h-5 lg:w-6 lg:h-6" />
+              </button>
+            )}
+
+            {/* High-Contrast Indicator Pill (Visible over both light & dark banners) */}
+            {heroBanners.length > 1 && (
+              <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full bg-slate-950/50 backdrop-blur-sm border border-white/15">
                 {heroBanners.map((banner, idx) => (
                   <button
                     key={banner.id}
                     type="button"
-                    onClick={() => {
-                      if (heroDidSwipeRef.current) {
-                        heroDidSwipeRef.current = false;
-                        return;
-                      }
-                      if (banner.productId) {
-                        onNavigate('product', { productId: banner.productId });
-                      } else if (banner.category) {
-                        onNavigate('shop', { category: banner.category });
-                      } else {
-                        onNavigate('shop');
-                      }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroSlide(idx);
                     }}
-                    aria-label={`View ${banner.title}`}
-                    className={`relative w-full h-full shrink-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset ${
-                      banner.bgClass || 'bg-slate-900'
+                    className={`transition-all duration-300 rounded-full cursor-pointer ${
+                      heroSlide === idx
+                        ? 'w-7 sm:w-8 h-2 bg-[#f59e0b]'
+                        : 'w-2 h-2 bg-white/75 hover:bg-white'
                     }`}
-                  >
-                    {banner.fit === 'ambient-contain' ? (
-                      <>
-                        {/* Seamless ambient backdrop extends banner gradient edge-to-edge on every screen ratio */}
-                        <img
-                          src={banner.imageUrl}
-                          alt=""
-                          aria-hidden="true"
-                          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-90 pointer-events-none select-none"
-                        />
-                        <img
-                          src={banner.imageUrl}
-                          alt={banner.title}
-                          loading={idx === 0 ? 'eager' : 'lazy'}
-                          className="relative z-10 w-full h-full object-contain object-center block select-none"
-                        />
-                      </>
-                    ) : (
-                      <img
-                        src={banner.imageUrl}
-                        alt={banner.title}
-                        loading={idx === 0 ? 'eager' : 'lazy'}
-                        className="w-full h-full object-cover object-center block select-none"
-                      />
-                    )}
-                  </button>
+                    aria-label={`Go to banner ${idx + 1}`}
+                    aria-current={heroSlide === idx ? 'true' : undefined}
+                  />
                 ))}
               </div>
-
-              {/* Left Arrow (Tablet & Desktop) */}
-              {heroBanners.length > 1 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handlePrevSlide();
-                  }}
-                  className="hidden sm:flex absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
-                  aria-label="Previous banner"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-              )}
-
-              {/* Right Arrow (Tablet & Desktop) */}
-              {heroBanners.length > 1 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleNextSlide();
-                  }}
-                  className="hidden sm:flex absolute right-3 lg:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 lg:w-11 lg:h-11 rounded-full bg-white/90 hover:bg-white shadow-lg border border-slate-200/80 backdrop-blur-xs items-center justify-center text-slate-800 hover:text-[#e58400] cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95"
-                  aria-label="Next banner"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              )}
-
-              {/* High-Contrast Indicator Pill (Visible over both light & dark banners) */}
-              {heroBanners.length > 1 && (
-                <div className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-full bg-slate-950/45 backdrop-blur-sm border border-white/15">
-                  {heroBanners.map((banner, idx) => (
-                    <button
-                      key={banner.id}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setHeroSlide(idx);
-                      }}
-                      className={`transition-all duration-300 rounded-full cursor-pointer ${
-                        heroSlide === idx
-                          ? 'w-6 sm:w-7 h-2 bg-[#f59e0b]'
-                          : 'w-2 h-2 bg-white/70 hover:bg-white'
-                      }`}
-                      aria-label={`Go to banner ${idx + 1}`}
-                      aria-current={heroSlide === idx ? 'true' : undefined}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
           </div>
         </section>
 

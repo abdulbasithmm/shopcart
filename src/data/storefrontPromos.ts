@@ -20,7 +20,7 @@ export const DEFAULT_HERO_BANNERS: StorefrontPromoItem[] = [
     imageUrl: '/assets/aistudio/22e9707022c7f280eba0d32b9407eac0_e0b1caf1.jpg',
     productId: null,
     category: 'Electronics',
-    fit: 'ambient-contain',
+    fit: 'cover',
     bgClass: 'bg-gradient-to-r from-[#ff7a00] via-[#ff9200] to-[#ff6b00]',
     displayOrder: 2,
     isActive: true,
