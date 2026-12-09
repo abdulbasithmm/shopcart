@@ -6,23 +6,43 @@ import {
   ShoppingCart,
   User,
   Sparkles,
-  Layers,
 } from 'lucide-react';
-import { PageView } from '../../types';
+import { PageView, StorefrontSection } from '../../types';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 
 interface DesktopSidebarRailProps {
   currentPage: PageView;
-  onNavigate: (page: PageView) => void;
+  activeSection: StorefrontSection;
+  onNavigate: (page: PageView, params?: { section?: StorefrontSection }) => void;
 }
 
 export const DesktopSidebarRail: React.FC<DesktopSidebarRailProps> = ({
   currentPage,
+  activeSection,
   onNavigate,
 }) => {
-  const { cartCount } = useCart();
+  const { cartCount, digitalCartCount } = useCart();
   const { isAuthenticated } = useAuth();
+
+  const isDigital = activeSection === 'digital';
+  const activeBadgeCount = isDigital ? digitalCartCount : cartCount;
+
+  const isHomeActive = isDigital
+    ? currentPage === 'digital' || currentPage === 'digital-product'
+    : currentPage === 'home' || currentPage === 'product';
+  const isCategoriesActive = isDigital
+    ? currentPage === 'categories'
+    : currentPage === 'categories' || currentPage === 'shop';
+  const isCartActive = isDigital
+    ? currentPage === 'cart'
+    : currentPage === 'cart' || currentPage === 'checkout';
+  const isAccountActive =
+    currentPage === 'account' ||
+    currentPage === 'login' ||
+    currentPage === 'register' ||
+    currentPage === 'forgot-password' ||
+    currentPage === 'reset-password';
 
   const items: Array<{
     id: string;
@@ -34,52 +54,46 @@ export const DesktopSidebarRail: React.FC<DesktopSidebarRailProps> = ({
     onClick: () => void;
   }> = [
     {
-      id: 'home',
+      id: isDigital ? 'digital-home' : 'shop-home',
       label: 'Home',
-      active: currentPage === 'home',
+      active: isHomeActive,
       icon: Home,
-      onClick: () => onNavigate('home'),
+      onClick: () => onNavigate(isDigital ? 'digital' : 'home', { section: activeSection }),
     },
     {
-      id: 'categories',
-      label: 'Shop',
-      active: currentPage === 'categories' || currentPage === 'shop' || currentPage === 'product',
+      id: isDigital ? 'digital-categories' : 'shop-categories',
+      label: 'Categories',
+      active: isCategoriesActive,
       icon: LayoutGrid,
-      onClick: () => onNavigate('categories'),
+      onClick: () => onNavigate('categories', { section: activeSection }),
     },
+    // Play/Reels is strictly part of the physical Shop section, hidden in Digital Products
+    ...(!isDigital
+      ? [
+          {
+            id: 'play',
+            label: 'Play',
+            active: currentPage === 'play',
+            icon: Play,
+            onClick: () => onNavigate('play', { section: 'shop' }),
+          },
+        ]
+      : []),
     {
-      id: 'digital',
-      label: 'Digital',
-      active: currentPage === 'digital' || currentPage === 'digital-product',
-      icon: Layers,
-      onClick: () => onNavigate('digital'),
-    },
-    {
-      id: 'play',
-      label: 'Play',
-      active: currentPage === 'play',
-      icon: Play,
-      onClick: () => onNavigate('play'),
-    },
-    {
-      id: 'cart',
+      id: isDigital ? 'digital-cart' : 'shop-cart',
       label: 'Cart',
-      active: currentPage === 'cart' || currentPage === 'checkout',
-      badge: cartCount,
+      active: isCartActive,
+      badge: activeBadgeCount,
       icon: ShoppingCart,
-      onClick: () => onNavigate('cart'),
+      onClick: () => onNavigate('cart', { section: activeSection }),
     },
     {
       id: 'account',
       label: 'Account',
-      active:
-        currentPage === 'account' ||
-        currentPage === 'login' ||
-        currentPage === 'register' ||
-        currentPage === 'forgot-password' ||
-        currentPage === 'reset-password',
+      active: isAccountActive,
       icon: User,
-      onClick: () => onNavigate(isAuthenticated ? 'account' : 'login'),
+      onClick: () =>
+        onNavigate(isAuthenticated ? 'account' : 'login', { section: activeSection }),
     },
     {
       id: 'ai',
@@ -87,14 +101,14 @@ export const DesktopSidebarRail: React.FC<DesktopSidebarRailProps> = ({
       active: currentPage === 'ai',
       highlight: true,
       icon: Sparkles,
-      onClick: () => onNavigate('ai'),
+      onClick: () => onNavigate('ai', { section: activeSection }),
     },
   ];
 
   return (
     <aside
-      aria-label="Desktop quick navigation"
-      className="hidden md:flex flex-col items-center w-[64px] shrink-0 sticky top-0 h-screen border-r border-slate-200 bg-white z-40 py-3 px-1.5 select-none"
+      aria-label={isDigital ? 'Digital desktop navigation' : 'Shop desktop navigation'}
+      className="hidden md:flex flex-col items-center w-[68px] shrink-0 sticky top-0 h-screen border-r border-slate-200 bg-white z-40 py-3 px-1.5 select-none"
     >
       <nav className="flex flex-col items-center gap-1 w-full">
         {items.map((item) => {
@@ -116,9 +130,13 @@ export const DesktopSidebarRail: React.FC<DesktopSidebarRailProps> = ({
               }`}
             >
               <div className="relative">
-                <Icon className={`w-[18px] h-[18px] ${item.active ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
+                <Icon
+                  className={`w-[18px] h-[18px] ${
+                    item.active ? 'stroke-[2.3]' : 'stroke-[1.9]'
+                  }`}
+                />
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute -top-1.5 -right-2 bg-[#e58400] text-white text-[9px] font-black min-w-[15px] h-[15px] px-1 rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2 bg-[#e58400] text-white text-[9px] font-black min-w-[15px] h-[15px] px-1 rounded-full flex items-center justify-center tabular-nums">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}

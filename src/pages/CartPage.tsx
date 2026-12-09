@@ -15,20 +15,54 @@ import {
   Plus,
   Minus,
   MessageCircle,
+  Layers,
+  Zap,
+  ExternalLink,
 } from 'lucide-react';
-import { PageView, CartItem, Product } from '../types';
+import { PageView, CartItem, Product, StorefrontSection } from '../types';
 import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useToast } from '../context/ToastContext';
 import { ProductImage } from '../components/common/ProductImage';
 import { fetchProducts } from '../services/productService';
 import { formatPrice } from '../utils/format';
+import {
+  buildDigitalCartWhatsAppOrderUrl,
+  openWhatsAppUrl,
+  SHOPCART_WHATSAPP_NUMBER_DISPLAY,
+} from '../utils/whatsapp';
 
 interface CartPageProps {
-  onNavigate: (page: PageView, params?: { productId?: string; category?: string }) => void;
+  activeSection?: StorefrontSection;
+  onNavigate: (
+    page: PageView,
+    params?: {
+      productId?: string;
+      digitalProductId?: string;
+      category?: string;
+      section?: StorefrontSection;
+    }
+  ) => void;
 }
 
-export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
+function getSafePurchaseUrl(raw?: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export const CartPage: React.FC<CartPageProps> = ({ activeSection = 'shop', onNavigate }) => {
   const { t } = useLanguage();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const {
     cart,
     savedForLater,
@@ -53,11 +87,28 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
     applyCoupon,
     removeCoupon,
     refreshCartProducts,
+    digitalCart,
+    digitalCartCount,
+    digitalSubtotal,
+    removeDigitalFromCart,
+    updateDigitalQuantity,
+    clearDigitalCart,
   } = useCart();
 
+  const isDigitalSection = activeSection === 'digital';
+  const [digitalDeliveryEmail, setDigitalDeliveryEmail] = useState(user?.email || '');
+
   useEffect(() => {
-    void refreshCartProducts();
-  }, [refreshCartProducts]);
+    if (user?.email && !digitalDeliveryEmail) {
+      setDigitalDeliveryEmail(user.email);
+    }
+  }, [user?.email, digitalDeliveryEmail]);
+
+  useEffect(() => {
+    if (!isDigitalSection) {
+      void refreshCartProducts();
+    }
+  }, [refreshCartProducts, isDigitalSection]);
 
   const [couponInput, setCouponInput] = useState('');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -91,6 +142,7 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
   const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([]);
 
   useEffect(() => {
+    if (isDigitalSection) return;
     let mounted = true;
     fetchProducts()
       .then((res) => {
@@ -102,7 +154,371 @@ export const CartPage: React.FC<CartPageProps> = ({ onNavigate }) => {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isDigitalSection]);
+
+  const handleDigitalWhatsAppOrder = () => {
+    if (digitalCart.length === 0) return;
+    const url = buildDigitalCartWhatsAppOrderUrl({
+      items: digitalCart.map((item) => ({
+        productId: item.product.id,
+        title: item.product.title,
+        categoryName: item.product.categoryName,
+        fileFormat: item.product.fileFormat,
+        version: item.product.version,
+        licenseType: item.product.licenseType,
+        price: item.product.price,
+        quantity: item.quantity,
+      })),
+      total: digitalSubtotal,
+      customerName: user?.name,
+      customerEmail: digitalDeliveryEmail.trim() || user?.email,
+    });
+    showToast('Opening WhatsApp to complete your Digital Cart order', 'info');
+    openWhatsAppUrl(url);
+  };
+
+  if (isDigitalSection) {
+    return (
+      <div className="w-full max-w-full overflow-x-hidden bg-[#fffcf8] min-h-screen pb-24 md:pb-14">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8 w-full">
+          {/* Breadcrumb */}
+          <nav className="flex items-center gap-2 text-xs text-slate-500">
+            <button
+              type="button"
+              onClick={() => onNavigate('digital', { section: 'digital' })}
+              className="hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              Digital Products
+            </button>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            <span className="text-slate-900 font-semibold">Digital Cart</span>
+          </nav>
+
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between border-b border-orange-200/70 pb-4 gap-2">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-3">
+                <span>Digital Products Cart</span>
+                {digitalCart.length > 0 && (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white text-[#c76800] border border-orange-200 tabular-nums">
+                    {digitalCartCount} {digitalCartCount === 1 ? 'item' : 'items'}
+                  </span>
+                )}
+              </h1>
+              <p className="text-xs text-slate-600 mt-1">
+                Review your selected digital downloads, edit quantities, or order instantly via
+                WhatsApp.
+              </p>
+            </div>
+
+            {digitalCart.length > 0 && (
+              <div className="flex items-center gap-3">
+                {showClearConfirm ? (
+                  <div className="flex items-center gap-2 bg-rose-50 border border-rose-300 px-3 py-1.5 rounded-xl">
+                    <span className="text-xs text-rose-800 font-semibold">
+                      Clear digital cart?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearDigitalCart();
+                        setShowClearConfirm(false);
+                      }}
+                      className="text-xs font-bold text-rose-600 hover:text-rose-700 underline cursor-pointer"
+                    >
+                      Yes, clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowClearConfirm(false)}
+                      className="text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer ml-1"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowClearConfirm(true)}
+                    className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline flex items-center gap-1.5 cursor-pointer py-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear Cart</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {digitalCart.length === 0 ? (
+            <div className="bg-white rounded-2xl p-6 sm:p-14 text-center border border-orange-200/80 w-full sm:max-w-2xl sm:mx-auto">
+              <div className="w-20 h-20 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-center mx-auto mb-5 text-[#e58400]">
+                <Layers className="w-10 h-10 stroke-[1.75]" />
+              </div>
+              <h2 className="text-2xl font-bold text-slate-900 mb-2">
+                Your digital cart is empty
+              </h2>
+              <p className="text-sm text-slate-600 mb-7 max-w-md mx-auto leading-relaxed">
+                Explore eBooks, Notion &amp; Figma templates, courses, and creator tools. Tap
+                &ldquo;Edit Cart&rdquo; on any digital product to add and manage items here.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('digital', { section: 'digital' })}
+                  className="px-6 py-3 bg-[#e58400] hover:bg-[#c76f00] text-white font-bold text-sm rounded-xl transition-colors inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <span>Browse Digital Products</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('categories', { section: 'digital' })}
+                  className="px-5 py-3 bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#c76800] font-semibold text-sm rounded-xl transition-colors cursor-pointer"
+                >
+                  Digital Categories
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+              {/* Left Column: Digital Cart Items */}
+              <div className="lg:col-span-8 space-y-5">
+                <div className="p-4 bg-white rounded-2xl border border-orange-200/80 flex items-center gap-3 text-xs sm:text-sm text-slate-700">
+                  <Zap className="w-5 h-5 text-[#e58400] shrink-0" />
+                  <span>
+                    <strong className="text-slate-900">Instant Digital Delivery</strong> — Digital
+                    products carry zero shipping fees and are separate from your physical Shop
+                    cart.
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-orange-200/80 overflow-hidden divide-y divide-orange-100">
+                  {digitalCart.map((item) => {
+                    const purchaseUrl = getSafePurchaseUrl(item.product.purchaseUrl);
+                    return (
+                      <div
+                        key={item.product.id}
+                        className="p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-5 items-start sm:items-center justify-between hover:bg-orange-50/30 transition-colors"
+                      >
+                        <div className="flex items-start sm:items-center gap-4 w-full sm:w-auto flex-1 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate('digital-product', {
+                                digitalProductId: item.product.id,
+                                section: 'digital',
+                              })
+                            }
+                            className="w-24 h-20 sm:w-28 sm:h-20 rounded-xl overflow-hidden shrink-0 bg-slate-900 border border-slate-200 cursor-pointer"
+                          >
+                            <img
+                              src={item.product.coverImage}
+                              alt={item.product.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+
+                          <div className="space-y-1 flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span className="font-bold uppercase tracking-wider text-[#e58400]">
+                                {item.product.categoryName}
+                              </span>
+                              <span className="text-slate-500">· {item.product.fileFormat}</span>
+                              {item.product.version && (
+                                <span className="text-slate-500">· {item.product.version}</span>
+                              )}
+                            </div>
+
+                            <h3
+                              onClick={() =>
+                                onNavigate('digital-product', {
+                                  digitalProductId: item.product.id,
+                                  section: 'digital',
+                                })
+                              }
+                              className="text-sm font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer line-clamp-1"
+                            >
+                              {item.product.title}
+                            </h3>
+
+                            {item.product.licenseType && (
+                              <p className="text-xs text-slate-600">
+                                License: <strong className="text-slate-800">{item.product.licenseType}</strong>
+                              </p>
+                            )}
+
+                            <div className="text-xs font-bold text-slate-900 sm:hidden pt-1 tabular-nums">
+                              {formatPrice(item.product.price)} / license
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-4 pt-2">
+                              {purchaseUrl && (
+                                <a
+                                  href={purchaseUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-xs font-semibold text-[#c76800] hover:underline inline-flex items-center gap-1"
+                                >
+                                  <span>Direct Purchase Link</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => removeDigitalFromCart(item.product.id)}
+                                className="text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Quantity Stepper & Line Total */}
+                        <div className="flex items-center justify-between w-full sm:w-auto sm:gap-6 pt-3 sm:pt-0 border-t sm:border-t-0 border-orange-100">
+                          <div className="flex items-center border border-orange-200 rounded-xl overflow-hidden bg-orange-50/40">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDigitalQuantity(item.product.id, item.quantity - 1)
+                              }
+                              className="p-2 text-slate-700 hover:bg-orange-100 hover:text-slate-900 transition-colors cursor-pointer"
+                              title="Decrease quantity"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+
+                            <input
+                              type="number"
+                              min="1"
+                              max="99"
+                              value={item.quantity}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10);
+                                if (!isNaN(val)) {
+                                  updateDigitalQuantity(item.product.id, val);
+                                }
+                              }}
+                              className="w-12 text-center text-xs font-bold text-slate-900 bg-transparent py-1.5 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              title="Direct quantity entry"
+                            />
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDigitalQuantity(item.product.id, item.quantity + 1)
+                              }
+                              className="p-2 text-slate-700 hover:bg-orange-100 hover:text-slate-900 transition-colors cursor-pointer"
+                              title="Increase quantity"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="text-right min-w-24">
+                            <div className="text-base font-extrabold text-slate-900 tabular-nums">
+                              {formatPrice(item.product.price * item.quantity)}
+                            </div>
+                            <div className="text-[11px] text-slate-500 hidden sm:block tabular-nums">
+                              ({formatPrice(item.product.price)} / item)
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('digital', { section: 'digital' })}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Continue Browsing Digital Products</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Column: Digital Order Summary */}
+              <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
+                <div className="bg-white p-5 sm:p-6 rounded-2xl border border-orange-200/80 space-y-5">
+                  <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-orange-100 flex items-center justify-between">
+                    <span>Digital Order Summary</span>
+                    <span className="text-xs text-slate-500 font-normal">
+                      {digitalCart.length} {digitalCart.length === 1 ? 'release' : 'releases'}
+                    </span>
+                  </h2>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="digital-cart-email"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Delivery Email for WhatsApp Order (optional)
+                    </label>
+                    <input
+                      id="digital-cart-email"
+                      type="email"
+                      value={digitalDeliveryEmail}
+                      onChange={(e) => setDigitalDeliveryEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400]"
+                    />
+                  </div>
+
+                  <div className="space-y-3 pt-3 border-t border-orange-100 text-xs">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Digital Subtotal ({digitalCartCount} items)</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatPrice(digitalSubtotal)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Digital Delivery</span>
+                      <span className="font-bold text-[#0b5c37]">FREE · Instant</span>
+                    </div>
+                    <div className="flex justify-between items-baseline pt-4 border-t border-orange-100 text-slate-900 font-extrabold text-base">
+                      <span>Order Total</span>
+                      <span className="text-2xl text-[#e58400] tabular-nums font-black">
+                        {formatPrice(digitalSubtotal)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleDigitalWhatsAppOrder}
+                    className="w-full py-3.5 bg-[#0b5c37] hover:bg-[#08472a] text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 group cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Order Digital Cart on WhatsApp</span>
+                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                  </button>
+
+                  <div className="space-y-2.5 pt-3 border-t border-orange-100">
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <Zap className="w-4 h-4 text-[#e58400] shrink-0" />
+                      <span>Instant access &amp; download guidance after confirmation</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <ShieldCheck className="w-4 h-4 text-[#0b5c37] shrink-0" />
+                      <span>Direct Shopcart Digital Support · {SHOPCART_WHATSAPP_NUMBER_DISPLAY}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-full overflow-x-hidden bg-slate-50 min-h-screen">

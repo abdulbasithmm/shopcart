@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { PageView, Product, CartItem } from './types';
+import { PageView, Product, CartItem, StorefrontSection } from './types';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -48,14 +48,16 @@ import { trackStorefrontEvent } from './services/analyticsService';
 // Helper to parse current browser URL (supporting single-domain /admin/*, hash fallbacks, query search params, and admin.* subdomains)
 function parseCurrentRoute(): {
   page: PageView;
+  section?: StorefrontSection;
   productId?: string;
   digitalProductId?: string;
+  digitalCategoryId?: string;
   orderId?: string;
   adminSection?: AdminSection;
   searchQuery?: string;
   category?: string;
 } {
-  if (typeof window === 'undefined') return { page: 'home' };
+  if (typeof window === 'undefined') return { page: 'home', section: 'shop' };
 
   const hostname = window.location.hostname.toLowerCase();
   const isAdminSubdomain = hostname.startsWith('admin.');
@@ -165,14 +167,25 @@ function parseCurrentRoute(): {
     return { page: 'product', productId: rawProdId ? decodeURIComponent(rawProdId) : '' };
   }
 
-  // 6a. Digital Storefront & Digital Product Detail routes
+  // 6a. Digital Storefront, Digital Categories, Digital Cart & Digital Product Detail routes
+  if (pathname === '/digital/categories' || hash === 'digital/categories') {
+    return { page: 'categories', section: 'digital' };
+  }
+  if (pathname === '/digital/cart' || hash === 'digital/cart') {
+    return { page: 'cart', section: 'digital' };
+  }
   if (pathname === '/digital' || hash === 'digital') {
-    return { page: 'digital' };
+    return {
+      page: 'digital',
+      section: 'digital',
+      digitalCategoryId: urlSearch.get('category')?.trim() || 'all',
+    };
   }
   if (pathname.startsWith('/digital/')) {
     const rawDigitalId = originalPath.slice('/digital/'.length).trim();
     return {
       page: 'digital-product',
+      section: 'digital',
       digitalProductId: rawDigitalId ? decodeURIComponent(rawDigitalId) : '',
     };
   }
@@ -180,6 +193,7 @@ function parseCurrentRoute(): {
     const rawDigitalId = originalHash.slice('digital-'.length).trim();
     return {
       page: 'digital-product',
+      section: 'digital',
       digitalProductId: rawDigitalId ? decodeURIComponent(rawDigitalId) : '',
     };
   }
@@ -207,6 +221,9 @@ function parseCurrentRoute(): {
 
   // 7. Common storefront pages
   const candidate = (hash || pathname.replace(/^\//, '')) as PageView;
+  const sectionParam = urlSearch.get('section')?.trim().toLowerCase();
+  const parsedSection: StorefrontSection = sectionParam === 'digital' ? 'digital' : 'shop';
+
   if (
     [
       'home',
@@ -228,12 +245,13 @@ function parseCurrentRoute(): {
   ) {
     return {
       page: candidate,
+      section: candidate === 'digital' ? 'digital' : parsedSection,
       searchQuery: urlSearch.get('q')?.trim() || undefined,
       category: urlSearch.get('category')?.trim() || undefined,
     };
   }
 
-  return { page: 'home' };
+  return { page: 'home', section: 'shop' };
 }
 
 function AppContent() {
@@ -241,10 +259,19 @@ function AppContent() {
   const { showToast } = useToast();
   const initialRoute = parseCurrentRoute();
   const [currentPage, setCurrentPage] = useState<PageView>(initialRoute.page);
+  const [activeSection, setActiveSection] = useState<StorefrontSection>(
+    initialRoute.section ||
+      (initialRoute.page === 'digital' || initialRoute.page === 'digital-product'
+        ? 'digital'
+        : 'shop')
+  );
   const [adminSection, setAdminSection] = useState<AdminSection>(initialRoute.adminSection || 'dashboard');
   const [selectedProductId, setSelectedProductId] = useState<string>(initialRoute.productId || 'deal-prod-1');
   const [selectedDigitalProductId, setSelectedDigitalProductId] = useState<string>(
     initialRoute.digitalProductId || 'dig-modern-commerce-playbook'
+  );
+  const [digitalCategoryId, setDigitalCategoryId] = useState<string>(
+    initialRoute.digitalCategoryId || 'all'
   );
   const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialRoute.orderId);
   const [shopCategory, setShopCategory] = useState<string>(initialRoute.category || 'all');
@@ -316,11 +343,27 @@ function AppContent() {
       normalizeUrl();
       const route = parseCurrentRoute();
       setCurrentPage(route.page);
+      if (route.section) {
+        setActiveSection(route.section);
+      } else if (route.page === 'digital' || route.page === 'digital-product') {
+        setActiveSection('digital');
+      } else if (
+        route.page === 'home' ||
+        route.page === 'shop' ||
+        route.page === 'product' ||
+        route.page === 'play' ||
+        route.page === 'checkout'
+      ) {
+        setActiveSection('shop');
+      }
       if (route.productId) {
         setSelectedProductId(route.productId);
       }
       if (route.digitalProductId) {
         setSelectedDigitalProductId(route.digitalProductId);
+      }
+      if (route.digitalCategoryId !== undefined) {
+        setDigitalCategoryId(route.digitalCategoryId);
       }
       if (route.page === 'track-order') {
         setTrackingOrderId(route.orderId);
@@ -412,11 +455,20 @@ function AppContent() {
           'Browse verified electronics, mobiles, fashion, audio, and home essentials on Shopcart with direct WhatsApp ordering across India.',
         path: '/shop',
       },
-      categories: {
-        title: 'Product Categories — Shopcart',
-        description: 'Explore all product departments and curated categories available on Shopcart.',
-        path: '/categories',
-      },
+      categories:
+        activeSection === 'digital'
+          ? {
+              title: 'Digital Product Categories — Shopcart',
+              description:
+                'Explore eBooks, Notion & Figma templates, courses, and digital creator tools by category on Shopcart Digital.',
+              path: '/digital/categories',
+            }
+          : {
+              title: 'Product Categories — Shopcart',
+              description:
+                'Explore all product departments and curated categories available on Shopcart.',
+              path: '/categories',
+            },
       play: {
         title: 'Product Videos & Reels — Shopcart',
         description: 'Watch short product showcase reels and order featured items directly on Shopcart.',
@@ -427,11 +479,20 @@ function AppContent() {
         description: 'Contact Shopcart support via WhatsApp, phone, or email for fast shopping assistance.',
         path: '/contact',
       },
-      cart: {
-        title: 'Shopping Cart — Shopcart',
-        description: 'Review your selected Shopcart items before proceeding to WhatsApp checkout.',
-        path: '/cart',
-      },
+      cart:
+        activeSection === 'digital'
+          ? {
+              title: 'Digital Products Cart — Shopcart',
+              description:
+                'Review your selected Shopcart digital downloads before ordering via WhatsApp.',
+              path: '/digital/cart',
+            }
+          : {
+              title: 'Shopping Cart — Shopcart',
+              description:
+                'Review your selected Shopcart items before proceeding to WhatsApp checkout.',
+              path: '/cart',
+            },
       checkout: {
         title: 'WhatsApp Checkout — Shopcart',
         description: 'Confirm your delivery details and complete your Shopcart order via WhatsApp.',
@@ -476,14 +537,51 @@ function AppContent() {
       canonicalPath: meta.path,
       noindex: isNoindex,
     });
-  }, [currentPage, shopSearchQuery, shopCategory]);
+  }, [currentPage, activeSection, shopSearchQuery, shopCategory, selectedDigitalProductId]);
 
   const handleNavigate = useCallback((
     page: PageView,
-    params?: { productId?: string; digitalProductId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null; videoId?: string }
+    params?: {
+      productId?: string;
+      digitalProductId?: string;
+      digitalCategoryId?: string;
+      category?: string;
+      query?: string;
+      tab?: string;
+      orderId?: string;
+      adminSection?: AdminSection;
+      reason?: string;
+      buyNowItem?: CartItem | null;
+      videoId?: string;
+      section?: StorefrontSection;
+    }
   ) => {
     if (params?.tab) {
       setAccountTab(params.tab as any);
+    }
+
+    // Resolve section context cleanly:
+    // - Digital-only pages switch to 'digital'
+    // - Shop-only pages switch to 'shop'
+    // - Shared pages (Categories, Cart, Account, Auth, Contact, AI) preserve activeSection unless overridden
+    const nextSection: StorefrontSection = params?.section
+      ? params.section
+      : page === 'digital' || page === 'digital-product'
+        ? 'digital'
+        : page === 'home' ||
+            page === 'shop' ||
+            page === 'product' ||
+            page === 'play' ||
+            page === 'checkout'
+          ? 'shop'
+          : activeSection;
+
+    if (nextSection !== activeSection) {
+      setActiveSection(nextSection);
+    }
+
+    if (params?.digitalCategoryId !== undefined) {
+      setDigitalCategoryId(params.digitalCategoryId);
     }
 
     // Require authentication before accessing Checkout (both Buy Now and Cart Checkout)
@@ -532,8 +630,18 @@ function AppContent() {
       targetPath = `/digital/${encodeURIComponent(targetDigitalId)}`;
       targetHash = `digital-${targetDigitalId}`;
     } else if (page === 'digital') {
-      targetPath = '/digital';
+      const catId = params?.digitalCategoryId;
+      targetPath =
+        catId && catId !== 'all'
+          ? `/digital?category=${encodeURIComponent(catId)}`
+          : '/digital';
       targetHash = 'digital';
+    } else if (page === 'categories' && nextSection === 'digital') {
+      targetPath = '/digital/categories';
+      targetHash = 'digital/categories';
+    } else if (page === 'cart' && nextSection === 'digital') {
+      targetPath = '/digital/cart';
+      targetHash = 'digital/cart';
     } else if (params?.productId) {
       setSelectedProductId(params.productId);
       targetPath = `/product/${params.productId}`;
@@ -589,11 +697,12 @@ function AppContent() {
 
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [authLoading, isAuthenticated, selectedDigitalProductId, showToast]);
+  }, [activeSection, authLoading, isAuthenticated, selectedDigitalProductId, showToast]);
 
   const handleSearchFromHeader = useCallback((query: string, category: string) => {
     const cleanQ = query.trim();
     const cleanCat = category || 'all';
+    setActiveSection('shop');
     setShopSearchQuery(cleanQ);
     setShopCategory(cleanCat);
     setCurrentPage('shop');
@@ -615,6 +724,7 @@ function AppContent() {
 
   const horizontalSwipeHandlers = useHorizontalSwipeNav({
     currentPage,
+    activeSection,
     isAuthenticated,
     onNavigate: handleNavigate,
     disabled: isAdminRoute || isAiPage || Boolean(quickViewProduct),
@@ -632,20 +742,24 @@ function AppContent() {
     >
       {/* Compact Desktop-Only Left Sidebar Rail (hidden on mobile, Play, Admin, and AI chat which has its own sidebar) */}
       {showStorefrontChrome && (
-        <DesktopSidebarRail currentPage={currentPage} onNavigate={handleNavigate} />
+        <DesktopSidebarRail
+          currentPage={currentPage}
+          activeSection={activeSection}
+          onNavigate={handleNavigate}
+        />
       )}
 
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Very-Top Compact Two-Section Storefront Switcher (SHOP | DIGITAL PRODUCTS) */}
         {showStorefrontChrome && (
           <StorefrontSectionSwitcher
-            activeSection={
-              currentPage === 'digital' || currentPage === 'digital-product'
-                ? 'digital'
-                : 'shop'
-            }
+            activeSection={activeSection}
             onSelectSection={(section) => {
-              handleNavigate(section === 'digital' ? 'digital' : 'home');
+              if (section === 'digital') {
+                handleNavigate('digital', { section: 'digital', digitalCategoryId: 'all' });
+              } else {
+                handleNavigate('home', { section: 'shop' });
+              }
             }}
           />
         )}
@@ -654,6 +768,7 @@ function AppContent() {
         {showStorefrontChrome && (
           <Header
             currentPage={currentPage}
+            activeSection={activeSection}
             onNavigate={handleNavigate}
             onSearch={handleSearchFromHeader}
             onOpenImageSearch={() => setIsImageSearchOpen(true)}
@@ -682,7 +797,10 @@ function AppContent() {
         )}
 
         {currentPage === 'digital' && (
-          <DigitalStorePage onNavigate={handleNavigate} />
+          <DigitalStorePage
+            initialCategoryId={digitalCategoryId}
+            onNavigate={handleNavigate}
+          />
         )}
 
         {currentPage === 'digital-product' && (
@@ -693,7 +811,10 @@ function AppContent() {
         )}
 
         {currentPage === 'categories' && (
-          <CategoriesPage onNavigate={handleNavigate} />
+          <CategoriesPage
+            activeSection={activeSection}
+            onNavigate={handleNavigate}
+          />
         )}
 
         {currentPage === 'play' && (
@@ -717,7 +838,12 @@ function AppContent() {
           />
         )}
 
-        {currentPage === 'cart' && <CartPage onNavigate={handleNavigate} />}
+        {currentPage === 'cart' && (
+          <CartPage
+            activeSection={activeSection}
+            onNavigate={handleNavigate}
+          />
+        )}
 
         {currentPage === 'checkout' && (
           <CheckoutPage
@@ -809,9 +935,10 @@ function AppContent() {
         onNavigate={handleNavigate}
       />
 
-      {/* Mobile Bottom Navigation */}
+      {/* Context-Aware Mobile Bottom Navigation (5 items in Shop, 4 items in Digital) */}
       <MobileBottomNav
         currentPage={currentPage}
+        activeSection={activeSection}
         onNavigate={handleNavigate}
       />
     </div>

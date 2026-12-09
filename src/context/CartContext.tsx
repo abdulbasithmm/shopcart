@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { Product, CartItem } from '../types';
+import { Product, CartItem, DigitalProduct, DigitalCartItem, StorefrontSection } from '../types';
 import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -57,6 +57,17 @@ export interface CartContextType {
   cartCount: number;
   isCartDrawerOpen: boolean;
   setIsCartDrawerOpen: (open: boolean) => void;
+  cartDrawerSection: StorefrontSection;
+  openCartDrawer: (section?: StorefrontSection) => void;
+  digitalCart: DigitalCartItem[];
+  digitalCartCount: number;
+  digitalSubtotal: number;
+  addDigitalToCart: (product: DigitalProduct, quantity?: number) => void;
+  removeDigitalFromCart: (productId: string) => void;
+  updateDigitalQuantity: (productId: string, quantity: number) => void;
+  clearDigitalCart: () => void;
+  isInDigitalCart: (productId: string) => boolean;
+  getDigitalCartQuantity: (productId: string) => number;
   syncWithSupabase: () => Promise<void>;
   refreshCartProducts: () => Promise<void>;
   isRefreshingCartProducts: boolean;
@@ -110,8 +121,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
+  const [digitalCart, setDigitalCart] = useState<DigitalCartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('shopcart_digital_cart');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
+  const [cartDrawerSection, setCartDrawerSection] = useState<StorefrontSection>('shop');
   const [isRefreshingCartProducts, setIsRefreshingCartProducts] = useState(false);
+
+  const openCartDrawer = useCallback((section: StorefrontSection = 'shop') => {
+    setCartDrawerSection(section);
+    setIsCartDrawerOpen(true);
+  }, []);
 
   const cartIdsKey = cart.map((i) => i.product.id).sort().join(',');
   const savedIdsKey = savedForLater.map((i) => i.product.id).sort().join(',');
@@ -294,6 +321,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [coupon]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('shopcart_digital_cart', JSON.stringify(digitalCart));
+    } catch (e) {
+      console.warn('Digital cart storage error', e);
+    }
+  }, [digitalCart]);
+
   const syncWithSupabase = async () => {
     if (user && isSupabaseConfigured()) {
       await syncCartWithSupabase(user.id, cart, savedForLater);
@@ -443,6 +478,55 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     showToast('Shopping cart cleared', 'info');
   };
 
+  // Dedicated Digital Products Cart actions (strictly separate from physical Shop cart)
+  const addDigitalToCart = (product: DigitalProduct, quantity = 1) => {
+    const safeAddQty = Math.max(1, Math.floor(quantity || 1));
+    setDigitalCart((prev) => {
+      const existingIndex = prev.findIndex((item) => item.product.id === product.id);
+      if (existingIndex > -1) {
+        const next = [...prev];
+        const newQty = Math.min(next[existingIndex].quantity + safeAddQty, 99);
+        next[existingIndex] = {
+          product,
+          quantity: newQty,
+        };
+        showToast(`Updated "${product.title}" in Digital Cart (${newQty})`, 'success');
+        return next;
+      }
+      showToast(`Added "${product.title}" to Digital Cart`, 'success');
+      return [...prev, { product, quantity: Math.min(safeAddQty, 99) }];
+    });
+  };
+
+  const removeDigitalFromCart = (productId: string) => {
+    setDigitalCart((prev) => prev.filter((item) => item.product.id !== productId));
+    showToast('Removed item from Digital Cart', 'info');
+  };
+
+  const updateDigitalQuantity = (productId: string, quantity: number) => {
+    if (isNaN(quantity) || quantity <= 0) {
+      removeDigitalFromCart(productId);
+      return;
+    }
+    const clamped = Math.min(99, Math.max(1, Math.floor(quantity)));
+    setDigitalCart((prev) =>
+      prev.map((item) =>
+        item.product.id === productId ? { ...item, quantity: clamped } : item
+      )
+    );
+  };
+
+  const clearDigitalCart = () => {
+    setDigitalCart([]);
+    showToast('Digital cart cleared', 'info');
+  };
+
+  const isInDigitalCart = (productId: string) =>
+    digitalCart.some((item) => item.product.id === productId);
+
+  const getDigitalCartQuantity = (productId: string) =>
+    digitalCart.find((item) => item.product.id === productId)?.quantity || 0;
+
   const toggleWishlist = (productId: string) => {
     setWishlist((prev) => {
       const isSaved = prev.includes(productId);
@@ -568,6 +652,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const total = roundCurrency(taxableSubtotal + shippingFee + taxAmount);
   const cartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const digitalSubtotal = roundCurrency(
+    digitalCart.reduce((acc, item) => acc + roundCurrency(item.product.price * item.quantity), 0)
+  );
+  const digitalCartCount = digitalCart.reduce((acc, item) => acc + item.quantity, 0);
 
   return (
     <CartContext.Provider
@@ -602,6 +690,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cartCount,
         isCartDrawerOpen,
         setIsCartDrawerOpen,
+        cartDrawerSection,
+        openCartDrawer,
+        digitalCart,
+        digitalCartCount,
+        digitalSubtotal,
+        addDigitalToCart,
+        removeDigitalFromCart,
+        updateDigitalQuantity,
+        clearDigitalCart,
+        isInDigitalCart,
+        getDigitalCartQuantity,
         syncWithSupabase,
         refreshCartProducts,
         isRefreshingCartProducts,

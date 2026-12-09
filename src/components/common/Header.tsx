@@ -15,13 +15,17 @@ import {
   Camera,
   Sparkles,
   Download,
+  Layers,
+  ShoppingBag,
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { DigitalProduct, PageView, Product } from '../../types';
+import { DigitalCategory, DigitalProduct, PageView, Product, StorefrontSection } from '../../types';
 import { CATEGORIES } from '../../data/mockData';
 import { CategorySummary, fetchCategories, searchProducts } from '../../services/productService';
+import { fetchDigitalCatalog } from '../../services/digitalService';
+import { DEFAULT_DIGITAL_CATEGORIES } from '../../data/digitalStoreDefaults';
 import { runServerSmartSearch } from '../../services/aiService';
 import { ParsedSearchIntent } from '../../utils/smartSearch';
 import { recordSearchBrowsingSignal } from '../../utils/recommendations';
@@ -67,9 +71,19 @@ function persistRecentSearch(term: string): string[] {
 
 interface HeaderProps {
   currentPage: PageView;
+  activeSection?: StorefrontSection;
   onNavigate: (
     page: PageView,
-    params?: { productId?: string; digitalProductId?: string; category?: string; query?: string; tab?: string; orderId?: string }
+    params?: {
+      productId?: string;
+      digitalProductId?: string;
+      digitalCategoryId?: string;
+      category?: string;
+      query?: string;
+      tab?: string;
+      orderId?: string;
+      section?: StorefrontSection;
+    }
   ) => void;
   onSearch: (query: string, category: string) => void;
   onOpenImageSearch?: () => void;
@@ -83,26 +97,37 @@ const DEFAULT_SMART_SUGGESTIONS = [
 ];
 
 /**
- * Search bar is strictly visible on Home and Categories pages only
- * (hidden on Cart, Account, Play, Checkout, and other non-search pages).
+ * Search bar is strictly visible on physical Shop Home and Shop Categories pages only
+ * (hidden on Digital Products which has its own dedicated digital search, Cart, Account, Play, Checkout).
  */
-export function shouldShowHeaderSearch(page: PageView): boolean {
+export function shouldShowHeaderSearch(
+  page: PageView,
+  activeSection: StorefrontSection = 'shop'
+): boolean {
+  if (activeSection === 'digital') return false;
   return page === 'home' || page === 'categories';
 }
 
 export const Header: React.FC<HeaderProps> = ({
   currentPage,
+  activeSection = 'shop',
   onNavigate,
   onSearch,
   onOpenImageSearch,
 }) => {
-  const { cartCount, setIsCartDrawerOpen, wishlist } = useCart();
+  const { cartCount, digitalCartCount, openCartDrawer, wishlist } = useCart();
   const { user, isAuthenticated, logout } = useAuth();
   const { t } = useLanguage();
+
+  const isDigitalSection = activeSection === 'digital';
+  const activeCartCount = isDigitalSection ? digitalCartCount : cartCount;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [navCategories, setNavCategories] = useState<CategorySummary[]>(CATEGORIES);
+  const [digitalCategories, setDigitalCategories] = useState<DigitalCategory[]>(
+    DEFAULT_DIGITAL_CATEGORIES
+  );
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [suggestions, setSuggestions] = useState<Product[]>([]);
@@ -113,13 +138,20 @@ export const Header: React.FC<HeaderProps> = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
-  const showSearchBar = shouldShowHeaderSearch(currentPage);
+  const showSearchBar = shouldShowHeaderSearch(currentPage, activeSection);
 
   useEffect(() => {
     let mounted = true;
     fetchCategories()
       .then((cats) => {
         if (mounted && cats.length > 0) setNavCategories(cats);
+      })
+      .catch(() => {});
+    fetchDigitalCatalog()
+      .then((res) => {
+        if (mounted && res.categories.length > 0) {
+          setDigitalCategories(res.categories.filter((c) => c.isActive));
+        }
       })
       .catch(() => {});
     return () => {
@@ -268,10 +300,12 @@ export const Header: React.FC<HeaderProps> = ({
               {t.nav.freeDeliveryBanner}
             </span>
             <button
-              onClick={() => onNavigate('shop')}
+              onClick={() =>
+                onNavigate(isDigitalSection ? 'digital' : 'shop', { section: activeSection })
+              }
               className="px-2.5 sm:px-3 py-0.5 sm:py-1 bg-[#f59e0b] hover:bg-[#e58400] text-slate-950 text-[10px] sm:text-[11px] font-extrabold rounded-md transition-colors shrink-0 cursor-pointer"
             >
-              {t.common.shopNow}
+              {isDigitalSection ? 'Explore Digital' : t.common.shopNow}
             </button>
           </div>
         </div>
@@ -280,7 +314,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* 2. MAIN HEADER BAR */}
       <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-2.5 sm:py-3 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-6">
-          {/* Top Row on Mobile: Hamburger + Logo on left, Account Trigger on right */}
+          {/* Top Row on Mobile: Hamburger + Logo on left, AI + Account Triggers on right */}
           <div className="flex items-center justify-between w-full md:w-auto gap-2">
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
@@ -291,15 +325,31 @@ export const Header: React.FC<HeaderProps> = ({
                 <Menu className="w-5 h-5 stroke-[2]" />
               </button>
 
-              <div onClick={() => onNavigate('home')}>
+              <div
+                onClick={() =>
+                  onNavigate(isDigitalSection ? 'digital' : 'home', { section: activeSection })
+                }
+              >
                 <AmazonLogo variant="dark" size="md" />
               </div>
             </div>
 
-            {/* Mobile Account / Sign-In button */}
+            {/* Mobile Quick AI + Account / Sign-In controls */}
             <div className="flex items-center gap-1.5 md:hidden">
               <button
-                onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
+                type="button"
+                onClick={() => onNavigate('ai', { section: activeSection })}
+                className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 rounded-lg text-xs font-bold text-[#c76800] flex items-center gap-1 min-h-[38px] cursor-pointer border border-amber-200/90 active:scale-95 transition-all"
+                aria-label="Open Shopcart AI Assistant"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#e58400] shrink-0" />
+                <span className="text-[11px] font-bold">AI</span>
+              </button>
+
+              <button
+                onClick={() =>
+                  onNavigate(isAuthenticated ? 'account' : 'login', { section: activeSection })
+                }
                 className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-800 flex items-center gap-1.5 min-h-[38px] cursor-pointer border border-slate-200 active:scale-95 transition-all"
                 aria-label={isAuthenticated ? 'Your Account' : 'Sign In to Shopcart'}
               >
@@ -313,7 +363,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <UserIcon className="w-4 h-4 text-[#e58400] shrink-0" />
                 )}
-                <span className="text-[11px] font-semibold text-slate-800 max-w-[85px] truncate">
+                <span className="text-[11px] font-semibold text-slate-800 max-w-[72px] truncate">
                   {isAuthenticated && user ? user.name.split(' ')[0] : 'Sign In'}
                 </span>
               </button>
@@ -824,65 +874,116 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Shopping Cart */}
+            {/* Section-Aware Shopping / Digital Cart */}
             <button
-              onClick={() => setIsCartDrawerOpen(true)}
+              onClick={() => openCartDrawer(activeSection)}
               className="flex items-center gap-1.5 px-2.5 py-2 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer relative border border-transparent hover:border-slate-200"
-              aria-label={t.nav.cart}
+              aria-label={isDigitalSection ? 'Digital Products Cart' : t.nav.cart}
             >
               <div className="relative">
                 <ShoppingCart className="w-5 h-5 stroke-[2] text-slate-800" />
-                <span className="absolute -top-2 -right-2 bg-[#e58400] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center">
-                  {cartCount}
+                <span className="absolute -top-2 -right-2 bg-[#e58400] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center tabular-nums">
+                  {activeCartCount}
                 </span>
               </div>
-              <span className="text-xs font-bold text-slate-900 hidden sm:inline ml-1">{t.nav.cart}</span>
+              <span className="text-xs font-bold text-slate-900 hidden sm:inline ml-1">
+                {isDigitalSection ? 'Digital Cart' : t.nav.cart}
+              </span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* 3. SUB-NAVIGATION STRIP */}
+      {/* 3. CONTEXT-AWARE SUB-NAVIGATION STRIP */}
       <div
         data-no-swipe="true"
         className="bg-slate-50 border-t border-slate-200 px-2.5 sm:px-6 lg:px-8 py-1.5 text-xs text-slate-700 font-medium overflow-x-auto no-scrollbar touch-pan-x"
       >
         <div className="max-w-7xl mx-auto flex items-center gap-4 sm:gap-6 whitespace-nowrap">
-          <button
-            onClick={() => onNavigate('shop')}
-            className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer py-1"
-          >
-            <Menu className="w-4 h-4" />
-            <span>{t.common.all}</span>
-          </button>
+          {isDigitalSection ? (
+            <>
+              <button
+                onClick={() =>
+                  onNavigate('digital', { section: 'digital', digitalCategoryId: 'all' })
+                }
+                className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer py-1"
+              >
+                <Layers className="w-4 h-4 text-[#e58400]" />
+                <span>All Digital</span>
+              </button>
 
-          <button onClick={() => onNavigate('shop', { category: 'Home & Kitchen' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            {t.nav.fresh}
-          </button>
-          <button onClick={() => onNavigate('play')} className="hover:text-[#c76f00] transition-colors cursor-pointer font-semibold text-[#e58400] py-1">
-            {t.nav.play}
-          </button>
-          <button onClick={() => onNavigate('shop', { query: 'trending' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            {t.nav.trendingDeals}
-          </button>
-          <button onClick={() => onNavigate('shop', { query: 'bestseller' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            {t.nav.bestSellers}
-          </button>
-          <button onClick={() => onNavigate('shop', { category: 'Electronics' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            Electronics
-          </button>
-          <button onClick={() => onNavigate('shop', { query: 'deal' })} className="hover:text-amber-700 transition-colors cursor-pointer font-semibold text-amber-600 py-1">
-            {t.nav.todaysDeals}
-          </button>
-          <button onClick={() => onNavigate('categories')} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            {t.nav.categories}
-          </button>
-          <button onClick={() => onNavigate('shop', { query: 'new' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            {t.nav.newReleases}
-          </button>
-          <button onClick={() => onNavigate('contact')} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
-            {t.nav.customerService}
-          </button>
+              <button
+                onClick={() => onNavigate('categories', { section: 'digital' })}
+                className="hover:text-[#e58400] transition-colors cursor-pointer font-semibold text-[#e58400] py-1"
+              >
+                Digital Categories
+              </button>
+
+              {digitalCategories.slice(0, 5).map((dCat) => (
+                <button
+                  key={dCat.id}
+                  onClick={() =>
+                    onNavigate('digital', { section: 'digital', digitalCategoryId: dCat.id })
+                  }
+                  className="hover:text-[#e58400] transition-colors cursor-pointer py-1"
+                >
+                  {dCat.name}
+                </button>
+              ))}
+
+              <button
+                onClick={() => onNavigate('cart', { section: 'digital' })}
+                className="hover:text-[#e58400] transition-colors cursor-pointer py-1"
+              >
+                Digital Cart ({digitalCartCount})
+              </button>
+
+              <button
+                onClick={() => onNavigate('contact', { section: 'digital' })}
+                className="hover:text-[#e58400] transition-colors cursor-pointer py-1"
+              >
+                {t.nav.customerService}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => onNavigate('shop', { section: 'shop' })}
+                className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer py-1"
+              >
+                <Menu className="w-4 h-4" />
+                <span>{t.common.all}</span>
+              </button>
+
+              <button onClick={() => onNavigate('shop', { category: 'Home & Kitchen', section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                {t.nav.fresh}
+              </button>
+              <button onClick={() => onNavigate('play', { section: 'shop' })} className="hover:text-[#c76f00] transition-colors cursor-pointer font-semibold text-[#e58400] py-1">
+                {t.nav.play}
+              </button>
+              <button onClick={() => onNavigate('shop', { query: 'trending', section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                {t.nav.trendingDeals}
+              </button>
+              <button onClick={() => onNavigate('shop', { query: 'bestseller', section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                {t.nav.bestSellers}
+              </button>
+              <button onClick={() => onNavigate('shop', { category: 'Electronics', section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                Electronics
+              </button>
+              <button onClick={() => onNavigate('shop', { query: 'deal', section: 'shop' })} className="hover:text-amber-700 transition-colors cursor-pointer font-semibold text-amber-600 py-1">
+                {t.nav.todaysDeals}
+              </button>
+              <button onClick={() => onNavigate('categories', { section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                {t.nav.categories}
+              </button>
+              <button onClick={() => onNavigate('shop', { query: 'new', section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                {t.nav.newReleases}
+              </button>
+              <button onClick={() => onNavigate('contact', { section: 'shop' })} className="hover:text-[#e58400] transition-colors cursor-pointer py-1">
+                {t.nav.customerService}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -901,6 +1002,52 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
+            {/* Quick Section & AI Switcher */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('home', { section: 'shop' });
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  !isDigitalSection
+                    ? 'bg-[#e58400] text-white border-[#e58400]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Shop</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('digital', { section: 'digital', digitalCategoryId: 'all' });
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  isDigitalSection
+                    ? 'bg-[#e58400] text-white border-[#e58400]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Digital Products</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('ai', { section: activeSection });
+                setIsMobileMenuOpen(false);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[#c76800] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-[#e58400]" />
+              <span>Open Shopcart AI Assistant</span>
+            </button>
+
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
               <PWAInstallButton variant="compact" />
             </div>
@@ -908,20 +1055,38 @@ export const Header: React.FC<HeaderProps> = ({
             <LanguageSwitcher variant="drawer" />
 
             <div className="space-y-1.5">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t.nav.shopByCategory}</h4>
-              {navCategories.filter((c) => c.id !== 'all').map((cat) => (
-                <button
-                  key={cat.id}
-                  onClick={() => {
-                    onNavigate('shop', { category: cat.name });
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className="w-full text-left py-2 px-2.5 hover:bg-slate-100 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 flex items-center justify-between cursor-pointer"
-                >
-                  <span>{cat.name}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                </button>
-              ))}
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                {isDigitalSection ? 'Digital Categories' : t.nav.shopByCategory}
+              </h4>
+              {isDigitalSection
+                ? digitalCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      onClick={() => {
+                        onNavigate('digital', { section: 'digital', digitalCategoryId: cat.id });
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full text-left py-2 px-2.5 hover:bg-slate-100 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{cat.name}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  ))
+                : navCategories
+                    .filter((c) => c.id !== 'all')
+                    .map((cat) => (
+                      <button
+                        key={cat.id}
+                        onClick={() => {
+                          onNavigate('shop', { category: cat.name, section: 'shop' });
+                          setIsMobileMenuOpen(false);
+                        }}
+                        className="w-full text-left py-2 px-2.5 hover:bg-slate-100 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900 flex items-center justify-between cursor-pointer"
+                      >
+                        <span>{cat.name}</span>
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                      </button>
+                    ))}
             </div>
 
             <div className="pt-4 border-t border-slate-200 space-y-2">

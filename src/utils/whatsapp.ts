@@ -263,3 +263,74 @@ export function buildDigitalWhatsAppOrderUrl(input: DigitalWhatsAppOrderInput): 
   return `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(message)}`;
 }
 
+export interface DigitalCartWhatsAppOrderItemInput {
+  productId: string;
+  title: string;
+  categoryName: string;
+  fileFormat: string;
+  version?: string;
+  licenseType?: string;
+  price: number;
+  quantity: number;
+}
+
+export interface DigitalCartWhatsAppOrderInput {
+  items: DigitalCartWhatsAppOrderItemInput[];
+  total: number;
+  customerName?: string;
+  customerEmail?: string;
+}
+
+export function formatDigitalCartWhatsAppOrderMessage(
+  input: DigitalCartWhatsAppOrderInput
+): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://shopcart-olive.vercel.app';
+
+  const itemBlocks = input.items.map((item, idx) => {
+    const qty = Math.max(1, Number(item.quantity || 1));
+    const lineTotal = item.price * qty;
+    const productUrl = `${origin}/digital/${encodeURIComponent(item.productId)}`;
+    return [
+      `${idx + 1}. ${item.title.trim()}`,
+      `Category: ${item.categoryName.trim()} | Format: ${item.fileFormat.trim()}${item.version?.trim() ? ` (${item.version.trim()})` : ''}`,
+      ...(item.licenseType?.trim() ? [`License: ${item.licenseType.trim()}`] : []),
+      `Quantity: ${qty} × ₹${formatInrPlain(item.price)} = ₹${formatInrPlain(lineTotal)}`,
+      `Link: ${productUrl}`,
+    ].join('\n');
+  });
+
+  const lines: string[] = [
+    'SHOPCART DIGITAL – DIGITAL CART ORDER',
+    '',
+    'DIGITAL ITEMS',
+    itemBlocks.join('\n\n'),
+    '',
+    'ORDER SUMMARY',
+    `Total Digital Items: ${input.items.reduce((sum, i) => sum + Math.max(1, i.quantity), 0)}`,
+    'Delivery: Instant Digital Delivery (No Physical Shipping)',
+    `Grand Total: ₹${formatInrPlain(input.total)}`,
+  ];
+
+  if (input.customerName?.trim() || input.customerEmail?.trim()) {
+    lines.push('', 'BUYER DETAILS');
+    if (input.customerName?.trim()) lines.push(`Name: ${input.customerName.trim()}`);
+    if (input.customerEmail?.trim()) lines.push(`Delivery Email: ${input.customerEmail.trim()}`);
+  }
+
+  lines.push(
+    '',
+    'Please share payment details and instant download access for these digital products.'
+  );
+
+  return lines.join('\n');
+}
+
+export function buildDigitalCartWhatsAppOrderUrl(input: DigitalCartWhatsAppOrderInput): string {
+  const message = formatDigitalCartWhatsAppOrderMessage(input);
+  return `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(message)}`;
+}
+
+

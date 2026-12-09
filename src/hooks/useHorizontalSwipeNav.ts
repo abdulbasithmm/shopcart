@@ -1,18 +1,27 @@
 import React, { useRef } from 'react';
-import { PageView } from '../types';
+import { PageView, StorefrontSection } from '../types';
 
 /**
- * Main storefront page order matching the MobileBottomNav tabs:
- * Home <-> Categories <-> Play <-> Cart <-> Account <-> AI
+ * Main storefront page order matching the MobileBottomNav tabs per section:
+ * Shop: Home <-> Categories <-> Play <-> Cart <-> Account
+ * Digital Products: Home (digital) <-> Categories <-> Cart <-> Account
  */
-export const MAIN_SWIPE_PAGES: readonly PageView[] = [
+export const SHOP_SWIPE_PAGES: readonly PageView[] = [
   'home',
   'categories',
   'play',
   'cart',
   'account',
-  'ai',
 ] as const;
+
+export const DIGITAL_SWIPE_PAGES: readonly PageView[] = [
+  'digital',
+  'categories',
+  'cart',
+  'account',
+] as const;
+
+export const MAIN_SWIPE_PAGES = SHOP_SWIPE_PAGES;
 
 const MIN_SWIPE_DISTANCE_PX = 72;
 const MAX_VERTICAL_DRIFT_PX = 60;
@@ -34,11 +43,20 @@ const INTERACTIVE_SELECTOR = [
   '[data-native-video-controls="true"]',
 ].join(',');
 
+function getSwipePagesForSection(activeSection: StorefrontSection = 'shop'): readonly PageView[] {
+  return activeSection === 'digital' ? DIGITAL_SWIPE_PAGES : SHOP_SWIPE_PAGES;
+}
+
 /**
- * Resolves the current page into its index within MAIN_SWIPE_PAGES,
+ * Resolves the current page into its index within the active section's swipe tabs,
  * mapping unauthenticated login/register views to the 'account' slot.
  */
-export function getMainSwipeIndex(currentPage: PageView, isAuthenticated: boolean): number {
+export function getMainSwipeIndex(
+  currentPage: PageView,
+  isAuthenticated: boolean,
+  activeSection: StorefrontSection = 'shop'
+): number {
+  const pages = getSwipePagesForSection(activeSection);
   if (
     !isAuthenticated &&
     (currentPage === 'login' ||
@@ -46,9 +64,9 @@ export function getMainSwipeIndex(currentPage: PageView, isAuthenticated: boolea
       currentPage === 'forgot-password' ||
       currentPage === 'reset-password')
   ) {
-    return MAIN_SWIPE_PAGES.indexOf('account');
+    return pages.indexOf('account');
   }
-  return MAIN_SWIPE_PAGES.indexOf(currentPage);
+  return pages.indexOf(currentPage);
 }
 
 /**
@@ -62,10 +80,12 @@ export function resolveSwipeDestination(params: {
   dy: number;
   durationMs: number;
   isAuthenticated: boolean;
+  activeSection?: StorefrontSection;
 }): PageView | null {
-  const { currentPage, dx, dy, durationMs, isAuthenticated } = params;
+  const { currentPage, dx, dy, durationMs, isAuthenticated, activeSection = 'shop' } = params;
+  const pages = getSwipePagesForSection(activeSection);
 
-  const currentIndex = getMainSwipeIndex(currentPage, isAuthenticated);
+  const currentIndex = getMainSwipeIndex(currentPage, isAuthenticated, activeSection);
   if (currentIndex < 0) return null;
 
   const absX = Math.abs(dx);
@@ -78,9 +98,9 @@ export function resolveSwipeDestination(params: {
 
   // Swiping left (dx < 0) moves to the next tab on the right; swiping right (dx > 0) moves left
   const nextIndex = dx < 0 ? currentIndex + 1 : currentIndex - 1;
-  if (nextIndex < 0 || nextIndex >= MAIN_SWIPE_PAGES.length) return null;
+  if (nextIndex < 0 || nextIndex >= pages.length) return null;
 
-  const target = MAIN_SWIPE_PAGES[nextIndex];
+  const target = pages[nextIndex];
   if (target === 'account' && !isAuthenticated) {
     return 'login';
   }
@@ -120,8 +140,9 @@ function isSwipeBlockedTarget(target: EventTarget | null): boolean {
 
 interface UseHorizontalSwipeNavOptions {
   currentPage: PageView;
+  activeSection?: StorefrontSection;
   isAuthenticated: boolean;
-  onNavigate: (page: PageView) => void;
+  onNavigate: (page: PageView, params?: { section?: StorefrontSection }) => void;
   disabled?: boolean;
 }
 
@@ -132,6 +153,7 @@ interface UseHorizontalSwipeNavOptions {
  */
 export function useHorizontalSwipeNav({
   currentPage,
+  activeSection = 'shop',
   isAuthenticated,
   onNavigate,
   disabled = false,
@@ -156,7 +178,7 @@ export function useHorizontalSwipeNav({
       return;
     }
 
-    if (getMainSwipeIndex(currentPage, isAuthenticated) < 0) {
+    if (getMainSwipeIndex(currentPage, isAuthenticated, activeSection) < 0) {
       gestureRef.current.active = false;
       return;
     }
@@ -210,10 +232,11 @@ export function useHorizontalSwipeNav({
       dy,
       durationMs,
       isAuthenticated,
+      activeSection,
     });
 
     if (destination && destination !== currentPage) {
-      onNavigate(destination);
+      onNavigate(destination, { section: activeSection });
     }
   };
 

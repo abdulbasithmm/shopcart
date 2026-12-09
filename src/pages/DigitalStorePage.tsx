@@ -9,11 +9,12 @@ import {
   MessageCircle,
   Search,
   ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
   X,
   Zap,
 } from 'lucide-react';
-import { DigitalCategory, DigitalProduct, PageView } from '../types';
+import { DigitalCategory, DigitalProduct, PageView, StorefrontSection } from '../types';
 import { fetchDigitalCatalog } from '../services/digitalService';
 import {
   DEFAULT_DIGITAL_CATEGORIES,
@@ -23,30 +24,42 @@ import { formatPrice } from '../utils/format';
 import { buildDigitalWhatsAppOrderUrl, openWhatsAppUrl } from '../utils/whatsapp';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useCart } from '../context/CartContext';
 
 interface DigitalStorePageProps {
+  initialCategoryId?: string;
   onNavigate: (
     page: PageView,
     params?: {
       digitalProductId?: string;
+      digitalCategoryId?: string;
       category?: string;
+      section?: StorefrontSection;
     }
   ) => void;
 }
 
 type SortOption = 'featured' | 'price-low' | 'price-high' | 'newest';
 
-export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({ onNavigate }) => {
+export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({
+  initialCategoryId = 'all',
+  onNavigate,
+}) => {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { addDigitalToCart, isInDigitalCart, getDigitalCartQuantity, openCartDrawer } = useCart();
 
   const [categories, setCategories] = useState<DigitalCategory[]>(DEFAULT_DIGITAL_CATEGORIES);
   const [products, setProducts] = useState<DigitalProduct[]>(DEFAULT_DIGITAL_PRODUCTS);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(initialCategoryId || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+
+  useEffect(() => {
+    setSelectedCategoryId(initialCategoryId || 'all');
+  }, [initialCategoryId]);
 
   // Interactive Digital Product Preview Area state
   const [previewProductId, setPreviewProductId] = useState<string>(
@@ -143,6 +156,13 @@ export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({ onNavigate }
     if (scrollToPreview && previewSectionRef.current) {
       previewSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+  };
+
+  const handleEditCart = (product: DigitalProduct) => {
+    if (!isInDigitalCart(product.id)) {
+      addDigitalToCart(product, 1);
+    }
+    openCartDrawer('digital');
   };
 
   const handleWhatsAppOrder = (product: DigitalProduct) => {
@@ -299,16 +319,26 @@ export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({ onNavigate }
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => handleSelectPreview(featuredSpotlight.id, true)}
-                            className="px-3 py-2 rounded-xl border border-orange-200 bg-orange-50/70 hover:bg-orange-100/80 text-xs font-bold text-[#c76800] transition-colors cursor-pointer"
+                            onClick={() => handleEditCart(featuredSpotlight)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                              getDigitalCartQuantity(featuredSpotlight.id) > 0
+                                ? 'border-[#0b5c37] bg-emerald-50 text-[#0b5c37] hover:bg-emerald-100'
+                                : 'border-orange-200 bg-orange-50/70 hover:bg-orange-100/80 text-[#c76800]'
+                            }`}
                           >
-                            Preview
+                            <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {getDigitalCartQuantity(featuredSpotlight.id) > 0
+                                ? `Edit Cart (${getDigitalCartQuantity(featuredSpotlight.id)})`
+                                : 'Edit Cart'}
+                            </span>
                           </button>
                           <button
                             type="button"
                             onClick={() =>
                               onNavigate('digital-product', {
                                 digitalProductId: featuredSpotlight.id,
+                                section: 'digital',
                               })
                             }
                             className="px-3.5 py-2 rounded-xl bg-[#e58400] hover:bg-[#cf7700] text-xs font-bold text-white transition-colors cursor-pointer"
@@ -515,25 +545,36 @@ export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({ onNavigate }
                       )}
                     </div>
 
-                    {/* Curved Action Row (Shopcart Orange Theme) */}
+                    {/* Curved Action Row (Edit Cart + View Details) */}
                     <div className="mt-4 grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => handleSelectPreview(item.id, true)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-orange-200 bg-orange-50/70 hover:bg-orange-100/80 text-xs sm:text-sm font-bold text-[#c76800] transition-colors cursor-pointer"
+                        onClick={() => handleEditCart(item)}
+                        className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                          getDigitalCartQuantity(item.id) > 0
+                            ? 'border-[#0b5c37] bg-emerald-50 text-[#0b5c37] hover:bg-emerald-100'
+                            : 'border-orange-200 bg-orange-50/70 hover:bg-orange-100/80 text-[#c76800]'
+                        }`}
                       >
-                        <Eye className="w-4 h-4" />
-                        <span>Preview</span>
+                        <ShoppingCart className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          {getDigitalCartQuantity(item.id) > 0
+                            ? `Edit Cart (${getDigitalCartQuantity(item.id)})`
+                            : 'Edit Cart'}
+                        </span>
                       </button>
                       <button
                         type="button"
                         onClick={() =>
-                          onNavigate('digital-product', { digitalProductId: item.id })
+                          onNavigate('digital-product', {
+                            digitalProductId: item.id,
+                            section: 'digital',
+                          })
                         }
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#e58400] hover:bg-[#cf7700] text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer"
                       >
                         <span>View Details</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ArrowRight className="w-4 h-4 shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -759,8 +800,24 @@ export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({ onNavigate }
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
+                      onClick={() => handleEditCart(activePreviewProduct)}
+                      className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
+                        getDigitalCartQuantity(activePreviewProduct.id) > 0
+                          ? 'border-[#0b5c37] bg-emerald-50 text-[#0b5c37] hover:bg-emerald-100'
+                          : 'border-orange-300 bg-orange-50/70 hover:bg-orange-100/80 text-[#c76800]'
+                      }`}
+                    >
+                      <ShoppingCart className="w-4 h-4" />
+                      <span>
+                        {getDigitalCartQuantity(activePreviewProduct.id) > 0
+                          ? `Edit Cart (${getDigitalCartQuantity(activePreviewProduct.id)})`
+                          : 'Edit Cart'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleWhatsAppOrder(activePreviewProduct)}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#e58400] hover:bg-[#cf7700] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0b5c37] hover:bg-[#08472a] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
                     >
                       <MessageCircle className="w-4 h-4" />
                       <span>Order via WhatsApp</span>
@@ -770,9 +827,10 @@ export const DigitalStorePage: React.FC<DigitalStorePageProps> = ({ onNavigate }
                       onClick={() =>
                         onNavigate('digital-product', {
                           digitalProductId: activePreviewProduct.id,
+                          section: 'digital',
                         })
                       }
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-orange-300 bg-orange-50/70 hover:bg-orange-100/80 text-[#c76800] text-sm font-bold transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#e58400] hover:bg-[#cf7700] text-white text-sm font-bold transition-colors cursor-pointer"
                     >
                       <span>Full Details</span>
                       <ArrowRight className="w-4 h-4" />

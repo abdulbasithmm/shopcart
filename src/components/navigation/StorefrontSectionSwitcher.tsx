@@ -1,7 +1,8 @@
 import React from 'react';
 import { Layers, ShoppingBag } from 'lucide-react';
+import type { StorefrontSection } from '../../types';
 
-export type StorefrontSection = 'shop' | 'digital';
+export type { StorefrontSection };
 
 interface StorefrontSectionSwitcherProps {
   activeSection: StorefrontSection;

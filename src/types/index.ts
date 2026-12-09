@@ -55,11 +55,18 @@ export interface Product {
   image?: string; // Main primary image URL
 }
 
+export type StorefrontSection = 'shop' | 'digital';
+
 export interface CartItem {
   product: Product;
   quantity: number;
   selectedColor?: string;
   selectedSize?: string;
+}
+
+export interface DigitalCartItem {
+  product: DigitalProduct;
+  quantity: number;
 }
 
 export type SupportedLanguage = 'en' | 'ml' | 'hi';

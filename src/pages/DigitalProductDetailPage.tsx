@@ -12,11 +12,12 @@ import {
   MessageCircle,
   Share2,
   ShieldCheck,
+  ShoppingCart,
   Sparkles,
   X,
   Zap,
 } from 'lucide-react';
-import { DigitalProduct, PageView } from '../types';
+import { DigitalProduct, PageView, StorefrontSection } from '../types';
 import { fetchDigitalCatalog, fetchDigitalProductById } from '../services/digitalService';
 import { DEFAULT_DIGITAL_PRODUCTS } from '../data/digitalStoreDefaults';
 import { formatPrice } from '../utils/format';
@@ -27,6 +28,7 @@ import {
 } from '../utils/whatsapp';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useCart } from '../context/CartContext';
 import { recordDigitalBrowsingSignal } from '../utils/recommendations';
 import { trackStorefrontEvent } from '../services/analyticsService';
 
@@ -36,6 +38,7 @@ interface DigitalProductDetailPageProps {
     page: PageView,
     params?: {
       digitalProductId?: string;
+      section?: StorefrontSection;
     }
   ) => void;
 }
@@ -75,6 +78,7 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 }) => {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { addDigitalToCart, isInDigitalCart, getDigitalCartQuantity, openCartDrawer } = useCart();
 
   const [product, setProduct] = useState<DigitalProduct | null>(
     () => DEFAULT_DIGITAL_PRODUCTS.find((p) => p.id === productId || p.slug === productId) || null
@@ -156,6 +160,14 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
   const handleOpenPurchaseLink = () => {
     if (!product || !validPurchaseUrl) return;
     openExternalPurchaseUrl(validPurchaseUrl);
+  };
+
+  const handleEditCart = () => {
+    if (!product) return;
+    if (!isInDigitalCart(product.id)) {
+      addDigitalToCart(product, 1);
+    }
+    openCartDrawer('digital');
   };
 
   const handleOrderOnWhatsApp = () => {
@@ -530,6 +542,24 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                   </div>
                 </div>
               )}
+
+              {/* DIGITAL CART EDIT ACTION */}
+              <button
+                type="button"
+                onClick={handleEditCart}
+                className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
+                  getDigitalCartQuantity(product.id) > 0
+                    ? 'border-[#0b5c37] bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37]'
+                    : 'border-orange-200 bg-orange-50/80 hover:bg-orange-100 text-[#c76800]'
+                }`}
+              >
+                <ShoppingCart className="w-4 h-4 shrink-0" />
+                <span>
+                  {getDigitalCartQuantity(product.id) > 0
+                    ? `Edit Cart (${getDigitalCartQuantity(product.id)} in Digital Cart)`
+                    : 'Edit Cart'}
+                </span>
+              </button>
 
               {/* Optional WhatsApp Enquiry Section */}
               <div className="pt-3 border-t border-slate-100 space-y-3">
