@@ -459,6 +459,8 @@ export async function runRoutedAiChat(options: {
           endpointTag: options.endpointTag,
           messages: options.messages as GeminiChatMessage[],
           jsonMode: options.jsonMode,
+          maxTokens: options.maxTokens,
+          temperature: options.temperature,
           timeoutMs: options.timeoutMs,
         });
         if (res.text) {

@@ -252,6 +252,15 @@ export async function sendAssistantMessage(payload: {
   }>;
 }): Promise<AssistantResponse> {
   try {
+    // Capture fresh live timestamp and user's IANA timezone dynamically on every request
+    const clientTimestamp = new Date().toISOString();
+    let timeZone = '';
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch {
+      timeZone = '';
+    }
+
     const res = await fetch('/api/ai/assistant', {
       method: 'POST',
       cache: 'no-store',
@@ -260,6 +269,8 @@ export async function sendAssistantMessage(payload: {
         mode: payload.mode || 'auto',
         message: payload.message,
         history: payload.history || [],
+        clientTimestamp,
+        timeZone,
       }),
     });
     const json = await res.json().catch(() => ({}));

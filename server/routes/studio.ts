@@ -616,19 +616,24 @@ export function registerStudioRoutes(
             jsonMode: false,
             maxTokens: 3500,
             temperature: 0.3,
-            timeoutMs: 18000,
+            timeoutMs: 32000,
           });
         } catch (firstErr: any) {
-          // Retry once on transient 5xx / server_error before failing
-          if (firstErr?.primaryReason === 'server_error' || firstErr?.status >= 500) {
-            await new Promise((resolve) => setTimeout(resolve, 600));
+          // Retry once on transient 5xx / timeout before returning an error
+          if (
+            firstErr?.primaryReason === 'server_error' ||
+            firstErr?.primaryReason === 'timeout' ||
+            firstErr?.status >= 500 ||
+            firstErr?.status === 408
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
             aiResult = await runRoutedAiChat({
               endpointTag: 'studio-builder-chat',
               messages: routedMessages,
               jsonMode: false,
               maxTokens: 3500,
               temperature: 0.3,
-              timeoutMs: 18000,
+              timeoutMs: 32000,
             });
           } else {
             throw firstErr;

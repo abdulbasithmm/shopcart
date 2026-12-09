@@ -97,6 +97,9 @@ let geminiCooldown: {
   retryAfter: number;
 } | null = null;
 
+// Short-lived per-model deprioritization when a specific model is returning 503 high-demand spikes
+const modelDegradedUntil = new Map<string, number>();
+
 let lastDiagnostic: GeminiDiagnosticSnapshot | null = null;
 
 function getKeyFingerprint(apiKey: string): string {
@@ -436,6 +439,8 @@ async function invokeGeminiGenerate(options: {
   model: string;
   messages: GeminiChatMessage[];
   jsonMode?: boolean;
+  maxTokens?: number;
+  temperature?: number;
   timeoutMs: number;
   skipQuotaCooldown?: boolean;
 }): Promise<{ text: string; model: string; totalTokens?: number }> {
@@ -449,8 +454,18 @@ async function invokeGeminiGenerate(options: {
   if (options.jsonMode) {
     config.responseMimeType = 'application/json';
   }
-  // Use LOW thinking level on gemini-4-hydrogen for snappy conversational latency
-  if (options.model.startsWith('gemini-4-')) {
+  if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
+    config.maxOutputTokens = options.maxTokens;
+  }
+  if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
+    config.temperature = options.temperature;
+  }
+  // Keep latency fast and prevent hidden thinking loops from triggering 408 timeouts:
+  // - flash-lite models support MINIMAL thinking (2-5s response time)
+  // - gemini-4-* and standard gemini-3.*-flash models support LOW thinking
+  if (options.model.includes('flash-lite')) {
+    config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+  } else if (options.model.startsWith('gemini-4-') || options.model.startsWith('gemini-3.')) {
     config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
   }
 
@@ -466,6 +481,7 @@ async function invokeGeminiGenerate(options: {
 
     const text = String(response.text || '').trim();
     const totalTokens = Number(response.usageMetadata?.totalTokenCount || 0) || undefined;
+    modelDegradedUntil.delete(options.model);
 
     recordDiagnostic({
       status: 200,
@@ -502,6 +518,8 @@ export async function callGeminiChat(options: {
   messages: GeminiChatMessage[];
   model?: string;
   jsonMode?: boolean;
+  maxTokens?: number;
+  temperature?: number;
   timeoutMs?: number;
 }): Promise<{ text: string; model: string; totalTokens?: number }> {
   const cfg = getGeminiConfig();
@@ -518,16 +536,22 @@ export async function callGeminiChat(options: {
   }
 
   const primaryModel = options.model || cfg.chatModel;
-  const candidateModels = Array.from(
+  const rawCandidates = Array.from(
     new Set(
       [
         primaryModel,
         cfg.fallbackModel,
         AI_DEFAULT_MODELS.gemini.fallback,
         AI_DEFAULT_MODELS.gemini.secondaryFallback,
+        AI_DEFAULT_MODELS.gemini.chat,
       ].filter(Boolean)
     )
   );
+  // Move any model that recently returned 503 high-demand to the end of the fallback order
+  const now = Date.now();
+  const healthyCandidates = rawCandidates.filter((m) => (modelDegradedUntil.get(m) || 0) <= now);
+  const degradedCandidates = rawCandidates.filter((m) => (modelDegradedUntil.get(m) || 0) > now);
+  const candidateModels = [...healthyCandidates, ...degradedCandidates];
   const timeoutMs = options.timeoutMs ?? 24_000;
 
   let lastError: unknown = null;
@@ -541,12 +565,20 @@ export async function callGeminiChat(options: {
         model: candidateModel,
         messages: options.messages,
         jsonMode: options.jsonMode,
+        maxTokens: options.maxTokens,
+        temperature: options.temperature,
         timeoutMs,
         // Defer provider-wide quota cooldown until remaining fallback models (separate quotas) are checked
         skipQuotaCooldown: hasMoreCandidates,
       });
     } catch (err) {
       lastError = err;
+      if (
+        err instanceof GeminiApiError &&
+        (err.reason === 'server_error' || err.reason === 'timeout')
+      ) {
+        modelDegradedUntil.set(candidateModel, Date.now() + 45_000);
+      }
       // Retry next Gemini model ONLY on temporary overload (503), model_unavailable (404),
       // timeout (408), or per-model free-tier rate/quota limit (429).
       // NEVER retry on invalid_request (400) or invalid_key (401/403).

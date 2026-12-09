@@ -26,6 +26,11 @@ import {
   serializeDigitalProductForAi,
   serializePhysicalProductForAi,
 } from '../lib/productGrounding.js';
+import {
+  buildFallbackTimeReply,
+  buildRealTimeClockContext,
+  isCurrentTimeOrDateQuery,
+} from '../lib/realTimeClock.js';
 import { runSmartCatalogSearch } from '../../src/utils/smartSearch.js';
 import { DEFAULT_DIGITAL_PRODUCTS } from '../../src/data/digitalStoreDefaults.js';
 import type { DigitalProduct, Product } from '../../src/types/index.js';
@@ -478,6 +483,13 @@ export function registerAiRoutes(
         return res.status(400).json({ success: false, error: 'Message is required.' });
       }
 
+      // Compute fresh authoritative real-time clock context dynamically for this exact request
+      const clock = buildRealTimeClockContext({
+        timeZone: body.timeZone,
+        clientTimestamp: body.clientTimestamp,
+      });
+      const isTimeOrDateQuery = isCurrentTimeOrDateQuery(message);
+
       const db = supabaseAdmin || supabaseAnon;
       const [physicalProducts, digitalProducts] = await Promise.all([
         loadActivePhysicalProducts(db),
@@ -566,11 +578,15 @@ export function registerAiRoutes(
         (mentionsCatalogCategory && searchRes.physical.length + searchRes.digital.length > 0);
 
       // Decide final route: 'support' | 'shopping' | 'general'
-      const resolvedIntent: 'support' | 'shopping' | 'general' = explicitSupportSignal
-        ? 'support'
-        : hasStrongCatalogSignal
-          ? 'shopping'
-          : 'general';
+      // Pure time/date queries always route to general conversation with live clock grounding
+      const resolvedIntent: 'support' | 'shopping' | 'general' =
+        isTimeOrDateQuery && !explicitSupportSignal && !explicitShoppingSignal
+          ? 'general'
+          : explicitSupportSignal
+            ? 'support'
+            : hasStrongCatalogSignal
+              ? 'shopping'
+              : 'general';
 
       // -----------------------------------------------------------------------
       // 1. GENERAL CONVERSATION MODE (Gemini Primary -> Groq Backup -> Optional OpenAI)
@@ -583,6 +599,7 @@ export function registerAiRoutes(
                 role: 'system',
                 content:
                   `You are Shopcart AI, a helpful, intelligent, natural conversational assistant (similar to ChatGPT).\n` +
+                  `${clock.systemPromptBlock}\n\n` +
                   `CONVERSATION GUIDELINES:\n` +
                   `- Answer general knowledge questions, explanations, writing tasks, coding, brainstorming, translations, math, and everyday questions naturally, accurately, and thoughtfully.\n` +
                   `- Reply in the exact same language the user uses (Malayalam, English, Manglish, Hindi, or any other language).\n` +
@@ -599,7 +616,7 @@ export function registerAiRoutes(
             const result = await runRoutedAiChat({
               endpointTag: 'assistant-general',
               messages,
-              temperature: 0.6,
+              temperature: isTimeOrDateQuery ? 0.1 : 0.6,
             });
 
             logAiRoutingDiagnostic({
@@ -662,9 +679,11 @@ export function registerAiRoutes(
                 attempts: failure?.attempts || [],
               },
               aiUnavailableNotice: notice,
-              reply: isMalayalam
-                ? `${isSimpleGreeting ? 'നമസ്കാരം! ' : ''}ലൈവ് AI സംഭാഷണ സേവനം ഇപ്പോൾ താൽക്കാലികമായി ലഭ്യമല്ല. അതേസമയം, Shopcart-ലെ ഫിസിക്കൽ & ഡിജിറ്റൽ പ്രോഡക്റ്റുകൾ തിരയാനും (ഉദാ: "₹2000-ന് താഴെയുള്ള പ്രോഡക്റ്റുകൾ") WhatsApp ഓർഡർ സഹായം നേടാനും നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
-                : `${isSimpleGreeting ? 'Hello! ' : ''}Live conversational AI is temporarily busy, so I am currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
+              reply: isTimeOrDateQuery
+                ? buildFallbackTimeReply(message, clock, isMalayalam)
+                : isMalayalam
+                  ? `${isSimpleGreeting ? 'നമസ്കാരം! ' : ''}ലൈവ് AI സംഭാഷണ സേവനം ഇപ്പോൾ താൽക്കാലികമായി ലഭ്യമല്ല. അതേസമയം, Shopcart-ലെ ഫിസിക്കൽ & ഡിജിറ്റൽ പ്രോഡക്റ്റുകൾ തിരയാനും (ഉദാ: "₹2000-ന് താഴെയുള്ള പ്രോഡക്റ്റുകൾ") WhatsApp ഓർഡർ സഹായം നേടാനും നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
+                  : `${isSimpleGreeting ? 'Hello! ' : ''}Live conversational AI is temporarily busy, so I am currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
               products: [],
               digitalProducts: [],
             });
@@ -705,9 +724,11 @@ export function registerAiRoutes(
             attempts: [],
           },
           aiUnavailableNotice: notice,
-          reply: isMalayalam
-            ? `${isSimpleGreeting ? 'നമസ്കാരം! ' : ''}ഷോപ്പ്കാർട്ട് ഇപ്പോൾ സൗജന്യ കാറ്റലോഗ് സെർച്ച് മോഡിലാണ് പ്രവർത്തിക്കുന്നത്.\n\nShopcart-ലെ ഫിസിക്കൽ & ഡിജിറ്റൽ പ്രോഡക്റ്റുകൾ തിരയാനോ WhatsApp ഓർഡർ വിവരങ്ങൾ അറിയാനോ നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
-            : `${isSimpleGreeting ? 'Hello! ' : ''}Shopcart AI is currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
+          reply: isTimeOrDateQuery
+            ? buildFallbackTimeReply(message, clock, isMalayalam)
+            : isMalayalam
+              ? `${isSimpleGreeting ? 'നമസ്കാരം! ' : ''}ഷോപ്പ്കാർട്ട് ഇപ്പോൾ സൗജന്യ കാറ്റലോഗ് സെർച്ച് മോഡിലാണ് പ്രവർത്തിക്കുന്നത്.\n\nShopcart-ലെ ഫിസിക്കൽ & ഡിജിറ്റൽ പ്രോഡക്റ്റുകൾ തിരയാനോ WhatsApp ഓർഡർ വിവരങ്ങൾ അറിയാനോ നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
+              : `${isSimpleGreeting ? 'Hello! ' : ''}Shopcart AI is currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
           products: [],
           digitalProducts: [],
         });
@@ -740,6 +761,7 @@ export function registerAiRoutes(
                 role: 'system',
                 content:
                   `You are Shopcart Customer Support.\n` +
+                  `${clock.systemPromptBlock}\n\n` +
                   `LANGUAGE RULE: Reply naturally in the same language the customer uses (Malayalam, English, Hindi, Manglish, etc.).\n` +
                   `STRICT TRUTH RULES:\n` +
                   `- Answer ONLY using the verified Shopcart facts below.\n` +
@@ -1041,6 +1063,7 @@ export function registerAiRoutes(
               role: 'system',
               content:
                 `You are Shopcart AI, a strictly factual shopping assistant for Shopcart India (INR prices, physical products + Digital Products, direct WhatsApp ordering at ${SHOPCART_WHATSAPP}).\n` +
+                `${clock.systemPromptBlock}\n\n` +
                 `LANGUAGE RULE: Reply naturally in the same language the customer wrote in (Malayalam, English, Hindi, Manglish, etc.).\n` +
                 `ZERO-HALLUCINATION PRODUCT ACCURACY RULES (MANDATORY):\n` +
                 `1. Use ONLY the actual stored database fields provided inside "matchedOrSimilarProducts" in the JSON context (product name, description, fullDescription, priceInr, originalPriceInr, category, brandOrStore, inStock/stockCount, sku, features, specifications, variants colors/sizes, and digital product license/file details).\n` +
