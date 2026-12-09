@@ -22,13 +22,21 @@ create table if not exists public.studio_services (
 create index if not exists idx_studio_services_cat_active_order
   on public.studio_services (category, is_active, display_order);
 
--- 2. Studio Templates & Prompts Marketplace (Strictly Admin-Managed)
+-- 2. Studio Templates Showcase (Admin-Managed with Live Preview HTML & Prompts)
 create table if not exists public.studio_templates (
   id text primary key,
   slug text not null unique,
   title text not null,
   category text not null check (
     category in (
+      'E-commerce Website',
+      'Business Website',
+      'Portfolio Website',
+      'Personal Website',
+      'Landing Page',
+      'Agency Website',
+      'SaaS Website',
+      'Restaurant Website',
       'Website Templates',
       'E-commerce Templates',
       'Portfolio Templates',
@@ -41,6 +49,7 @@ create table if not exists public.studio_templates (
   short_description text not null default '',
   preview_image text not null default '',
   preview_url text not null default '',
+  preview_html text not null default '',
   pricing_tier text not null default 'free' check (pricing_tier in ('free', 'premium')),
   prompt_content text not null default '',
   download_url text not null default '',
@@ -51,6 +60,10 @@ create table if not exists public.studio_templates (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Additive upgrade for existing installations (never drops or resets existing rows)
+alter table public.studio_templates
+  add column if not exists preview_html text not null default '';
 
 create index if not exists idx_studio_templates_tier_active_order
   on public.studio_templates (pricing_tier, is_active, display_order);

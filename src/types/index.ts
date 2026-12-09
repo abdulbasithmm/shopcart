@@ -432,13 +432,14 @@ export interface StudioService {
 }
 
 export type StudioTemplateCategory =
-  | 'Website Templates'
-  | 'E-commerce Templates'
-  | 'Portfolio Templates'
-  | 'App UI Templates'
-  | 'Dashboard Templates'
-  | 'AI Prompts'
-  | 'Business Website Prompts';
+  | 'E-commerce Website'
+  | 'Business Website'
+  | 'Portfolio Website'
+  | 'Personal Website'
+  | 'Landing Page'
+  | 'Agency Website'
+  | 'SaaS Website'
+  | 'Restaurant Website';
 
 export type StudioTemplateTier = 'free' | 'premium';
 
@@ -460,6 +461,7 @@ export interface StudioTemplate {
   shortDescription: string;
   previewImage: string;
   previewUrl?: string;
+  previewHtml?: string;
   pricingTier: StudioTemplateTier;
   promptContent: string;
   downloadUrl?: string;
@@ -491,6 +493,38 @@ export type StudioProjectType =
   | 'App Development'
   | 'E-commerce Website'
   | 'Custom AI Project';
+
+export type StudioBuilderProjectType = 'website' | 'web_app' | 'android_app';
+
+export type AiWorkspaceMode = 'assistant' | 'builder';
+
+export interface GeneratedProjectBundle {
+  projectTitle: string;
+  projectType: StudioBuilderProjectType;
+  summary: string;
+  pages: string[];
+  designNotes: string;
+  html: string;
+  css: string;
+  js: string;
+  androidStarterCode?: string;
+  androidBuildNote?: string;
+  readme?: string;
+  generatedAt: string;
+  version: number;
+}
+
+export interface StudioBuilderChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  stage?: 'welcome' | 'clarifying' | 'generated' | 'error';
+  suggestedQuestions?: string[];
+  projectSnapshot?: GeneratedProjectBundle | null;
+  provider?: string;
+  model?: string | null;
+  timestamp: string;
+}
 
 export interface StudioPromptMessage {
   id: string;

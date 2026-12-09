@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { PageView, Product, CartItem, StorefrontSection } from './types';
+import {
+  AiWorkspaceMode,
+  CartItem,
+  PageView,
+  Product,
+  StorefrontSection,
+  StudioBuilderProjectType,
+} from './types';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -317,6 +324,11 @@ function AppContent() {
   const [digitalCategoryId, setDigitalCategoryId] = useState<string>(
     initialRoute.digitalCategoryId || 'all'
   );
+  const [aiWorkspaceMode, setAiWorkspaceMode] = useState<AiWorkspaceMode>(
+    initialRoute.page === 'studio-builder' ? 'builder' : 'assistant'
+  );
+  const [aiBuilderType, setAiBuilderType] = useState<StudioBuilderProjectType>('website');
+  const [aiBuilderSeed, setAiBuilderSeed] = useState<string>('');
   const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialRoute.orderId);
   const [shopCategory, setShopCategory] = useState<string>(initialRoute.category || 'all');
   const [shopSearchQuery, setShopSearchQuery] = useState<string>(initialRoute.searchQuery || '');
@@ -629,10 +641,26 @@ function AppContent() {
       buyNowItem?: CartItem | null;
       videoId?: string;
       section?: StorefrontSection;
+      aiMode?: AiWorkspaceMode;
+      builderType?: StudioBuilderProjectType;
+      builderSeed?: string;
     }
   ) => {
     if (params?.tab) {
       setAccountTab(params.tab as any);
+    }
+    if (params?.builderType) {
+      setAiBuilderType(params.builderType);
+    }
+    if (params?.builderSeed !== undefined) {
+      setAiBuilderSeed(params.builderSeed);
+    }
+    if (params?.aiMode) {
+      setAiWorkspaceMode(params.aiMode);
+    } else if (page === 'studio-builder') {
+      setAiWorkspaceMode('builder');
+    } else if (page === 'ai') {
+      setAiWorkspaceMode(params?.section === 'studio' ? 'builder' : 'assistant');
     }
 
     // Resolve section context cleanly:
@@ -812,7 +840,7 @@ function AppContent() {
 
   const isAdminRoute = currentPage === 'admin' || currentPage === 'admin-login' || currentPage === 'access-denied';
   const isPlayPage = currentPage === 'play';
-  const isAiPage = currentPage === 'ai';
+  const isAiPage = currentPage === 'ai' || currentPage === 'studio-builder';
 
   const horizontalSwipeHandlers = useHorizontalSwipeNav({
     currentPage,
@@ -883,8 +911,13 @@ function AppContent() {
           />
         )}
 
-        {currentPage === 'ai' && (
+        {(currentPage === 'ai' || currentPage === 'studio-builder') && (
           <AiAssistantPage
+            activeSection={activeSection}
+            initialMode={currentPage === 'studio-builder' ? 'builder' : aiWorkspaceMode}
+            initialBuilderType={aiBuilderType}
+            initialBuilderSeed={aiBuilderSeed}
+            onClearBuilderSeed={() => setAiBuilderSeed('')}
             onNavigate={handleNavigate}
             onOpenImageSearch={() => setIsImageSearchOpen(true)}
           />
@@ -910,10 +943,6 @@ function AppContent() {
 
         {currentPage === 'studio-services' && (
           <StudioPage view="services" onNavigate={handleNavigate} />
-        )}
-
-        {currentPage === 'studio-builder' && (
-          <StudioPage view="builder" onNavigate={handleNavigate} />
         )}
 
         {currentPage === 'studio-templates' && (

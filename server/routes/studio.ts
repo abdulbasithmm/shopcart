@@ -10,7 +10,9 @@ import {
   STUDIO_TEMPLATE_CATEGORIES,
 } from '../../src/data/studioDefaults.js';
 import type {
+  GeneratedProjectBundle,
   StudioAiBuilder,
+  StudioBuilderProjectType,
   StudioService,
   StudioServiceCategory,
   StudioTemplate,
@@ -126,11 +128,40 @@ function mapDbService(row: any): StudioService {
   };
 }
 
+const LEGACY_CATEGORY_MAP: Record<string, StudioTemplateCategory> = {
+  'Website Templates': 'Business Website',
+  'E-commerce Templates': 'E-commerce Website',
+  'Portfolio Templates': 'Portfolio Website',
+  'App UI Templates': 'SaaS Website',
+  'Dashboard Templates': 'SaaS Website',
+  'AI Prompts': 'Landing Page',
+  'Business Website Prompts': 'Business Website',
+};
+
+function normalizeTemplateCategory(raw: unknown): StudioTemplateCategory {
+  const clean = String(raw || '').trim();
+  if (VALID_TEMPLATE_CATEGORIES.has(clean)) {
+    return clean as StudioTemplateCategory;
+  }
+  if (LEGACY_CATEGORY_MAP[clean]) {
+    return LEGACY_CATEGORY_MAP[clean];
+  }
+  return 'Business Website';
+}
+
+function sanitizeServerGeneratedCode(raw: unknown, maxLen: number): string {
+  const str = String(raw ?? '').trim().slice(0, maxLen);
+  if (!str) return '';
+  return str
+    .replace(/<base\b[^>]*>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
+    .replace(/<script\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\b(window\.top|window\.parent|top\.location|parent\.location)\b/gi, 'undefined');
+}
+
 function mapDbTemplate(row: any): StudioTemplate {
-  const rawCat = String(row.category || 'Website Templates');
-  const category = (
-    VALID_TEMPLATE_CATEGORIES.has(rawCat) ? rawCat : 'Website Templates'
-  ) as StudioTemplateCategory;
+  const category = normalizeTemplateCategory(row.category);
   const pricingTier: StudioTemplateTier = row.pricing_tier === 'premium' ? 'premium' : 'free';
   return {
     id: String(row.id),
@@ -140,6 +171,7 @@ function mapDbTemplate(row: any): StudioTemplate {
     shortDescription: String(row.short_description || ''),
     previewImage: validateImageUrl(row.preview_image, true).value,
     previewUrl: validateHttpUrl(row.preview_url, true).value,
+    previewHtml: sanitizeServerGeneratedCode(row.preview_html || '', 60000),
     pricingTier,
     promptContent: String(row.prompt_content || ''),
     downloadUrl: validateHttpUrl(row.download_url, true).value,
@@ -187,11 +219,21 @@ function readDiskStudioStore(): DiskStudioStore {
         Array.isArray(parsed.templates) &&
         Array.isArray(parsed.builders)
       ) {
+        const templatesList: StudioTemplate[] =
+          parsed.templates.length > 0
+            ? parsed.templates.map((t: any) => ({
+                ...t,
+                category: normalizeTemplateCategory(t.category),
+              }))
+            : DEFAULT_STUDIO_TEMPLATES.map((t) => ({ ...t }));
         memoryStudioCache = {
           services: sortByOrder(parsed.services),
-          templates: sortByOrder(parsed.templates),
+          templates: sortByOrder(templatesList),
           builders: sortByOrder(parsed.builders),
         };
+        if (parsed.templates.length === 0 && templatesList.length > 0) {
+          writeDiskStudioStore(memoryStudioCache);
+        }
         return memoryStudioCache;
       }
     }
@@ -411,16 +453,18 @@ export function registerStudioRoutes(
   }
 
   // ---------------------------------------------------------------------------
-  // PUBLIC: GET /api/studio (active services, admin-managed templates, AI builders)
+  // PUBLIC: GET /api/studio (active services, templates, AI builders)
   // ---------------------------------------------------------------------------
   app.get('/api/studio', async (_req: Request, res: Response) => {
     try {
       const db = supabaseAdmin || supabaseAnon;
       const data = await loadStudioData(db);
+      const activeServices = data.services.filter((s) => s.isActive);
+      const activeTemplates = data.templates.filter((t) => t.isActive);
       return res.json({
         success: true,
-        services: data.services.filter((s) => s.isActive),
-        templates: data.templates.filter((t) => t.isActive),
+        services: activeServices.length > 0 ? activeServices : DEFAULT_STUDIO_SERVICES,
+        templates: activeTemplates.length > 0 ? activeTemplates : DEFAULT_STUDIO_TEMPLATES,
         builders: data.builders.filter((b) => b.isActive),
         storageSource: data.storageSource,
       });
@@ -428,6 +472,358 @@ export function registerStudioRoutes(
       return res.status(500).json({
         success: false,
         error: err?.message || 'Failed to load Shopcart Studio catalog.',
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // PUBLIC: POST /api/studio/builder-chat (REAL AI Website & App Code Generation)
+  // Pipeline: User idea -> Server Gemini (primary) / Groq (backup) -> Validated
+  // responsive HTML/CSS/JS bundle -> Client null-origin sandboxed preview -> Edit -> Export
+  // ---------------------------------------------------------------------------
+  app.post('/api/studio/builder-chat', async (req: Request, res: Response) => {
+    try {
+      const body = req.body || {};
+      const rawType = String(body.projectType || 'website').trim();
+      const projectType: StudioBuilderProjectType =
+        rawType === 'web_app' || rawType === 'android_app' ? rawType : 'website';
+      const forceGenerate = Boolean(body.forceGenerate);
+      const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+      const currentProject =
+        body.currentProject && typeof body.currentProject === 'object' ? body.currentProject : null;
+
+      const sanitizedMessages: Array<{ role: 'user' | 'assistant'; content: string }> = rawMessages
+        .slice(-14)
+        .map((m: any) => ({
+          role: m?.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+          content: String(m?.content || '').trim().slice(0, 3000),
+        }))
+        .filter((m) => m.content.length > 0);
+
+      if (sanitizedMessages.length === 0 || !sanitizedMessages.some((m) => m.role === 'user')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please describe the website or app you want to create.',
+        });
+      }
+
+      const lastUserText = [...sanitizedMessages]
+        .reverse()
+        .find((m) => m.role === 'user')?.content || '';
+      const userTurnCount = sanitizedMessages.filter((m) => m.role === 'user').length;
+      const hasExistingCode = Boolean(
+        currentProject &&
+          typeof currentProject.html === 'string' &&
+          currentProject.html.trim().length > 20
+      );
+
+      const looksLikeBuildRequest =
+        forceGenerate ||
+        hasExistingCode ||
+        userTurnCount >= 2 ||
+        lastUserText.length >= 75 ||
+        /\b(create|build|generate|make|design|code|website|landing|store|shop|portfolio|restaurant|saas|app|dashboard|booking|calculator|tracker|edit|change|update|add|color|theme)\b/i.test(
+          lastUserText
+        );
+
+      const typeLabel =
+        projectType === 'android_app'
+          ? 'Android App (interactive mobile-first UI prototype + Kotlin/Jetpack Compose starter code)'
+          : projectType === 'web_app'
+            ? 'Interactive Web Application (responsive HTML, CSS, and client-side JavaScript app)'
+            : 'Responsive Website (clean modern HTML, CSS, and interactive JavaScript)';
+
+      const systemPrompt = [
+        'You are Shopcart AI Builder inside Shopcart Studio, a senior full-stack web and app engineer.',
+        `Target build type: ${typeLabel}.`,
+        '',
+        'WORKFLOW RULES:',
+        '1. If the user sent only a short greeting (e.g. "hi", "hello") or vague 1-3 word message with no project details AND no existing code exists AND forceGenerate is false:',
+        '   - Output ONLY the <<<META>>>...<<<END_META>>> block with stage="clarifying" and a warm, concise reply asking 2-3 practical questions (target audience, key pages/features, preferred style).',
+        '2. Whenever the user describes a website/app idea, pastes a template prompt, requests edits to existing code, or asks you to build/generate (or forceGenerate is true):',
+        '   - Output <<<META>>> with stage="generated", PLUS <<<HTML>>>, <<<CSS>>>, and <<<JS>>> blocks containing COMPLETE, WORKING, SELF-CONTAINED code.',
+        '   - <<<HTML>>> MUST contain clean semantic HTML body markup (NO <!DOCTYPE>, NO <html>, NO <head>, NO external <script src=...>, NO <link rel="stylesheet" href=...>). Keep HTML concise (~60-110 lines) with rich realistic content.',
+        '   - <<<CSS>>> MUST contain complete, polished, responsive CSS (~70-120 lines) with mobile-first media queries, clean spacing, WCAG AA contrast, system sans-serif stack, and crisp visual hierarchy.',
+        '   - <<<JS>>> MUST contain working vanilla JavaScript (~20-50 lines) for interactive controls (mobile menu toggle, filters/tabs, calculators, cart/form confirmation — never use alert()).',
+        '   - Never use broken external image URLs (no unsplash/picsum/placeholder URLs). Use lightweight inline SVG icons or CSS gradients/cards so zero images ever fail to load.',
+        '   - When editing existing code, preserve all working sections the user did not ask to remove and apply the exact requested changes cleanly.',
+        projectType === 'android_app'
+          ? '   - For Android App mode: build <<<HTML>>>/<<<CSS>>>/<<<JS>>> as a compact realistic mobile-screen app (top bar, bottom tabs, interactive list/actions) AND output a concise <<<KOTLIN>>>...<<<END_KOTLIN>>> block (~40-60 lines of Jetpack Compose starter code) plus an honest androidBuildNote in <<<META>>> explaining that native .apk/.aab compilation requires Android Studio / Gradle or Capacitor.'
+          : '   - Do not include a <<<KOTLIN>>> block for website/web_app modes.',
+        '3. STRICT HONESTY & SECURITY RULES:',
+        '   - NEVER claim the website or app has been deployed to a live domain or published to Google Play.',
+        '   - Clearly note in your reply that the generated result is live in the sandboxed preview and can be edited or exported as source code.',
+        '   - NEVER include external script tags, iframe tags, fetch() calls to private APIs, window.top, or window.parent.',
+        '',
+        'REQUIRED OUTPUT FORMAT (follow exact delimiters, NO markdown code fences around delimiters):',
+        '<<<META>>>',
+        '{"stage":"generated","reply":"Brief explanation of what you built and how to customize it.","projectTitle":"Short Project Name","summary":"1-2 sentence overview","pages":["Hero","Features"],"designNotes":"Brief palette & layout note","suggestedQuestions":["Add a dark mode toggle","Change primary color to emerald","Add an FAQ section"],"androidBuildNote":""}',
+        '<<<END_META>>>',
+        '<<<HTML>>>',
+        '<!-- complete semantic body HTML here -->',
+        '<<<END_HTML>>>',
+        '<<<CSS>>>',
+        '/* complete responsive CSS here */',
+        '<<<END_CSS>>>',
+        '<<<JS>>>',
+        '// interactive vanilla JS here',
+        '<<<END_JS>>>',
+        ...(projectType === 'android_app'
+          ? ['<<<KOTLIN>>>', '// Kotlin Jetpack Compose starter code here', '<<<END_KOTLIN>>>']
+          : []),
+      ].join('\n');
+
+      const existingProjectContext = hasExistingCode
+        ? [
+            'CURRENT GENERATED PROJECT STATE (apply the user’s latest edit instructions to this code and return the complete updated files):',
+            `Title: ${String(currentProject.projectTitle || 'Untitled Project').slice(0, 120)}`,
+            '--- HTML ---',
+            String(currentProject.html || '').slice(0, 18000),
+            '--- CSS ---',
+            String(currentProject.css || '').slice(0, 14000),
+            '--- JS ---',
+            String(currentProject.js || '').slice(0, 10000),
+          ].join('\n')
+        : '';
+
+      const routedMessages: RoutedChatMessage[] = [
+        { role: 'system', content: systemPrompt },
+        ...(existingProjectContext
+          ? [{ role: 'system' as const, content: existingProjectContext }]
+          : []),
+        ...sanitizedMessages.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        ...(looksLikeBuildRequest
+          ? [
+              {
+                role: 'user' as const,
+                content: hasExistingCode
+                  ? 'Apply my requested changes to the current project and return the updated <<<META>>>, <<<HTML>>>, <<<CSS>>>, and <<<JS>>> blocks now.'
+                  : 'Generate the complete responsive code now using the exact <<<META>>>, <<<HTML>>>, <<<CSS>>>, and <<<JS>>> delimiter blocks.',
+              },
+            ]
+          : []),
+      ];
+
+      let aiResult;
+      try {
+        try {
+          aiResult = await runRoutedAiChat({
+            endpointTag: 'studio-builder-chat',
+            messages: routedMessages,
+            jsonMode: false,
+            maxTokens: 3500,
+            temperature: 0.3,
+            timeoutMs: 18000,
+          });
+        } catch (firstErr: any) {
+          // Retry once on transient 5xx / server_error before failing
+          if (firstErr?.primaryReason === 'server_error' || firstErr?.status >= 500) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            aiResult = await runRoutedAiChat({
+              endpointTag: 'studio-builder-chat',
+              messages: routedMessages,
+              jsonMode: false,
+              maxTokens: 3500,
+              temperature: 0.3,
+              timeoutMs: 18000,
+            });
+          } else {
+            throw firstErr;
+          }
+        }
+      } catch (aiErr: any) {
+        const safeMsg =
+          aiErr?.safeMessage ||
+          aiErr?.message ||
+          'AI code generator is temporarily unavailable. Please verify GEMINI_API_KEY or try again in a moment.';
+        return res.status(503).json({
+          success: false,
+          error: safeMsg,
+          reason: aiErr?.primaryReason || 'provider_unavailable',
+        });
+      }
+
+      const rawText = String(aiResult.text || '').trim();
+
+      const extractDelimited = (source: string, tag: string): string => {
+        const startToken = `<<<${tag}>>>`;
+        const endToken = `<<<END_${tag}>>>`;
+        const startIdx = source.indexOf(startToken);
+        if (startIdx === -1) return '';
+        const contentStart = startIdx + startToken.length;
+        const endIdx = source.indexOf(endToken, contentStart);
+        const extracted = endIdx === -1 ? source.slice(contentStart) : source.slice(contentStart, endIdx);
+        return extracted
+          .replace(/^```(?:[a-zA-Z0-9_-]+)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+      };
+
+      const extractCodeFence = (source: string, langs: string[]): string => {
+        for (const lang of langs) {
+          const re = new RegExp(`\\\`\\\`\\\`${lang}\\s*([\\s\\S]*?)\\\`\\\`\\\``, 'i');
+          const m = source.match(re);
+          if (m && m[1]?.trim()) return m[1].trim();
+        }
+        return '';
+      };
+
+      let parsed: any = null;
+      let rawHtml = extractDelimited(rawText, 'HTML');
+      let rawCss = extractDelimited(rawText, 'CSS');
+      let rawJs = extractDelimited(rawText, 'JS');
+      let rawKotlin = extractDelimited(rawText, 'KOTLIN');
+
+      const rawMetaBlock = extractDelimited(rawText, 'META');
+      if (rawMetaBlock) {
+        try {
+          parsed = JSON.parse(rawMetaBlock);
+        } catch {
+          const match = rawMetaBlock.match(/\{[\s\S]*\}/);
+          if (match) {
+            try {
+              parsed = JSON.parse(match[0]);
+            } catch {
+              parsed = null;
+            }
+          }
+        }
+      }
+
+      // Fallback 1: Full JSON response format
+      if (!parsed && !rawHtml) {
+        const cleanedJson = rawText
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        try {
+          parsed = JSON.parse(cleanedJson);
+        } catch {
+          const match = cleanedJson.match(/\{[\s\S]*\}/);
+          if (match) {
+            try {
+              parsed = JSON.parse(match[0]);
+            } catch {
+              parsed = null;
+            }
+          }
+        }
+      }
+
+      // Fallback 2: Standard markdown code fences (```html, ```css, ```js, ```kotlin)
+      if (!rawHtml) {
+        rawHtml =
+          typeof parsed?.project?.html === 'string'
+            ? parsed.project.html
+            : extractCodeFence(rawText, ['html', 'htm']);
+      }
+      if (!rawCss) {
+        rawCss =
+          typeof parsed?.project?.css === 'string'
+            ? parsed.project.css
+            : extractCodeFence(rawText, ['css']);
+      }
+      if (!rawJs) {
+        rawJs =
+          typeof parsed?.project?.js === 'string'
+            ? parsed.project.js
+            : extractCodeFence(rawText, ['javascript', 'js']);
+      }
+      if (!rawKotlin && projectType === 'android_app') {
+        rawKotlin =
+          typeof parsed?.project?.androidStarterCode === 'string'
+            ? parsed.project.androidStarterCode
+            : extractCodeFence(rawText, ['kotlin', 'kt']);
+      }
+
+      // If AI returned a plain clarifying conversational reply with no code blocks
+      if (!parsed && !rawHtml) {
+        parsed = {
+          stage: 'clarifying',
+          reply: rawText.slice(0, 2000),
+          suggestedQuestions: [],
+        };
+      }
+
+      const metaSource =
+        parsed?.project && typeof parsed.project === 'object' ? parsed.project : parsed || {};
+
+      const htmlCode = sanitizeServerGeneratedCode(rawHtml, 60000);
+      const cssCode = sanitizeServerGeneratedCode(rawCss, 40000);
+      const jsCode = sanitizeServerGeneratedCode(rawJs, 30000);
+
+      let validatedProject: GeneratedProjectBundle | null = null;
+      if (htmlCode.length > 15) {
+        const prevVersion = Number(currentProject?.version || 0);
+        const pages = Array.isArray(metaSource.pages)
+          ? metaSource.pages
+              .map((p: any) => String(p || '').trim())
+              .filter(Boolean)
+              .slice(0, 12)
+          : [];
+
+        validatedProject = {
+          projectTitle:
+            String(
+              metaSource.projectTitle || currentProject?.projectTitle || 'Custom Studio Project'
+            )
+              .trim()
+              .slice(0, 120),
+          projectType,
+          summary: String(metaSource.summary || '').trim().slice(0, 500),
+          pages,
+          designNotes: String(metaSource.designNotes || '').trim().slice(0, 600),
+          html: htmlCode,
+          css: cssCode,
+          js: jsCode,
+          androidStarterCode:
+            projectType === 'android_app' ? String(rawKotlin || '').trim().slice(0, 20000) : '',
+          androidBuildNote:
+            projectType === 'android_app'
+              ? String(
+                  metaSource.androidBuildNote ||
+                    parsed?.androidBuildNote ||
+                    'Shopcart Studio generates an interactive mobile preview and exportable Kotlin/web source code. Native APK/AAB compilation requires Android Studio, Gradle, or Capacitor on a local/CI build machine.'
+                )
+                  .trim()
+                  .slice(0, 600)
+              : '',
+          generatedAt: new Date().toISOString(),
+          version: prevVersion + 1,
+        };
+      }
+
+      const stage = validatedProject ? 'generated' : 'clarifying';
+      const reply =
+        typeof parsed?.reply === 'string' && parsed.reply.trim()
+          ? parsed.reply.trim()
+          : validatedProject
+            ? `I have generated "${validatedProject.projectTitle}" in the sandboxed live preview. Review it on Desktop or Mobile, request any design or feature changes in chat, or export the source code when ready.`
+            : 'Tell me a bit more about what you want to create — who it is for, the main pages or features you need, and your preferred style.';
+
+      const suggestedQuestions = Array.isArray(parsed.suggestedQuestions)
+        ? parsed.suggestedQuestions
+            .map((q: any) => String(q || '').trim())
+            .filter(Boolean)
+            .slice(0, 4)
+        : [];
+
+      return res.json({
+        success: true,
+        stage,
+        reply,
+        suggestedQuestions,
+        project: validatedProject,
+        provider: aiResult.provider,
+        model: aiResult.model,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Unable to process AI Builder request.',
       });
     }
   });
@@ -771,7 +1167,7 @@ export function registerStudioRoutes(
       if (!title || title.length > 140) {
         return res.status(400).json({ error: 'Template title is required (max 140 characters).' });
       }
-      const rawCat = String(body.category || 'Website Templates').trim();
+      const rawCat = String(body.category || 'Business Website').trim();
       if (!VALID_TEMPLATE_CATEGORIES.has(rawCat)) {
         return res.status(400).json({ error: 'Invalid Studio template category.' });
       }
@@ -795,6 +1191,7 @@ export function registerStudioRoutes(
       const slug = `${slugify(title)}-${crypto.randomBytes(2).toString('hex')}`;
       const shortDescription = String(body.shortDescription || '').trim().slice(0, 600);
       const promptContent = String(body.promptContent || '').trim().slice(0, 8000);
+      const previewHtml = sanitizeServerGeneratedCode(body.previewHtml || '', 60000);
       const digitalProductId = String(body.digitalProductId || '').trim().slice(0, 120);
       const displayOrder = Number.isFinite(Number(body.displayOrder)) ? Number(body.displayOrder) : 0;
       const isFeatured = Boolean(body.isFeatured);
@@ -802,28 +1199,38 @@ export function registerStudioRoutes(
 
       const db = (req as any).adminSupabase || supabaseAdmin;
       if (db) {
-        const { data, error } = await db
+        const insertPayload: Record<string, any> = {
+          id,
+          slug,
+          title,
+          category: rawCat,
+          short_description: shortDescription,
+          preview_image: previewImageCheck.value,
+          preview_url: previewUrlCheck.value,
+          preview_html: previewHtml,
+          pricing_tier: pricingTier,
+          prompt_content: promptContent,
+          download_url: downloadUrlCheck.value,
+          digital_product_id: digitalProductId,
+          is_featured: isFeatured,
+          is_active: isActive,
+          display_order: displayOrder,
+          created_at: now,
+          updated_at: now,
+        };
+        let { data, error } = await db
           .from('studio_templates')
-          .insert({
-            id,
-            slug,
-            title,
-            category: rawCat,
-            short_description: shortDescription,
-            preview_image: previewImageCheck.value,
-            preview_url: previewUrlCheck.value,
-            pricing_tier: pricingTier,
-            prompt_content: promptContent,
-            download_url: downloadUrlCheck.value,
-            digital_product_id: digitalProductId,
-            is_featured: isFeatured,
-            is_active: isActive,
-            display_order: displayOrder,
-            created_at: now,
-            updated_at: now,
-          })
+          .insert(insertPayload)
           .select('*')
           .single();
+
+        // Graceful compatibility if older Supabase schema does not yet have preview_html column
+        if (error && String(error.message || '').toLowerCase().includes('preview_html')) {
+          delete insertPayload.preview_html;
+          const retry = await db.from('studio_templates').insert(insertPayload).select('*').single();
+          data = retry.data;
+          error = retry.error;
+        }
 
         if (!error && data) {
           const [enriched] = await enrichTemplatesWithDigitalProducts(db, [mapDbTemplate(data)]);
@@ -843,6 +1250,7 @@ export function registerStudioRoutes(
         shortDescription,
         previewImage: previewImageCheck.value,
         previewUrl: previewUrlCheck.value,
+        previewHtml,
         pricingTier,
         promptContent,
         downloadUrl: downloadUrlCheck.value,
@@ -897,6 +1305,9 @@ export function registerStudioRoutes(
         if (!check.valid) return res.status(400).json({ error: 'Preview URL must start with http:// or https://.' });
         dbUpdates.preview_url = check.value;
       }
+      if (body.previewHtml !== undefined) {
+        dbUpdates.preview_html = sanitizeServerGeneratedCode(body.previewHtml, 60000);
+      }
       if (body.pricingTier !== undefined) {
         dbUpdates.pricing_tier = body.pricingTier === 'premium' ? 'premium' : 'free';
       }
@@ -919,12 +1330,25 @@ export function registerStudioRoutes(
 
       const db = (req as any).adminSupabase || supabaseAdmin;
       if (db) {
-        const { data, error } = await db
+        let { data, error } = await db
           .from('studio_templates')
           .update(dbUpdates)
           .eq('id', id)
           .select('*')
           .maybeSingle();
+
+        if (error && String(error.message || '').toLowerCase().includes('preview_html')) {
+          const fallbackUpdates = { ...dbUpdates };
+          delete fallbackUpdates.preview_html;
+          const retry = await db
+            .from('studio_templates')
+            .update(fallbackUpdates)
+            .eq('id', id)
+            .select('*')
+            .maybeSingle();
+          data = retry.data;
+          error = retry.error;
+        }
 
         if (!error && data) {
           const [enriched] = await enrichTemplatesWithDigitalProducts(db, [mapDbTemplate(data)]);
@@ -946,6 +1370,7 @@ export function registerStudioRoutes(
         shortDescription: dbUpdates.short_description ?? prev.shortDescription,
         previewImage: dbUpdates.preview_image ?? prev.previewImage,
         previewUrl: dbUpdates.preview_url ?? prev.previewUrl,
+        previewHtml: dbUpdates.preview_html ?? prev.previewHtml,
         pricingTier: (dbUpdates.pricing_tier as StudioTemplateTier) ?? prev.pricingTier,
         promptContent: dbUpdates.prompt_content ?? prev.promptContent,
         downloadUrl: dbUpdates.download_url ?? prev.downloadUrl,

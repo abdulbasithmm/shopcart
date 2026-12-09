@@ -36,7 +36,14 @@ import {
   ShieldCheck,
   RefreshCw,
 } from 'lucide-react';
-import { DigitalProduct, PageView, Product } from '../types';
+import {
+  AiWorkspaceMode,
+  DigitalProduct,
+  PageView,
+  Product,
+  StorefrontSection,
+  StudioBuilderProjectType,
+} from '../types';
 import {
   AiStatusResponse,
   AssistantComparisonRow,
@@ -53,6 +60,7 @@ import {
 } from '../services/aiService';
 import { useAuth } from '../context/AuthContext';
 import { MarkdownMessage } from '../components/ai/MarkdownMessage';
+import { FullScreenAiBuilder } from '../components/studio/FullScreenAiBuilder';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
 import {
@@ -64,9 +72,20 @@ import {
 import { trackStorefrontEvent } from '../services/analyticsService';
 
 interface AiAssistantPageProps {
+  activeSection?: StorefrontSection;
+  initialMode?: AiWorkspaceMode;
+  initialBuilderType?: StudioBuilderProjectType;
+  initialBuilderSeed?: string;
+  onClearBuilderSeed?: () => void;
   onNavigate: (
     page: PageView,
-    params?: { productId?: string; digitalProductId?: string; category?: string; query?: string }
+    params?: {
+      productId?: string;
+      digitalProductId?: string;
+      category?: string;
+      query?: string;
+      section?: StorefrontSection;
+    }
   ) => void;
   onOpenImageSearch?: () => void;
 }
@@ -174,15 +193,27 @@ function base64ToBlobUrl(base64: string, contentType: string): string {
   return URL.createObjectURL(blob);
 }
 
-export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) => {
+export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
+  activeSection = 'shop',
+  initialMode = 'assistant',
+  initialBuilderType = 'website',
+  initialBuilderSeed = '',
+  onClearBuilderSeed,
+  onNavigate,
+}) => {
   const { user, isAuthenticated } = useAuth();
   const isRealSignedInUser = Boolean(isAuthenticated && user && !user.id.startsWith('usr-demo'));
 
+  const [workspaceMode, setWorkspaceMode] = useState<AiWorkspaceMode>(initialMode);
   const [theme, setTheme] = useState<'light' | 'dark'>(loadSavedTheme);
   // Session-only by default: never persisted without explicit user consent
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
+
+  useEffect(() => {
+    setWorkspaceMode(initialMode);
+  }, [initialMode]);
   const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
@@ -1073,6 +1104,19 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
 
   const isEmpty = messages.length === 0;
 
+  if (workspaceMode === 'builder') {
+    return (
+      <FullScreenAiBuilder
+        activeSection={activeSection}
+        initialProjectType={initialBuilderType}
+        initialSeedPrompt={initialBuilderSeed}
+        onConsumeSeedPrompt={onClearBuilderSeed}
+        onSwitchWorkspaceMode={(nextMode) => setWorkspaceMode(nextMode)}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+
   return (
     <div
       className={`h-[100dvh] w-full flex overflow-hidden transition-colors duration-200 ${
@@ -1233,6 +1277,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
           {[
             { id: 'home' as PageView, label: 'Shop', icon: Home },
             { id: 'digital' as PageView, label: 'Digital Products', icon: Layers },
+            { id: 'studio' as PageView, label: 'Shopcart Studio', icon: Sparkles },
             { id: 'categories' as PageView, label: 'Categories', icon: LayoutGrid },
             { id: 'play' as PageView, label: 'Play', icon: Clapperboard },
             { id: 'cart' as PageView, label: 'Cart', icon: ShoppingCart },
@@ -1331,7 +1376,16 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => onNavigate('home')}
+              onClick={() =>
+                onNavigate(
+                  activeSection === 'studio'
+                    ? 'studio'
+                    : activeSection === 'digital'
+                      ? 'digital'
+                      : 'home',
+                  { section: activeSection }
+                )
+              }
               aria-label="Back to Shopcart"
               className={`md:hidden p-2 -ml-1 rounded-lg transition-colors cursor-pointer ${
                 isDark
@@ -1348,6 +1402,18 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
             >
               Shopcart AI
             </span>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('builder')}
+              className={`ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                isDark
+                  ? 'border-neutral-700 bg-neutral-900 text-[#F28C28] hover:bg-neutral-800'
+                  : 'border-neutral-200 bg-neutral-50 text-[#222222] hover:border-[#F28C28] hover:text-[#F28C28]'
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-[#F28C28] shrink-0" />
+              <span>AI Builder</span>
+            </button>
             {messages.length > 0 && saveConsent === 'save' && activeConversationId && (
               <span
                 className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium ${

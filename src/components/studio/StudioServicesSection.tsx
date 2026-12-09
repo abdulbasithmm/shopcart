@@ -5,6 +5,7 @@ import {
   Globe,
   MessageCircle,
   Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import type { StudioService } from '../../types';
 import { buildStudioWhatsAppUrl, openWhatsAppUrl } from '../../utils/whatsapp';
@@ -25,7 +26,7 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
   const websiteServices = services.filter((s) => s.category === 'website');
   const appServices = services.filter((s) => s.category === 'app');
 
-  const handleWhatsAppInquiry = (service: StudioService) => {
+  const handleContactUs = (service: StudioService) => {
     const url = buildStudioWhatsAppUrl({
       serviceName: service.title,
       customMessage: service.whatsappMessage || undefined,
@@ -73,11 +74,11 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
       <div className="mt-6 pt-4 border-t border-neutral-100 flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => handleWhatsAppInquiry(service)}
-          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#222222] hover:bg-[#F28C28] text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer min-h-[40px]"
+          onClick={() => handleContactUs(service)}
+          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F28C28] hover:bg-[#D97716] text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer min-h-[42px]"
         >
           <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-          <span>Discuss on WhatsApp</span>
+          <span>Contact Us</span>
           <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
         </button>
 
@@ -85,10 +86,11 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
           <button
             type="button"
             onClick={() => onSelectServiceForBrief(service.title)}
-            className="px-3 py-2.5 rounded-xl bg-[#F5F5F7] hover:bg-neutral-200 text-[#222222] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer min-h-[40px]"
-            title="Start with AI Prompt Builder"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#F5F5F7] hover:bg-neutral-200 text-[#222222] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer min-h-[42px]"
+            title="Start with Shopcart AI Builder"
           >
-            AI Plan
+            <Sparkles className="w-3.5 h-3.5 text-[#F28C28] shrink-0" />
+            <span>AI Draft</span>
           </button>
         )}
       </div>
@@ -96,24 +98,24 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
   );
 
   return (
-    <section id="studio-services" className="bg-[#F5F5F7] py-12 sm:py-16 border-b border-neutral-200">
+    <section id="studio-services" className="bg-[#F5F5F7] py-14 sm:py-16 border-b border-neutral-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         {/* Section Heading & Filter Tabs */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
             <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F28C28]">
-              Professional Development Services
+              Our Services
             </p>
             <h2
               className={`${
                 compactHeader ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
               } font-black tracking-tight text-[#222222]`}
             >
-              Websites &amp; Applications Engineered for Real Growth
+              Website &amp; App Development Built by Our Team
             </h2>
             <p className="text-sm sm:text-base text-neutral-600">
-              Every project is scoped to your exact requirements. Select a service below to chat
-              with our team on WhatsApp for timeline and custom pricing.
+              Want a production website or custom application built for you? Choose any service
+              below and tap Contact Us to start a direct WhatsApp conversation.
             </p>
           </div>
 
@@ -125,8 +127,8 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
             {(
               [
                 { id: 'all', label: 'All Services' },
-                { id: 'website', label: 'Websites' },
-                { id: 'app', label: 'Apps' },
+                { id: 'website', label: 'Website Development' },
+                { id: 'app', label: 'App Development' },
               ] as const
             ).map((tab) => (
               <button
@@ -152,7 +154,7 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#222222] text-[#F28C28] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[#222222] text-[#F28C28] flex items-center justify-center shrink-0">
                   <Globe className="w-4 h-4" />
                 </div>
                 <div>
@@ -160,7 +162,7 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
                     Website Development
                   </h3>
                   <p className="text-xs text-neutral-500">
-                    Business, E-commerce, Portfolio, Landing Pages, Agency &amp; Personal Websites
+                    Business, E-commerce, Portfolio, Personal, Landing Pages &amp; Agency Websites
                   </p>
                 </div>
               </div>
@@ -180,7 +182,7 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#222222] text-[#F28C28] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[#222222] text-[#F28C28] flex items-center justify-center shrink-0">
                   <Smartphone className="w-4 h-4" />
                 </div>
                 <div>
@@ -188,7 +190,8 @@ export const StudioServicesSection: React.FC<StudioServicesSectionProps> = ({
                     App Development
                   </h3>
                   <p className="text-xs text-neutral-500">
-                    Android, Web Apps, Business Management, Booking, Portals &amp; AI-powered Apps
+                    Android, Web Apps, Business Management, Booking, Custom Customer Portals &amp;
+                    AI-powered Applications
                   </p>
                 </div>
               </div>

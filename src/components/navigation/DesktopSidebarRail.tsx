@@ -76,7 +76,7 @@ export const DesktopSidebarRail: React.FC<DesktopSidebarRailProps> = ({
         {
           id: 'studio-builder',
           label: 'AI Builder',
-          active: currentPage === 'studio-builder',
+          active: currentPage === 'studio-builder' || currentPage === 'ai',
           highlight: true,
           icon: Sparkles,
           onClick: () => onNavigate('studio-builder', { section: 'studio' }),

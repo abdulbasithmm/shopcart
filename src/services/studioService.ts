@@ -5,7 +5,9 @@ import {
 } from '../data/studioDefaults';
 import { getAuthHeaders, isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
+  GeneratedProjectBundle,
   StudioAiBuilder,
+  StudioBuilderProjectType,
   StudioService,
   StudioServiceCategory,
   StudioTemplate,
@@ -43,12 +45,24 @@ export interface SaveStudioServicePayload {
   displayOrder: number;
 }
 
+export interface StudioBuilderChatResponse {
+  success: boolean;
+  stage: 'clarifying' | 'generated';
+  reply: string;
+  suggestedQuestions: string[];
+  project: GeneratedProjectBundle | null;
+  provider?: string;
+  model?: string | null;
+  error?: string;
+}
+
 export interface SaveStudioTemplatePayload {
   title: string;
   category: StudioTemplateCategory;
   shortDescription: string;
   previewImage: string;
   previewUrl?: string;
+  previewHtml?: string;
   pricingTier: StudioTemplateTier;
   promptContent: string;
   downloadUrl?: string;
@@ -136,6 +150,57 @@ export async function sendStudioPromptChat(params: {
       reply: 'Network error while generating your prompt. Please try again.',
       suggestedQuestions: [],
       generatedPrompt: null,
+      error: err?.message || 'Network error',
+    };
+  }
+}
+
+export async function sendStudioBuilderChat(params: {
+  projectType: StudioBuilderProjectType;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  currentProject?: GeneratedProjectBundle | null;
+  forceGenerate?: boolean;
+}): Promise<StudioBuilderChatResponse> {
+  try {
+    const res = await fetch('/api/studio/builder-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        projectType: params.projectType,
+        messages: params.messages,
+        currentProject: params.currentProject || null,
+        forceGenerate: Boolean(params.forceGenerate),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        stage: 'clarifying',
+        reply:
+          data?.error ||
+          'Could not generate code right now. Please try again in a moment.',
+        suggestedQuestions: [],
+        project: null,
+        error: data?.error || 'Request failed',
+      };
+    }
+    return {
+      success: true,
+      stage: data.stage === 'generated' ? 'generated' : 'clarifying',
+      reply: String(data.reply || ''),
+      suggestedQuestions: Array.isArray(data.suggestedQuestions) ? data.suggestedQuestions : [],
+      project: data.project || null,
+      provider: data.provider,
+      model: data.model ?? null,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      stage: 'clarifying',
+      reply: 'Network error while reaching Shopcart AI Builder. Please try again.',
+      suggestedQuestions: [],
+      project: null,
       error: err?.message || 'Network error',
     };
   }

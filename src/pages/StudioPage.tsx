@@ -1,38 +1,39 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type {
+  AiWorkspaceMode,
   PageView,
   StorefrontSection,
-  StudioAiBuilder as StudioAiBuilderItem,
+  StudioBuilderProjectType,
   StudioService,
   StudioTemplate,
 } from '../types';
-import {
-  DEFAULT_STUDIO_AI_BUILDERS,
-  DEFAULT_STUDIO_SERVICES,
-  DEFAULT_STUDIO_TEMPLATES,
-} from '../data/studioDefaults';
+import { DEFAULT_STUDIO_SERVICES, DEFAULT_STUDIO_TEMPLATES } from '../data/studioDefaults';
 import { fetchStudioCatalog } from '../services/studioService';
 import { StudioHero } from '../components/studio/StudioHero';
-import { StudioServicesSection } from '../components/studio/StudioServicesSection';
-import { StudioAiBuilder } from '../components/studio/StudioAiBuilder';
+import { StudioCreateWithAiCta } from '../components/studio/StudioCreateWithAiCta';
 import { StudioTemplatesMarketplace } from '../components/studio/StudioTemplatesMarketplace';
+import { StudioServicesSection } from '../components/studio/StudioServicesSection';
 import { StudioWhatsAppContact } from '../components/studio/StudioWhatsAppContact';
 
 interface StudioPageProps {
-  view: 'home' | 'services' | 'builder' | 'templates';
+  view: 'home' | 'services' | 'templates';
   onNavigate: (
     page: PageView,
-    params?: { digitalProductId?: string; section?: StorefrontSection }
+    params?: {
+      digitalProductId?: string;
+      section?: StorefrontSection;
+      aiMode?: AiWorkspaceMode;
+      builderType?: StudioBuilderProjectType;
+      builderSeed?: string;
+    }
   ) => void;
 }
 
 export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
   const [services, setServices] = useState<StudioService[]>(DEFAULT_STUDIO_SERVICES);
   const [templates, setTemplates] = useState<StudioTemplate[]>(DEFAULT_STUDIO_TEMPLATES);
-  const [builders, setBuilders] = useState<StudioAiBuilderItem[]>(DEFAULT_STUDIO_AI_BUILDERS);
   const [isLoading, setIsLoading] = useState(true);
-  const [builderSeedIdea, setBuilderSeedIdea] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -41,8 +42,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
       .then((res) => {
         if (!mounted) return;
         if (res.services.length > 0) setServices(res.services);
-        setTemplates(res.templates);
-        if (res.builders.length > 0) setBuilders(res.builders);
+        if (res.templates.length > 0) setTemplates(res.templates);
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
@@ -51,6 +51,29 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
       mounted = false;
     };
   }, []);
+
+  const handleLaunchAiBuilder = (
+    projectType: StudioBuilderProjectType = 'website',
+    seedPrompt?: string
+  ) => {
+    onNavigate('studio-builder', {
+      section: 'studio',
+      aiMode: 'builder',
+      builderType: projectType,
+      builderSeed: seedPrompt || '',
+    });
+  };
+
+  const handleExploreTemplates = () => {
+    if (view === 'home') {
+      const el = document.getElementById('studio-templates');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
+    onNavigate('studio-templates', { section: 'studio' });
+  };
 
   const handleExploreServices = () => {
     if (view === 'home') {
@@ -63,54 +86,37 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
     onNavigate('studio-services', { section: 'studio' });
   };
 
-  const handleStartAiBuilder = () => {
-    if (view === 'home') {
-      const el = document.getElementById('studio-ai-builder');
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
-    }
-    onNavigate('studio-builder', { section: 'studio' });
-  };
-
-  const handleSelectServiceForBrief = (serviceTitle: string) => {
-    setBuilderSeedIdea(`I want to plan a ${serviceTitle} project.`);
-    if (view === 'home') {
-      const el = document.getElementById('studio-ai-builder');
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
-    }
-    onNavigate('studio-builder', { section: 'studio' });
-  };
-
-  const handleUseTemplatePrompt = (promptText: string) => {
-    setBuilderSeedIdea(promptText.slice(0, 1200));
-    onNavigate('studio-builder', { section: 'studio' });
+  const handleCreateSimilarWebsite = (tpl: StudioTemplate) => {
+    const seed =
+      tpl.promptContent?.trim() ||
+      `Create a modern responsive ${tpl.category} inspired by "${tpl.title}". ${tpl.shortDescription}`;
+    handleLaunchAiBuilder('website', seed);
   };
 
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#222222] pb-20 md:pb-0">
-      {/* Studio Home shows the complete curated agency + AI + templates experience */}
+      {/* Studio Homepage — Exact requested section order:
+          1. Hero section
+          2. Create with AI CTA
+          3. Website Templates Showcase
+          4. Our Services
+          5. Contact section
+          (6. Footer rendered immediately below by App shell) */}
       {view === 'home' && (
         <>
           <StudioHero
+            onCreateWithAi={() => handleLaunchAiBuilder('website')}
+            onExploreTemplates={handleExploreTemplates}
             onExploreServices={handleExploreServices}
-            onStartAiBuilder={handleStartAiBuilder}
           />
-          <StudioServicesSection
-            services={services}
-            onSelectServiceForBrief={handleSelectServiceForBrief}
-          />
-          <StudioAiBuilder builders={builders} initialIdea={builderSeedIdea} />
+          <StudioCreateWithAiCta onLaunchBuilder={handleLaunchAiBuilder} />
           <StudioTemplatesMarketplace
             templates={templates}
             onNavigate={onNavigate}
-            onUsePromptInBuilder={handleUseTemplatePrompt}
+            onCreateSimilarWebsite={handleCreateSimilarWebsite}
           />
-          <StudioWhatsAppContact />
+          <StudioServicesSection services={services} />
+          <StudioWhatsAppContact services={services} />
         </>
       )}
 
@@ -120,8 +126,8 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
           <div className="bg-[#FFFFFF] border-b border-neutral-200 py-8 sm:py-10">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#F28C28]">
-                  Shopcart Studio · Services
+                <p className="text-xs font-semibold text-[#F28C28]">
+                  Shopcart Studio · Our Services
                 </p>
                 <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#222222] mt-1">
                   Website &amp; App Development
@@ -135,32 +141,20 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
               )}
             </div>
           </div>
-          <StudioServicesSection
-            services={services}
-            compactHeader
-            onSelectServiceForBrief={handleSelectServiceForBrief}
-          />
-          <StudioWhatsAppContact />
+          <StudioServicesSection services={services} compactHeader />
+          <StudioWhatsAppContact services={services} />
         </>
       )}
 
-      {/* Focused AI Creation Studio View */}
-      {view === 'builder' && (
-        <>
-          <StudioAiBuilder builders={builders} initialIdea={builderSeedIdea} />
-          <StudioWhatsAppContact />
-        </>
-      )}
-
-      {/* Focused Templates Marketplace View */}
+      {/* Focused Templates Showcase View */}
       {view === 'templates' && (
         <>
           <StudioTemplatesMarketplace
             templates={templates}
             onNavigate={onNavigate}
-            onUsePromptInBuilder={handleUseTemplatePrompt}
+            onCreateSimilarWebsite={handleCreateSimilarWebsite}
           />
-          <StudioWhatsAppContact />
+          <StudioWhatsAppContact services={services} />
         </>
       )}
     </div>

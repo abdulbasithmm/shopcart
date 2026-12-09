@@ -105,7 +105,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         {
           id: 'studio-builder',
           label: 'AI Builder',
-          active: currentPage === 'studio-builder',
+          active: currentPage === 'studio-builder' || currentPage === 'ai',
           onClick: () => onNavigate('studio-builder', { section: 'studio' }),
           renderIcon: (active) => (
             <Sparkles

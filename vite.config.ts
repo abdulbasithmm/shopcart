@@ -9,7 +9,7 @@ const EXPECTED_GOOGLE_SITE_VERIFICATION = 'rZWNskvFO_vW4fSBecl95DtRLwd00TXLOgX1g
 const EXPECTED_GOOGLE_VERIFICATION_META = `<meta name="google-site-verification" content="${EXPECTED_GOOGLE_SITE_VERIFICATION}" />`;
 
 export default defineConfig(({command}) => {
-  const rootDir = path.resolve(import.meta.dirname);
+  const rootDir = process.cwd();
 
   return {
     plugins: [

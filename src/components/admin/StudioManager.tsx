@@ -58,10 +58,11 @@ const EMPTY_SERVICE_FORM = {
 
 const EMPTY_TEMPLATE_FORM = {
   title: '',
-  category: 'Website Templates' as StudioTemplateCategory,
+  category: 'Business Website' as StudioTemplateCategory,
   shortDescription: '',
   previewImage: '',
   previewUrl: '',
+  previewHtml: '',
   pricingTier: 'free' as StudioTemplateTier,
   promptContent: '',
   downloadUrl: '',
@@ -247,6 +248,7 @@ export const StudioManager: React.FC = () => {
       shortDescription: tpl.shortDescription,
       previewImage: tpl.previewImage || '',
       previewUrl: tpl.previewUrl || '',
+      previewHtml: tpl.previewHtml || '',
       pricingTier: tpl.pricingTier,
       promptContent: tpl.promptContent || '',
       downloadUrl: tpl.downloadUrl || '',
@@ -290,6 +292,7 @@ export const StudioManager: React.FC = () => {
         shortDescription: templateForm.shortDescription.trim(),
         previewImage: templateForm.previewImage.trim(),
         previewUrl: templateForm.previewUrl.trim(),
+        previewHtml: templateForm.previewHtml.trim(),
         pricingTier: templateForm.pricingTier,
         promptContent: templateForm.promptContent.trim(),
         downloadUrl: templateForm.downloadUrl.trim(),
@@ -1008,7 +1011,7 @@ export const StudioManager: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Prompt Content (for AI Prompts / Free Copyable Prompts)
+                Prompt Content (used for Copy Prompt &amp; Create Similar Website)
               </label>
               <textarea
                 rows={4}
@@ -1016,6 +1019,19 @@ export const StudioManager: React.FC = () => {
                 onChange={(e) => setTemplateForm((p) => ({ ...p, promptContent: e.target.value }))}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
                 placeholder="Paste the structured build prompt here..."
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Interactive Preview HTML (optional — rendered inside isolated sandbox modal)
+              </label>
+              <textarea
+                rows={4}
+                value={templateForm.previewHtml}
+                onChange={(e) => setTemplateForm((p) => ({ ...p, previewHtml: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
+                placeholder="Optional responsive HTML/CSS snippet for the live template preview modal..."
               />
             </div>
 
