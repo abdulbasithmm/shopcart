@@ -99,6 +99,7 @@ import { ENABLE_ADMIN_ORDER_MANAGEMENT } from '../config/commerce';
 import { ProductImageGalleryEditor } from '../components/admin/ProductImageGalleryEditor';
 import { StorefrontPromosManager } from '../components/admin/StorefrontPromosManager';
 import { DigitalProductsManager } from '../components/admin/DigitalProductsManager';
+import { StudioManager } from '../components/admin/StudioManager';
 import { AdminAiDescriptionTool } from '../components/admin/AdminAiDescriptionTool';
 import { AdminAnalyticsDashboard } from '../components/admin/AdminAnalyticsDashboard';
 import { AdminOffersManager } from '../components/admin/AdminOffersManager';
@@ -151,6 +152,7 @@ export type AdminSection =
   | 'payments'
   | 'promos'
   | 'digital'
+  | 'studio'
   | 'videos'
   | 'reviews'
   | 'offers'
@@ -2110,6 +2112,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     { id: 'promos', label: 'Banners & Posters', icon: FileImage },
     { id: 'offers', label: 'Promotional Offers', icon: Tag },
     { id: 'digital', label: 'Digital Store', icon: Download },
+    { id: 'studio', label: 'Shopcart Studio', icon: Sparkles },
     { id: 'videos', label: 'Product Videos', icon: Video, count: adminVideos.length || undefined },
     { id: 'reviews', label: 'Product Reviews', icon: MessageSquare },
     { id: 'ai-analytics', label: 'Engagement Analytics', icon: BarChart3 },
@@ -2321,6 +2324,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 ? 'Promotional Offers & Campaigns'
                 : activeSection === 'digital'
                 ? 'Digital Products & Categories'
+                : activeSection === 'studio'
+                ? 'Shopcart Studio — Services, Templates & AI Builders'
                 : activeSection === 'ai-analytics'
                 ? 'Engagement Analytics & AI Insights'
                 : activeSection === 'analytics'
@@ -4862,6 +4867,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {/* 10C. DIGITAL PRODUCTS & CATEGORIES MANAGEMENT                         */}
         {/* ===================================================================== */}
         {activeSection === 'digital' && <DigitalProductsManager />}
+
+        {/* ===================================================================== */}
+        {/* 10C-2. SHOPCART STUDIO SERVICES, TEMPLATES & AI BUILDERS MANAGEMENT   */}
+        {/* ===================================================================== */}
+        {activeSection === 'studio' && <StudioManager />}
 
         {/* ===================================================================== */}
         {/* 10D. PROMOTIONAL OFFERS & ENGAGEMENT ANALYTICS (AI-ENHANCED)          */}

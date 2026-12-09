@@ -104,7 +104,7 @@ export function shouldShowHeaderSearch(
   page: PageView,
   activeSection: StorefrontSection = 'shop'
 ): boolean {
-  if (activeSection === 'digital') return false;
+  if (activeSection === 'digital' || activeSection === 'studio') return false;
   return page === 'home' || page === 'categories';
 }
 
@@ -120,6 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { t } = useLanguage();
 
   const isDigitalSection = activeSection === 'digital';
+  const isStudioSection = activeSection === 'studio';
   const activeCartCount = isDigitalSection ? digitalCartCount : cartCount;
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -287,25 +288,42 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200 text-slate-900 shadow-xs">
       {/* 1. TOP ANNOUNCEMENT BAR */}
-      <div className="bg-[#2e3338] text-white text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-4 font-medium">
+      <div
+        className={`${
+          isStudioSection ? 'bg-[#222222]' : 'bg-[#2e3338]'
+        } text-white text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-4 font-medium`}
+      >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap min-w-0">
             <span className="tracking-wide truncate text-[10px] sm:text-xs text-slate-100">
-              {t.nav.announcement}
+              {isStudioSection
+                ? 'Shopcart Studio · Websites, Apps & AI-Powered Creations'
+                : t.nav.announcement}
             </span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto">
             <span className="hidden sm:inline text-[10px] text-amber-300 font-semibold">
-              {t.nav.freeDeliveryBanner}
+              {isStudioSection ? 'Custom Build & AI Prompt Studio' : t.nav.freeDeliveryBanner}
             </span>
             <button
               onClick={() =>
-                onNavigate(isDigitalSection ? 'digital' : 'shop', { section: activeSection })
+                onNavigate(
+                  isStudioSection ? 'studio-builder' : isDigitalSection ? 'digital' : 'shop',
+                  { section: activeSection }
+                )
               }
-              className="px-2.5 sm:px-3 py-0.5 sm:py-1 bg-[#f59e0b] hover:bg-[#e58400] text-slate-950 text-[10px] sm:text-[11px] font-extrabold rounded-md transition-colors shrink-0 cursor-pointer"
+              className={`px-2.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-extrabold rounded-md transition-colors shrink-0 cursor-pointer ${
+                isStudioSection
+                  ? 'bg-[#F28C28] hover:bg-[#D97716] text-white'
+                  : 'bg-[#f59e0b] hover:bg-[#e58400] text-slate-950'
+              }`}
             >
-              {isDigitalSection ? 'Explore Digital' : t.common.shopNow}
+              {isStudioSection
+                ? 'Start with AI'
+                : isDigitalSection
+                  ? 'Explore Digital'
+                  : t.common.shopNow}
             </button>
           </div>
         </div>
@@ -319,32 +337,49 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="p-2 text-slate-700 hover:text-[#e58400] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+                className="p-2 text-slate-700 hover:text-[#F28C28] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
                 aria-label="Toggle navigation"
               >
                 <Menu className="w-5 h-5 stroke-[2]" />
               </button>
 
-              <div
-                onClick={() =>
-                  onNavigate(isDigitalSection ? 'digital' : 'home', { section: activeSection })
-                }
-              >
-                <AmazonLogo variant="dark" size="md" />
-              </div>
+              {isStudioSection ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('studio', { section: 'studio' })}
+                  className="flex items-center gap-2 text-left cursor-pointer group"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-[#222222] text-[#F28C28] flex items-center justify-center font-black text-xs shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </span>
+                  <span className="text-lg sm:text-xl font-black tracking-tight text-[#222222] leading-none">
+                    Shopcart <span className="text-[#F28C28]">Studio</span>
+                  </span>
+                </button>
+              ) : (
+                <div
+                  onClick={() =>
+                    onNavigate(isDigitalSection ? 'digital' : 'home', { section: activeSection })
+                  }
+                >
+                  <AmazonLogo variant="dark" size="md" />
+                </div>
+              )}
             </div>
 
-            {/* Mobile Quick AI + Account / Sign-In controls */}
+            {/* Mobile Quick Studio AI Builder + Account / Sign-In controls */}
             <div className="flex items-center gap-1.5 md:hidden">
-              <button
-                type="button"
-                onClick={() => onNavigate('ai', { section: activeSection })}
-                className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 rounded-lg text-xs font-bold text-[#c76800] flex items-center gap-1 min-h-[38px] cursor-pointer border border-amber-200/90 active:scale-95 transition-all"
-                aria-label="Open Shopcart AI Assistant"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#e58400] shrink-0" />
-                <span className="text-[11px] font-bold">AI</span>
-              </button>
+              {isStudioSection && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('studio-builder', { section: 'studio' })}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 min-h-[38px] cursor-pointer border active:scale-95 transition-all bg-[#222222] hover:bg-[#111111] text-white border-[#222222]"
+                  aria-label="Open Studio AI Builder"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#F28C28] shrink-0" />
+                  <span className="text-[11px] font-bold">AI Builder</span>
+                </button>
+              )}
 
               <button
                 onClick={() =>
@@ -874,22 +909,33 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Section-Aware Shopping / Digital Cart */}
-            <button
-              onClick={() => openCartDrawer(activeSection)}
-              className="flex items-center gap-1.5 px-2.5 py-2 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer relative border border-transparent hover:border-slate-200"
-              aria-label={isDigitalSection ? 'Digital Products Cart' : t.nav.cart}
-            >
-              <div className="relative">
-                <ShoppingCart className="w-5 h-5 stroke-[2] text-slate-800" />
-                <span className="absolute -top-2 -right-2 bg-[#e58400] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center tabular-nums">
-                  {activeCartCount}
+            {/* Section-Aware Right Action: Studio AI Builder CTA vs Shopping / Digital Cart */}
+            {isStudioSection ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('studio-builder', { section: 'studio' })}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#F28C28] hover:bg-[#D97716] text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span className="text-xs font-bold">Start with AI</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => openCartDrawer(activeSection)}
+                className="flex items-center gap-1.5 px-2.5 py-2 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer relative border border-transparent hover:border-slate-200"
+                aria-label={isDigitalSection ? 'Digital Products Cart' : t.nav.cart}
+              >
+                <div className="relative">
+                  <ShoppingCart className="w-5 h-5 stroke-[2] text-slate-800" />
+                  <span className="absolute -top-2 -right-2 bg-[#e58400] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center tabular-nums">
+                    {activeCartCount}
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-slate-900 hidden sm:inline ml-1">
+                  {isDigitalSection ? 'Digital Cart' : t.nav.cart}
                 </span>
-              </div>
-              <span className="text-xs font-bold text-slate-900 hidden sm:inline ml-1">
-                {isDigitalSection ? 'Digital Cart' : t.nav.cart}
-              </span>
-            </button>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -897,10 +943,64 @@ export const Header: React.FC<HeaderProps> = ({
       {/* 3. CONTEXT-AWARE SUB-NAVIGATION STRIP */}
       <div
         data-no-swipe="true"
-        className="bg-slate-50 border-t border-slate-200 px-2.5 sm:px-6 lg:px-8 py-1.5 text-xs text-slate-700 font-medium overflow-x-auto no-scrollbar touch-pan-x"
+        className={`${
+          isStudioSection ? 'bg-[#F5F5F7] border-neutral-200 text-[#222222]' : 'bg-slate-50 border-slate-200 text-slate-700'
+        } border-t px-2.5 sm:px-6 lg:px-8 py-1.5 text-xs font-medium overflow-x-auto no-scrollbar touch-pan-x`}
       >
         <div className="max-w-7xl mx-auto flex items-center gap-4 sm:gap-6 whitespace-nowrap">
-          {isDigitalSection ? (
+          {isStudioSection ? (
+            <>
+              <button
+                onClick={() => onNavigate('studio', { section: 'studio' })}
+                className={`flex items-center gap-1.5 font-bold transition-colors cursor-pointer py-1 ${
+                  currentPage === 'studio' ? 'text-[#F28C28]' : 'text-[#222222] hover:text-[#F28C28]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
+                <span>Studio Home</span>
+              </button>
+
+              <button
+                onClick={() => onNavigate('studio-services', { section: 'studio' })}
+                className={`transition-colors cursor-pointer py-1 ${
+                  currentPage === 'studio-services'
+                    ? 'font-bold text-[#F28C28]'
+                    : 'hover:text-[#F28C28]'
+                }`}
+              >
+                Website &amp; App Services
+              </button>
+
+              <button
+                onClick={() => onNavigate('studio-builder', { section: 'studio' })}
+                className={`transition-colors cursor-pointer py-1 ${
+                  currentPage === 'studio-builder'
+                    ? 'font-bold text-[#F28C28]'
+                    : 'font-semibold text-[#F28C28] hover:text-[#D97716]'
+                }`}
+              >
+                AI Creation Studio
+              </button>
+
+              <button
+                onClick={() => onNavigate('studio-templates', { section: 'studio' })}
+                className={`transition-colors cursor-pointer py-1 ${
+                  currentPage === 'studio-templates'
+                    ? 'font-bold text-[#F28C28]'
+                    : 'hover:text-[#F28C28]'
+                }`}
+              >
+                Templates &amp; Prompts
+              </button>
+
+              <button
+                onClick={() => onNavigate(isAuthenticated ? 'account' : 'login', { section: 'studio' })}
+                className="hover:text-[#F28C28] transition-colors cursor-pointer py-1"
+              >
+                Account
+              </button>
+            </>
+          ) : isDigitalSection ? (
             <>
               <button
                 onClick={() =>
@@ -1002,21 +1102,21 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            {/* Quick Section & AI Switcher */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* Quick 3-Section Switcher */}
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   onNavigate('home', { section: 'shop' });
                   setIsMobileMenuOpen(false);
                 }}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                  !isDigitalSection
+                className={`flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                  !isDigitalSection && !isStudioSection
                     ? 'bg-[#e58400] text-white border-[#e58400]'
                     : 'bg-slate-50 text-slate-700 border-slate-200'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
+                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                 <span>Shop</span>
               </button>
               <button
@@ -1025,28 +1125,45 @@ export const Header: React.FC<HeaderProps> = ({
                   onNavigate('digital', { section: 'digital', digitalCategoryId: 'all' });
                   setIsMobileMenuOpen(false);
                 }}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                className={`flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
                   isDigitalSection
                     ? 'bg-[#e58400] text-white border-[#e58400]'
                     : 'bg-slate-50 text-slate-700 border-slate-200'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Digital Products</span>
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>Digital</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('studio', { section: 'studio' });
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                  isStudioSection
+                    ? 'bg-[#222222] text-white border-[#222222]'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#F28C28]" />
+                <span>Studio</span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('ai', { section: activeSection });
-                setIsMobileMenuOpen(false);
-              }}
-              className="w-full py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[#c76800] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-[#e58400]" />
-              <span>Open Shopcart AI Assistant</span>
-            </button>
+            {isStudioSection && (
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('studio-builder', { section: 'studio' });
+                  setIsMobileMenuOpen(false);
+                }}
+                className="w-full py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer bg-[#F28C28] hover:bg-[#D97716] border-[#F28C28] text-white"
+              >
+                <Sparkles className="w-4 h-4 text-white" />
+                <span>Open AI Creation Studio</span>
+              </button>
+            )}
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
               <PWAInstallButton variant="compact" />
@@ -1056,9 +1173,36 @@ export const Header: React.FC<HeaderProps> = ({
 
             <div className="space-y-1.5">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                {isDigitalSection ? 'Digital Categories' : t.nav.shopByCategory}
+                {isStudioSection
+                  ? 'Shopcart Studio'
+                  : isDigitalSection
+                    ? 'Digital Categories'
+                    : t.nav.shopByCategory}
               </h4>
-              {isDigitalSection
+              {isStudioSection ? (
+                <>
+                  {(
+                    [
+                      { page: 'studio', label: 'Studio Overview' },
+                      { page: 'studio-services', label: 'Website & App Development' },
+                      { page: 'studio-builder', label: 'AI Creation Studio' },
+                      { page: 'studio-templates', label: 'Templates & Prompts' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.page}
+                      onClick={() => {
+                        onNavigate(item.page, { section: 'studio' });
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className="w-full text-left py-2 px-2.5 hover:bg-neutral-100 rounded-lg text-sm font-medium text-[#222222] flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{item.label}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#F28C28]" />
+                    </button>
+                  ))}
+                </>
+              ) : isDigitalSection
                 ? digitalCategories.map((cat) => (
                     <button
                       key={cat.id}

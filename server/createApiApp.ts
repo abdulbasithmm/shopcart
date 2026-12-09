@@ -9,6 +9,7 @@ import nodemailer from 'nodemailer';
 import { registerDebugRoutes } from './routes/debug.js';
 import { registerPromoRoutes } from './routes/promos.js';
 import { registerDigitalRoutes } from './routes/digital.js';
+import { registerStudioRoutes } from './routes/studio.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAiConversationRoutes } from './routes/aiConversations.js';
 import { registerAnalyticsAndOffersRoutes } from './routes/analyticsAndOffers.js';
@@ -7438,6 +7439,13 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
 
   // Digital Products Storefront routes (public read + admin CRUD/upload)
   registerDigitalRoutes(app, { supabaseAnon, supabaseAdmin });
+
+  // Shopcart Studio routes (public services/templates/builders, AI prompt architect & admin CRUD)
+  registerStudioRoutes(app, {
+    supabaseAnon: activeSupabaseAnon,
+    supabaseAdmin: activeSupabaseAdmin,
+    requireAdmin,
+  });
 
   // Smart Search, AI Shopping Assistant, AI Support, AI Image Search & Admin AI Description Generator
   registerAiRoutes(app, { supabaseAnon: activeSupabaseAnon, supabaseAdmin: activeSupabaseAdmin });

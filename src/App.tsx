@@ -39,6 +39,7 @@ import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
 import { DigitalStorePage } from './pages/DigitalStorePage';
 import { DigitalProductDetailPage } from './pages/DigitalProductDetailPage';
+import { StudioPage } from './pages/StudioPage';
 import { StorefrontSectionSwitcher } from './components/navigation/StorefrontSectionSwitcher';
 import { DesktopSidebarRail } from './components/navigation/DesktopSidebarRail';
 import { AiAssistantPage } from './pages/AiAssistantPage';
@@ -93,6 +94,7 @@ function parseCurrentRoute(): {
       posters: 'promos',
       offers: 'offers',
       digital: 'digital',
+      studio: 'studio',
       videos: 'videos',
       reviews: 'reviews',
       'ai-analytics': 'ai-analytics',
@@ -132,6 +134,7 @@ function parseCurrentRoute(): {
     if (clean === 'admin/promos' || clean === 'admin/banners' || clean === 'admin/posters') return 'promos';
     if (clean === 'admin/offers') return 'offers';
     if (clean === 'admin/digital') return 'digital';
+    if (clean === 'admin/studio') return 'studio';
     if (clean === 'admin/videos') return 'videos';
     if (clean === 'admin/reviews') return 'reviews';
     if (clean === 'admin/ai-analytics' || clean === 'admin/engagement-analytics') return 'ai-analytics';
@@ -198,6 +201,25 @@ function parseCurrentRoute(): {
     };
   }
 
+  // 6a-2. Shopcart Studio routes
+  if (pathname === '/studio' || hash === 'studio') {
+    return { page: 'studio', section: 'studio' };
+  }
+  if (pathname === '/studio/services' || hash === 'studio/services' || hash === 'studio-services') {
+    return { page: 'studio-services', section: 'studio' };
+  }
+  if (
+    pathname === '/studio/ai-builder' ||
+    pathname === '/studio/builder' ||
+    hash === 'studio/ai-builder' ||
+    hash === 'studio-builder'
+  ) {
+    return { page: 'studio-builder', section: 'studio' };
+  }
+  if (pathname === '/studio/templates' || hash === 'studio/templates' || hash === 'studio-templates') {
+    return { page: 'studio-templates', section: 'studio' };
+  }
+
   // 6b. Order Tracking routes
   const queryOrderId = urlSearch.get('order')?.trim() || undefined;
   if (
@@ -222,13 +244,22 @@ function parseCurrentRoute(): {
   // 7. Common storefront pages
   const candidate = (hash || pathname.replace(/^\//, '')) as PageView;
   const sectionParam = urlSearch.get('section')?.trim().toLowerCase();
-  const parsedSection: StorefrontSection = sectionParam === 'digital' ? 'digital' : 'shop';
+  const parsedSection: StorefrontSection =
+    sectionParam === 'studio'
+      ? 'studio'
+      : sectionParam === 'digital'
+        ? 'digital'
+        : 'shop';
 
   if (
     [
       'home',
       'ai',
       'digital',
+      'studio',
+      'studio-services',
+      'studio-builder',
+      'studio-templates',
       'shop',
       'categories',
       'play',
@@ -245,7 +276,15 @@ function parseCurrentRoute(): {
   ) {
     return {
       page: candidate,
-      section: candidate === 'digital' ? 'digital' : parsedSection,
+      section:
+        candidate === 'studio' ||
+        candidate === 'studio-services' ||
+        candidate === 'studio-builder' ||
+        candidate === 'studio-templates'
+          ? 'studio'
+          : candidate === 'digital'
+            ? 'digital'
+            : parsedSection,
       searchQuery: urlSearch.get('q')?.trim() || undefined,
       category: urlSearch.get('category')?.trim() || undefined,
     };
@@ -261,9 +300,14 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<PageView>(initialRoute.page);
   const [activeSection, setActiveSection] = useState<StorefrontSection>(
     initialRoute.section ||
-      (initialRoute.page === 'digital' || initialRoute.page === 'digital-product'
-        ? 'digital'
-        : 'shop')
+      (initialRoute.page === 'studio' ||
+      initialRoute.page === 'studio-services' ||
+      initialRoute.page === 'studio-builder' ||
+      initialRoute.page === 'studio-templates'
+        ? 'studio'
+        : initialRoute.page === 'digital' || initialRoute.page === 'digital-product'
+          ? 'digital'
+          : 'shop')
   );
   const [adminSection, setAdminSection] = useState<AdminSection>(initialRoute.adminSection || 'dashboard');
   const [selectedProductId, setSelectedProductId] = useState<string>(initialRoute.productId || 'deal-prod-1');
@@ -345,6 +389,13 @@ function AppContent() {
       setCurrentPage(route.page);
       if (route.section) {
         setActiveSection(route.section);
+      } else if (
+        route.page === 'studio' ||
+        route.page === 'studio-services' ||
+        route.page === 'studio-builder' ||
+        route.page === 'studio-templates'
+      ) {
+        setActiveSection('studio');
       } else if (route.page === 'digital' || route.page === 'digital-product') {
         setActiveSection('digital');
       } else if (
@@ -444,6 +495,30 @@ function AppContent() {
         description:
           'Inspect included files, format details, and order instant digital downloads directly via Shopcart WhatsApp.',
         path: `/digital/${encodeURIComponent(selectedDigitalProductId)}`,
+      },
+      studio: {
+        title: 'Shopcart Studio — Build Your Digital Future',
+        description:
+          'Websites, Apps and AI-powered creations — made simple. Explore Website & App Development services, AI Creation Studio, and Templates.',
+        path: '/studio',
+      },
+      'studio-services': {
+        title: 'Website & App Development Services — Shopcart Studio',
+        description:
+          'Professional business websites, e-commerce storefronts, Android apps, web applications, and AI-powered applications built by Shopcart Studio.',
+        path: '/studio/services',
+      },
+      'studio-builder': {
+        title: 'AI Creation Studio — Shopcart Studio',
+        description:
+          'Turn your website or app idea into a structured, copy-ready build prompt for Google AI Studio, Lovable, or Replit.',
+        path: '/studio/ai-builder',
+      },
+      'studio-templates': {
+        title: 'Templates & AI Prompts Marketplace — Shopcart Studio',
+        description:
+          'Explore curated Free and Premium website templates, app UI kits, and structured AI prompts on Shopcart Studio.',
+        path: '/studio/templates',
       },
       shop: {
         title: shopSearchQuery
@@ -566,15 +641,20 @@ function AppContent() {
     // - Shared pages (Categories, Cart, Account, Auth, Contact, AI) preserve activeSection unless overridden
     const nextSection: StorefrontSection = params?.section
       ? params.section
-      : page === 'digital' || page === 'digital-product'
-        ? 'digital'
-        : page === 'home' ||
-            page === 'shop' ||
-            page === 'product' ||
-            page === 'play' ||
-            page === 'checkout'
-          ? 'shop'
-          : activeSection;
+      : page === 'studio' ||
+          page === 'studio-services' ||
+          page === 'studio-builder' ||
+          page === 'studio-templates'
+        ? 'studio'
+        : page === 'digital' || page === 'digital-product'
+          ? 'digital'
+          : page === 'home' ||
+              page === 'shop' ||
+              page === 'product' ||
+              page === 'play' ||
+              page === 'checkout'
+            ? 'shop'
+            : activeSection;
 
     if (nextSection !== activeSection) {
       setActiveSection(nextSection);
@@ -636,6 +716,18 @@ function AppContent() {
           ? `/digital?category=${encodeURIComponent(catId)}`
           : '/digital';
       targetHash = 'digital';
+    } else if (page === 'studio') {
+      targetPath = '/studio';
+      targetHash = 'studio';
+    } else if (page === 'studio-services') {
+      targetPath = '/studio/services';
+      targetHash = 'studio/services';
+    } else if (page === 'studio-builder') {
+      targetPath = '/studio/ai-builder';
+      targetHash = 'studio/ai-builder';
+    } else if (page === 'studio-templates') {
+      targetPath = '/studio/templates';
+      targetHash = 'studio/templates';
     } else if (page === 'categories' && nextSection === 'digital') {
       targetPath = '/digital/categories';
       targetHash = 'digital/categories';
@@ -750,12 +842,14 @@ function AppContent() {
       )}
 
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* Very-Top Compact Two-Section Storefront Switcher (SHOP | DIGITAL PRODUCTS) */}
+        {/* Very-Top Compact Three-Section Storefront Switcher (SHOP | DIGITAL PRODUCTS | STUDIO) */}
         {showStorefrontChrome && (
           <StorefrontSectionSwitcher
             activeSection={activeSection}
             onSelectSection={(section) => {
-              if (section === 'digital') {
+              if (section === 'studio') {
+                handleNavigate('studio', { section: 'studio' });
+              } else if (section === 'digital') {
                 handleNavigate('digital', { section: 'digital', digitalCategoryId: 'all' });
               } else {
                 handleNavigate('home', { section: 'shop' });
@@ -808,6 +902,22 @@ function AppContent() {
             productId={selectedDigitalProductId}
             onNavigate={handleNavigate}
           />
+        )}
+
+        {currentPage === 'studio' && (
+          <StudioPage view="home" onNavigate={handleNavigate} />
+        )}
+
+        {currentPage === 'studio-services' && (
+          <StudioPage view="services" onNavigate={handleNavigate} />
+        )}
+
+        {currentPage === 'studio-builder' && (
+          <StudioPage view="builder" onNavigate={handleNavigate} />
+        )}
+
+        {currentPage === 'studio-templates' && (
+          <StudioPage view="templates" onNavigate={handleNavigate} />
         )}
 
         {currentPage === 'categories' && (

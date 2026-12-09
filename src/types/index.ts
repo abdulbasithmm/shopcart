@@ -55,7 +55,7 @@ export interface Product {
   image?: string; // Main primary image URL
 }
 
-export type StorefrontSection = 'shop' | 'digital';
+export type StorefrontSection = 'shop' | 'digital' | 'studio';
 
 export interface CartItem {
   product: Product;
@@ -414,11 +414,102 @@ export interface DigitalProduct {
   updatedAt?: string;
 }
 
+export type StudioServiceCategory = 'website' | 'app';
+
+export interface StudioService {
+  id: string;
+  slug: string;
+  category: StudioServiceCategory;
+  title: string;
+  shortDescription: string;
+  deliverables: string[];
+  whatsappMessage: string;
+  isFeatured: boolean;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type StudioTemplateCategory =
+  | 'Website Templates'
+  | 'E-commerce Templates'
+  | 'Portfolio Templates'
+  | 'App UI Templates'
+  | 'Dashboard Templates'
+  | 'AI Prompts'
+  | 'Business Website Prompts';
+
+export type StudioTemplateTier = 'free' | 'premium';
+
+export interface StudioLinkedDigitalProductSummary {
+  id: string;
+  title: string;
+  price: number;
+  originalPrice: number;
+  coverImage: string;
+  purchaseUrl?: string;
+  isActive: boolean;
+}
+
+export interface StudioTemplate {
+  id: string;
+  slug: string;
+  title: string;
+  category: StudioTemplateCategory;
+  shortDescription: string;
+  previewImage: string;
+  previewUrl?: string;
+  pricingTier: StudioTemplateTier;
+  promptContent: string;
+  downloadUrl?: string;
+  digitalProductId?: string;
+  linkedDigitalProduct?: StudioLinkedDigitalProductSummary | null;
+  isFeatured: boolean;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StudioAiBuilder {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  launchUrl: string;
+  usageNote: string;
+  displayOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type StudioProjectType =
+  | 'Website Development'
+  | 'App Development'
+  | 'E-commerce Website'
+  | 'Custom AI Project';
+
+export interface StudioPromptMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  generatedPrompt?: string | null;
+  suggestedQuestions?: string[];
+  provider?: string;
+}
+
 export type PageView =
   | 'home'
   | 'ai'
   | 'digital'
   | 'digital-product'
+  | 'studio'
+  | 'studio-services'
+  | 'studio-builder'
+  | 'studio-templates'
   | 'shop'
   | 'categories'
   | 'play'

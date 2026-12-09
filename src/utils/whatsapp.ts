@@ -333,4 +333,51 @@ export function buildDigitalCartWhatsAppOrderUrl(input: DigitalCartWhatsAppOrder
   return `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(message)}`;
 }
 
+export interface StudioWhatsAppInquiryInput {
+  projectType?: string;
+  serviceName?: string;
+  customMessage?: string;
+  projectIdea?: string;
+}
 
+/**
+ * Formats a clean WhatsApp inquiry message for Shopcart Studio services.
+ */
+export function formatStudioWhatsAppMessage(input?: StudioWhatsAppInquiryInput): string {
+  const custom = input?.customMessage?.trim();
+  const idea = input?.projectIdea?.trim();
+  const projectType = input?.projectType?.trim();
+  const serviceName = input?.serviceName?.trim();
+
+  if (custom && !idea) {
+    return custom;
+  }
+
+  const lines: string[] = [];
+  if (custom) {
+    lines.push(custom);
+  } else if (serviceName) {
+    lines.push(
+      `Hello Shopcart Studio, I want to build a ${serviceName}. Please share the details and pricing.`
+    );
+  } else if (projectType) {
+    lines.push(
+      `Hello Shopcart Studio, I am interested in ${projectType}. Please share the details and pricing.`
+    );
+  } else {
+    lines.push(
+      'Hello Shopcart Studio, I want to build a website/app. Please share the details and pricing.'
+    );
+  }
+
+  if (idea) {
+    lines.push('', `Project Idea: ${idea}`);
+  }
+
+  return lines.join('\n');
+}
+
+export function buildStudioWhatsAppUrl(input?: StudioWhatsAppInquiryInput): string {
+  const message = formatStudioWhatsAppMessage(input);
+  return `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(message)}`;
+}

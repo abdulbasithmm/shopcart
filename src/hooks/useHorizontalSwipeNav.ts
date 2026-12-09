@@ -21,6 +21,14 @@ export const DIGITAL_SWIPE_PAGES: readonly PageView[] = [
   'account',
 ] as const;
 
+export const STUDIO_SWIPE_PAGES: readonly PageView[] = [
+  'studio',
+  'studio-services',
+  'studio-builder',
+  'studio-templates',
+  'account',
+] as const;
+
 export const MAIN_SWIPE_PAGES = SHOP_SWIPE_PAGES;
 
 const MIN_SWIPE_DISTANCE_PX = 72;
@@ -44,7 +52,9 @@ const INTERACTIVE_SELECTOR = [
 ].join(',');
 
 function getSwipePagesForSection(activeSection: StorefrontSection = 'shop'): readonly PageView[] {
-  return activeSection === 'digital' ? DIGITAL_SWIPE_PAGES : SHOP_SWIPE_PAGES;
+  if (activeSection === 'studio') return STUDIO_SWIPE_PAGES;
+  if (activeSection === 'digital') return DIGITAL_SWIPE_PAGES;
+  return SHOP_SWIPE_PAGES;
 }
 
 /**
