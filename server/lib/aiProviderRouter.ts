@@ -277,6 +277,10 @@ export function getAiProvidersStatus() {
           ? openAiCfg.ttsModel
           : null,
     fallbackMode: 'rule-based',
+    deploymentRuntime:
+      process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV)
+        ? 'vercel-serverless'
+        : 'express-node',
     quotaNote:
       'Gemini and optional Groq free tiers have rate and daily usage limits; automatic failover and Shopcart free catalog fallback protect availability.',
     envValidation: validateAiEnvConfig(),

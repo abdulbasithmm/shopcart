@@ -341,6 +341,36 @@ function getClientIp(req: Request): string {
   return String(req.headers['x-forwarded-for'] || req.ip || 'anon').split(',')[0].trim();
 }
 
+/**
+ * Safe structured diagnostic log for Shopcart AI routing.
+ * NEVER logs API keys, auth headers, or customer message text.
+ */
+function logAiRoutingDiagnostic(details: {
+  intent: 'general' | 'shopping' | 'support';
+  selectedProvider: string;
+  model: string | null;
+  fallbackUsed: boolean;
+  reason?: string | null;
+  status?: number | null;
+  geminiConfigured: boolean;
+  groqConfigured: boolean;
+  attemptsCount?: number;
+}) {
+  console.info(
+    `[ai/assistant] ${JSON.stringify({
+      intent: details.intent,
+      provider: details.selectedProvider,
+      model: details.model,
+      fallbackUsed: details.fallbackUsed,
+      reason: details.reason ?? null,
+      status: details.status ?? null,
+      geminiConfigured: details.geminiConfigured,
+      groqConfigured: details.groqConfigured,
+      attempts: details.attemptsCount ?? 0,
+    })}`
+  );
+}
+
 export function registerAiRoutes(
   app: express.Express,
   deps: {
@@ -572,6 +602,16 @@ export function registerAiRoutes(
               temperature: 0.6,
             });
 
+            logAiRoutingDiagnostic({
+              intent: 'general',
+              selectedProvider: result.provider,
+              model: result.model,
+              fallbackUsed: result.fallbackUsed,
+              geminiConfigured: providerStatus.providers.gemini.configured,
+              groqConfigured: providerStatus.providers.groq.configured,
+              attemptsCount: result.attempts.length,
+            });
+
             return res.json({
               success: true,
               mode: 'general',
@@ -591,6 +631,17 @@ export function registerAiRoutes(
             const notice =
               failure?.safeMessage ||
               'Live AI providers are temporarily unavailable. Free Shopcart catalog search remains active.';
+            logAiRoutingDiagnostic({
+              intent: 'general',
+              selectedProvider: 'catalog-fallback',
+              model: null,
+              fallbackUsed: true,
+              reason,
+              status: failure?.status ?? null,
+              geminiConfigured: providerStatus.providers.gemini.configured,
+              groqConfigured: providerStatus.providers.groq.configured,
+              attemptsCount: failure?.attempts.length ?? 0,
+            });
             const isSimpleGreeting =
               /^(hi|hello|hey|hii+|good\s*(morning|afternoon|evening)|how\s+are\s+you|നമസ്കാരം|ഹായ്|ഹലോ)\b/i.test(
                 message.trim()
@@ -623,6 +674,17 @@ export function registerAiRoutes(
         const notice =
           providerStatus.unavailableMessage ||
           'GEMINI_API_KEY is not configured on the server. Free Shopcart catalog search remains active.';
+        logAiRoutingDiagnostic({
+          intent: 'general',
+          selectedProvider: 'catalog-fallback',
+          model: null,
+          fallbackUsed: true,
+          reason: providerStatus.unavailableReason || 'not_configured',
+          status: providerStatus.lastDiagnostic?.status ?? null,
+          geminiConfigured: providerStatus.providers.gemini.configured,
+          groqConfigured: providerStatus.providers.groq.configured,
+          attemptsCount: 0,
+        });
         const isSimpleGreeting =
           /^(hi|hello|hey|hii+|good\s*(morning|afternoon|evening)|how\s+are\s+you|നമസ്കാരം|ഹായ്|ഹലോ)\b/i.test(
             message.trim()
@@ -697,6 +759,16 @@ export function registerAiRoutes(
               temperature: 0.2,
             });
 
+            logAiRoutingDiagnostic({
+              intent: 'support',
+              selectedProvider: result.provider,
+              model: result.model,
+              fallbackUsed: result.fallbackUsed,
+              geminiConfigured: providerStatus.providers.gemini.configured,
+              groqConfigured: providerStatus.providers.groq.configured,
+              attemptsCount: result.attempts.length,
+            });
+
             return res.json({
               success: true,
               mode: 'support',
@@ -713,6 +785,17 @@ export function registerAiRoutes(
             });
           } catch (err) {
             const failure = err instanceof RoutedAiFailure ? err : null;
+            logAiRoutingDiagnostic({
+              intent: 'support',
+              selectedProvider: 'catalog-fallback',
+              model: null,
+              fallbackUsed: true,
+              reason: failure?.primaryReason || 'api_error',
+              status: failure?.status ?? null,
+              geminiConfigured: providerStatus.providers.gemini.configured,
+              groqConfigured: providerStatus.providers.groq.configured,
+              attemptsCount: failure?.attempts.length ?? 0,
+            });
             return res.json({
               success: true,
               mode: 'support',
@@ -738,6 +821,18 @@ export function registerAiRoutes(
             });
           }
         }
+
+        logAiRoutingDiagnostic({
+          intent: 'support',
+          selectedProvider: 'catalog-fallback',
+          model: null,
+          fallbackUsed: true,
+          reason: providerStatus.unavailableReason || 'not_configured',
+          status: providerStatus.lastDiagnostic?.status ?? null,
+          geminiConfigured: providerStatus.providers.gemini.configured,
+          groqConfigured: providerStatus.providers.groq.configured,
+          attemptsCount: 0,
+        });
 
         return res.json({
           success: true,
@@ -849,15 +944,15 @@ export function registerAiRoutes(
         isExactCatalogMatch = matchedPhysical.length > 0 || matchedDigital.length > 0;
       }
 
-      // Broad catalog browse request (e.g. "show me products", "what do you sell in Shopcart?")
+      // Broad catalog browse request (e.g. "show me products", "show available products", "what do you sell in Shopcart?")
       const isBroadCatalogRequest =
         !isExactCatalogMatch &&
         searchRes.intent.maxPrice === undefined &&
         searchRes.intent.minPrice === undefined &&
-        (/\b(what\s+do\s+you\s+sell|show\s+(?:me\s+)?(?:your\s+)?(?:products?|catalog|catalogue|items?|deals?)|best\s+sellers|popular\s+products?|trending\s+products?|suggest\s+(?:a\s+)?product)\b/i.test(
+        (/\b(what\s+do\s+you\s+sell|what\s+products?\s+(?:are\s+available|do\s+you\s+(?:have|sell))|available\s+(?:products?|items?|catalog|catalogue)|show\s+(?:me\s+)?(?:all\s+|your\s+|available\s+|some\s+|in[\s-]*stock\s+|the\s+)*(?:products?|catalog|catalogue|items?|deals?)|list\s+(?:all\s+|available\s+)?(?:products?|items?)|best\s+sellers|popular\s+products?|trending\s+products?|suggest\s+(?:a\s+)?product)\b/i.test(
           lower
         ) ||
-          /പ്രോഡക്റ്റുകൾ\s*കാണിക്കൂ|എന്തൊക്കെയാണ്\s*ഉള്ളത്/i.test(message));
+          /പ്രോഡക്റ്റുകൾ\s*കാണിക്കൂ|ലഭ്യമായ\s*പ്രോഡക്റ്റുകൾ|എന്തൊക്കെയാണ്\s*ഉള്ളത്/i.test(message));
 
       let alternativePhysical: Product[] = [];
       let alternativeDigital: DigitalProduct[] = [];
@@ -975,6 +1070,16 @@ export function registerAiRoutes(
             temperature: 0.1,
           });
 
+          logAiRoutingDiagnostic({
+            intent: 'shopping',
+            selectedProvider: result.provider,
+            model: result.model,
+            fallbackUsed: result.fallbackUsed,
+            geminiConfigured: providerStatus.providers.gemini.configured,
+            groqConfigured: providerStatus.providers.groq.configured,
+            attemptsCount: result.attempts.length,
+          });
+
           return res.json({
             success: true,
             mode: 'shopping',
@@ -994,7 +1099,30 @@ export function registerAiRoutes(
           if (err instanceof RoutedAiFailure) {
             fallbackFailure = err;
           }
+          logAiRoutingDiagnostic({
+            intent: 'shopping',
+            selectedProvider: 'catalog-fallback',
+            model: null,
+            fallbackUsed: true,
+            reason: fallbackFailure?.primaryReason || 'api_error',
+            status: fallbackFailure?.status ?? null,
+            geminiConfigured: providerStatus.providers.gemini.configured,
+            groqConfigured: providerStatus.providers.groq.configured,
+            attemptsCount: fallbackFailure?.attempts.length ?? 0,
+          });
         }
+      } else {
+        logAiRoutingDiagnostic({
+          intent: 'shopping',
+          selectedProvider: 'catalog-fallback',
+          model: null,
+          fallbackUsed: true,
+          reason: providerStatus.unavailableReason || 'not_configured',
+          status: providerStatus.lastDiagnostic?.status ?? null,
+          geminiConfigured: providerStatus.providers.gemini.configured,
+          groqConfigured: providerStatus.providers.groq.configured,
+          attemptsCount: 0,
+        });
       }
 
       // Honest Free Rule-Based Catalog Fallback (100% database-grounded, never claims to be AI-generated)

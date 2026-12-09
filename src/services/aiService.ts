@@ -196,7 +196,7 @@ export interface PromotionalOfferItem {
 
 export async function fetchAiStatus(): Promise<AiStatusResponse> {
   try {
-    const res = await fetch('/api/ai/status');
+    const res = await fetch('/api/ai/status', { cache: 'no-store' });
     if (res.ok) return await res.json();
   } catch {
     // ignore
@@ -254,6 +254,7 @@ export async function sendAssistantMessage(payload: {
   try {
     const res = await fetch('/api/ai/assistant', {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mode: payload.mode || 'auto',

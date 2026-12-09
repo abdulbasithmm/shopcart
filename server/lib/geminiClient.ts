@@ -3,7 +3,11 @@
 // Reads GEMINI_API_KEY and optional model overrides exclusively from process.env.
 
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { ALLOWED_GEMINI_TTS_VOICES, getValidatedGeminiEnv } from './aiEnvConfig.js';
+import {
+  AI_DEFAULT_MODELS,
+  ALLOWED_GEMINI_TTS_VOICES,
+  getValidatedGeminiEnv,
+} from './aiEnvConfig.js';
 
 export type GeminiErrorReason =
   | 'not_configured'
@@ -514,46 +518,58 @@ export async function callGeminiChat(options: {
   }
 
   const primaryModel = options.model || cfg.chatModel;
-  const hasDistinctFallback = Boolean(cfg.fallbackModel && cfg.fallbackModel !== primaryModel);
+  const candidateModels = Array.from(
+    new Set(
+      [
+        primaryModel,
+        cfg.fallbackModel,
+        AI_DEFAULT_MODELS.gemini.fallback,
+        AI_DEFAULT_MODELS.gemini.secondaryFallback,
+      ].filter(Boolean)
+    )
+  );
   const timeoutMs = options.timeoutMs ?? 24_000;
 
-  try {
-    return await invokeGeminiGenerate({
-      apiKey: cfg.apiKey,
-      endpointTag: options.endpointTag,
-      model: primaryModel,
-      messages: options.messages,
-      jsonMode: options.jsonMode,
-      timeoutMs,
-      // Defer provider-wide quota cooldown until the configurable fallback model (separate free-tier quota) is also checked
-      skipQuotaCooldown: hasDistinctFallback,
-    });
-  } catch (err) {
-    // Try Gemini's configurable fallback model on temporary overload (503), model_unavailable (404),
-    // or per-model free-tier rate/quota limit (429).
-    // NEVER retry on invalid_request (400) or invalid_key (401/403).
-    if (
-      err instanceof GeminiApiError &&
-      (err.reason === 'server_error' ||
-        err.reason === 'model_unavailable' ||
-        err.reason === 'rate_limited' ||
-        err.reason === 'quota_exhausted') &&
-      hasDistinctFallback
-    ) {
-      console.info(
-        `[gemini] endpoint=${options.endpointTag} model=${primaryModel} returned ${err.reason}; trying configured Gemini fallback model ${cfg.fallbackModel}`
-      );
+  let lastError: unknown = null;
+  for (let i = 0; i < candidateModels.length; i++) {
+    const candidateModel = candidateModels[i];
+    const hasMoreCandidates = i < candidateModels.length - 1;
+    try {
       return await invokeGeminiGenerate({
         apiKey: cfg.apiKey,
         endpointTag: options.endpointTag,
-        model: cfg.fallbackModel,
+        model: candidateModel,
         messages: options.messages,
         jsonMode: options.jsonMode,
         timeoutMs,
+        // Defer provider-wide quota cooldown until remaining fallback models (separate quotas) are checked
+        skipQuotaCooldown: hasMoreCandidates,
       });
+    } catch (err) {
+      lastError = err;
+      // Retry next Gemini model ONLY on temporary overload (503), model_unavailable (404),
+      // timeout (408), or per-model free-tier rate/quota limit (429).
+      // NEVER retry on invalid_request (400) or invalid_key (401/403).
+      const canTryNext =
+        hasMoreCandidates &&
+        err instanceof GeminiApiError &&
+        (err.reason === 'server_error' ||
+          err.reason === 'model_unavailable' ||
+          err.reason === 'rate_limited' ||
+          err.reason === 'quota_exhausted' ||
+          err.reason === 'timeout');
+
+      if (!canTryNext) {
+        throw err;
+      }
+
+      console.info(
+        `[gemini] endpoint=${options.endpointTag} model=${candidateModel} returned ${err.reason}; trying next Gemini model ${candidateModels[i + 1]}`
+      );
     }
-    throw err;
   }
+
+  throw lastError;
 }
 
 export async function callGeminiTranscribe(options: {

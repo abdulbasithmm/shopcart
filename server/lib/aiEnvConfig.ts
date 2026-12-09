@@ -15,6 +15,7 @@ export const AI_DEFAULT_MODELS = {
   gemini: {
     chat: 'gemini-4-hydrogen',
     fallback: 'gemini-3.1-flash-lite',
+    secondaryFallback: 'gemini-3.5-flash-lite',
     vision: 'gemini-4-hydrogen',
     stt: 'gemini-3.5-transcribe',
     tts: 'gemini-3.8-flash-lite-tts',
@@ -133,8 +134,16 @@ export function sanitizeApiKey(
   raw: string | undefined,
   options?: { minLength?: number; expectedPrefix?: string }
 ): string {
-  const clean = stripWrappingQuotes(raw || '');
+  // Remove wrapping quotes and accidental embedded newlines from dashboard paste
+  let clean = stripWrappingQuotes(String(raw || '').replace(/[\r\n]+/g, ''));
   if (!clean) return '';
+
+  // Clean accidental "Bearer ..." or "KEY_NAME=..." paste mistakes without inventing secrets
+  if (/^bearer\s+/i.test(clean)) {
+    clean = stripWrappingQuotes(clean.replace(/^bearer\s+/i, ''));
+  } else if (/^[A-Z0-9_]{3,40}=\S+/.test(clean)) {
+    clean = stripWrappingQuotes(clean.slice(clean.indexOf('=') + 1));
+  }
 
   const lower = clean.toLowerCase();
   if (
@@ -144,7 +153,8 @@ export function sanitizeApiKey(
     lower.startsWith('replace-') ||
     lower.startsWith('replace_') ||
     lower.startsWith('<') ||
-    lower.includes('example') ||
+    lower.includes('example-key') ||
+    lower.includes('example_key') ||
     lower.includes('placeholder') ||
     /\s/.test(clean)
   ) {
@@ -286,11 +296,36 @@ export interface ValidatedOpenAiEnv {
   voiceTtsConfigured: boolean;
 }
 
+const GEMINI_SERVER_ENV_KEYS = [
+  'GEMINI_API_KEY',
+  'GOOGLE_GENERATIVE_AI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GOOGLE_AI_API_KEY',
+  'GOOGLE_GEMINI_API_KEY',
+  'GEMINI_KEY',
+] as const;
+
+function resolveServerGeminiKey(): {
+  apiKey: string;
+  matchedEnvVar: string | null;
+  hasRawValue: boolean;
+} {
+  let hasRawValue = false;
+  for (const envName of GEMINI_SERVER_ENV_KEYS) {
+    const raw = process.env[envName];
+    if (raw && raw.trim()) {
+      hasRawValue = true;
+      const valid = sanitizeApiKey(raw, { minLength: 16 });
+      if (valid) {
+        return { apiKey: valid, matchedEnvVar: envName, hasRawValue: true };
+      }
+    }
+  }
+  return { apiKey: '', matchedEnvVar: null, hasRawValue };
+}
+
 export function getValidatedGeminiEnv(): ValidatedGeminiEnv {
-  const apiKey =
-    sanitizeApiKey(process.env.GEMINI_API_KEY, { minLength: 16 }) ||
-    sanitizeApiKey(process.env.GOOGLE_GENERATIVE_AI_API_KEY, { minLength: 16 }) ||
-    sanitizeApiKey(process.env.GOOGLE_API_KEY, { minLength: 16 });
+  const { apiKey } = resolveServerGeminiKey();
   const chatModel = resolveOptionalGeminiModel(
     process.env.GEMINI_MODEL,
     AI_DEFAULT_MODELS.gemini.chat,
@@ -435,6 +470,11 @@ export interface AiEnvValidationSummary {
     GROQ_API_KEY: boolean;
     OPENAI_API_KEY: boolean;
   };
+  keyDiagnostic: {
+    geminiKeyState: 'valid' | 'missing' | 'invalid_format_or_placeholder';
+    matchedGeminiEnvVar: string | null;
+    groqKeyState: 'valid' | 'missing' | 'invalid_format_or_placeholder';
+  };
   textChatReady: boolean;
   voiceReady: {
     stt: boolean;
@@ -449,6 +489,7 @@ export interface AiEnvValidationSummary {
  * Never throws or blocks deployment when optional variables are missing.
  */
 export function validateAiEnvConfig(): AiEnvValidationSummary {
+  const geminiKeyInfo = resolveServerGeminiKey();
   const gemini = getValidatedGeminiEnv();
   const groq = getValidatedGroqEnv();
   const openai = getValidatedOpenAiEnv();
@@ -457,7 +498,9 @@ export function validateAiEnvConfig(): AiEnvValidationSummary {
 
   if (!gemini.apiKey) {
     warnings.push(
-      'GEMINI_API_KEY is not configured. Shopcart will continue running with free catalog fallback.'
+      geminiKeyInfo.hasRawValue
+        ? 'GEMINI_API_KEY is present in the environment but appears to be a placeholder or invalid format; using free catalog fallback.'
+        : 'GEMINI_API_KEY is not configured. Shopcart will continue running with free catalog fallback.'
     );
   }
 
@@ -506,6 +549,19 @@ export function validateAiEnvConfig(): AiEnvValidationSummary {
     optionalSecrets: {
       GROQ_API_KEY: Boolean(groq.apiKey),
       OPENAI_API_KEY: Boolean(openai.apiKey),
+    },
+    keyDiagnostic: {
+      geminiKeyState: gemini.apiKey
+        ? 'valid'
+        : geminiKeyInfo.hasRawValue
+          ? 'invalid_format_or_placeholder'
+          : 'missing',
+      matchedGeminiEnvVar: geminiKeyInfo.matchedEnvVar,
+      groqKeyState: groq.apiKey
+        ? 'valid'
+        : rawGroq
+          ? 'invalid_format_or_placeholder'
+          : 'missing',
     },
     textChatReady: Boolean(gemini.apiKey || groq.apiKey || openai.apiKey),
     voiceReady: {
