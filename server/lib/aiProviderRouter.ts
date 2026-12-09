@@ -217,7 +217,9 @@ export function getAiProvidersStatus() {
     ? geminiState
     : groqState.configured
       ? groqState
-      : openAiState;
+      : openAiState.configured
+        ? openAiState
+        : geminiState;
 
   const activeModel =
     activeProvider === 'gemini'
@@ -329,7 +331,10 @@ export async function runRoutedAiChat(options: {
   timeoutMs?: number;
   providerOrder?: AiProviderId[];
 }): Promise<RoutedChatResult> {
-  const order: AiProviderId[] = options.providerOrder || ['gemini', 'groq', 'openai'];
+  const defaultOrder: AiProviderId[] = getOpenAiConfig().apiKey
+    ? ['gemini', 'groq', 'openai']
+    : ['gemini', 'groq'];
+  const order: AiProviderId[] = options.providerOrder || defaultOrder;
   const attempts: ProviderAttemptRecord[] = [];
   let attemptedAtLeastOne = false;
 
@@ -592,7 +597,9 @@ export async function runRoutedAiTranscribe(options: {
   language?: string;
 }): Promise<{ provider: AiProviderId; model: string; text: string; fallbackUsed: boolean }> {
   const attempts: ProviderAttemptRecord[] = [];
-  const order: AiProviderId[] = ['gemini', 'groq', 'openai'];
+  const order: AiProviderId[] = getOpenAiConfig().apiKey
+    ? ['gemini', 'groq', 'openai']
+    : ['gemini', 'groq'];
 
   for (const provider of order) {
     if (provider === 'gemini') {
@@ -688,7 +695,7 @@ export async function runRoutedAiSpeak(options: {
   fallbackUsed: boolean;
 }> {
   const attempts: ProviderAttemptRecord[] = [];
-  const order: AiProviderId[] = ['gemini', 'openai'];
+  const order: AiProviderId[] = getOpenAiConfig().apiKey ? ['gemini', 'openai'] : ['gemini'];
 
   for (const provider of order) {
     if (provider === 'gemini') {
@@ -765,7 +772,7 @@ export async function runRoutedAiVision(options: {
   userPrompt: string;
 }): Promise<{ provider: AiProviderId; model: string; text: string; fallbackUsed: boolean }> {
   const attempts: ProviderAttemptRecord[] = [];
-  const order: AiProviderId[] = ['gemini', 'openai'];
+  const order: AiProviderId[] = getOpenAiConfig().apiKey ? ['gemini', 'openai'] : ['gemini'];
 
   for (const provider of order) {
     if (provider === 'gemini' && !getGeminiConfig().apiKey) continue;

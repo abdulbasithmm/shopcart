@@ -591,6 +591,10 @@ export function registerAiRoutes(
             const notice =
               failure?.safeMessage ||
               'Live AI providers are temporarily unavailable. Free Shopcart catalog search remains active.';
+            const isSimpleGreeting =
+              /^(hi|hello|hey|hii+|good\s*(morning|afternoon|evening)|how\s+are\s+you|നമസ്കാരം|ഹായ്|ഹലോ)\b/i.test(
+                message.trim()
+              );
             return res.json({
               success: true,
               mode: 'general',
@@ -608,8 +612,8 @@ export function registerAiRoutes(
               },
               aiUnavailableNotice: notice,
               reply: isMalayalam
-                ? `ക്ഷമിക്കണം, ലൈവ് AI സേവനം ഇപ്പോൾ ലഭ്യമല്ല.\n\nകാരണം: ${notice}\n\nഅതേസമയം, Shopcart-ലെ പ്രോഡക്റ്റുകൾ തിരയാനും (ഉദാ: "₹2000-ന് താഴെയുള്ള പ്രോഡക്റ്റുകൾ") WhatsApp ഓർഡർ സഹായം നേടാനും നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
-                : `Live conversational AI is currently unavailable.\n\n**Reason:** ${notice}\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering using free catalog mode.`,
+                ? `${isSimpleGreeting ? 'നമസ്കാരം! ' : ''}ലൈവ് AI സംഭാഷണ സേവനം ഇപ്പോൾ താൽക്കാലികമായി ലഭ്യമല്ല. അതേസമയം, Shopcart-ലെ ഫിസിക്കൽ & ഡിജിറ്റൽ പ്രോഡക്റ്റുകൾ തിരയാനും (ഉദാ: "₹2000-ന് താഴെയുള്ള പ്രോഡക്റ്റുകൾ") WhatsApp ഓർഡർ സഹായം നേടാനും നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
+                : `${isSimpleGreeting ? 'Hello! ' : ''}Live conversational AI is temporarily busy, so I am currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
               products: [],
               digitalProducts: [],
             });
@@ -618,7 +622,11 @@ export function registerAiRoutes(
 
         const notice =
           providerStatus.unavailableMessage ||
-          'No AI provider API key is configured on the server. Free Shopcart catalog search remains active.';
+          'GEMINI_API_KEY is not configured on the server. Free Shopcart catalog search remains active.';
+        const isSimpleGreeting =
+          /^(hi|hello|hey|hii+|good\s*(morning|afternoon|evening)|how\s+are\s+you|നമസ്കാരം|ഹായ്|ഹലോ)\b/i.test(
+            message.trim()
+          );
         return res.json({
           success: true,
           mode: 'general',
@@ -636,8 +644,8 @@ export function registerAiRoutes(
           },
           aiUnavailableNotice: notice,
           reply: isMalayalam
-            ? `ലൈവ് AI സംഭാഷണ സേവനം ഇപ്പോൾ ലഭ്യമല്ല.\n\nകാരണം: ${notice}\n\nShopcart പ്രോഡക്റ്റുകൾ തിരയാനോ WhatsApp ഓർഡർ വിവരങ്ങൾ അറിയാനോ നിങ്ങൾക്ക് സൗജന്യ കാറ്റലോഗ് മോഡ് തുടർന്നും ഉപയോഗിക്കാം.`
-            : `Live conversational AI is currently unavailable.\n\n**Reason:** ${notice}\n\nYou can still search Shopcart physical & digital products or ask store support questions right here using free catalog mode.`,
+            ? `${isSimpleGreeting ? 'നമസ്കാരം! ' : ''}ഷോപ്പ്കാർട്ട് ഇപ്പോൾ സൗജന്യ കാറ്റലോഗ് സെർച്ച് മോഡിലാണ് പ്രവർത്തിക്കുന്നത്.\n\nShopcart-ലെ ഫിസിക്കൽ & ഡിജിറ്റൽ പ്രോഡക്റ്റുകൾ തിരയാനോ WhatsApp ഓർഡർ വിവരങ്ങൾ അറിയാനോ നിങ്ങൾക്ക് ഇവിടെ ചോദിക്കാം.`
+            : `${isSimpleGreeting ? 'Hello! ' : ''}Shopcart AI is currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
           products: [],
           digitalProducts: [],
         });

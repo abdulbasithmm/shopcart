@@ -222,7 +222,7 @@ export function getOpenAiRuntimeState(): OpenAiRuntimeState {
       available: false,
       unavailableReason: 'not_configured',
       noticeMessage:
-        'OPENAI_API_KEY is not configured on the server. Free catalog search remains active.',
+        'Optional OpenAI provider is not enabled. Shopcart uses Gemini as primary AI with Groq and free catalog fallback.',
       lastDiagnostic,
     };
   }
@@ -270,7 +270,7 @@ export function formatSafeOpenAiError(err?: unknown): {
     return {
       reason: 'not_configured',
       message:
-        'OPENAI_API_KEY is not configured on the server. Free Shopcart catalog search remains active.',
+        'Optional OpenAI provider is not enabled. Shopcart uses Gemini as primary AI with Groq and free catalog fallback.',
     };
   }
   if (err instanceof OpenAiApiError) {

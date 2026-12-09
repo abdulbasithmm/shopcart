@@ -287,7 +287,10 @@ export interface ValidatedOpenAiEnv {
 }
 
 export function getValidatedGeminiEnv(): ValidatedGeminiEnv {
-  const apiKey = sanitizeApiKey(process.env.GEMINI_API_KEY, { minLength: 16 });
+  const apiKey =
+    sanitizeApiKey(process.env.GEMINI_API_KEY, { minLength: 16 }) ||
+    sanitizeApiKey(process.env.GOOGLE_GENERATIVE_AI_API_KEY, { minLength: 16 }) ||
+    sanitizeApiKey(process.env.GOOGLE_API_KEY, { minLength: 16 });
   const chatModel = resolveOptionalGeminiModel(
     process.env.GEMINI_MODEL,
     AI_DEFAULT_MODELS.gemini.chat,
