@@ -211,3 +211,55 @@ export function buildCustomerWhatsAppChatUrl(
   const base = `https://wa.me/${e164}`;
   return prefillMessage ? `${base}?text=${encodeURIComponent(prefillMessage)}` : base;
 }
+
+export interface DigitalWhatsAppOrderInput {
+  productId: string;
+  title: string;
+  categoryName: string;
+  fileFormat: string;
+  version?: string;
+  licenseType?: string;
+  price: number;
+  customerName?: string;
+  customerEmail?: string;
+  productUrl?: string;
+}
+
+export function formatDigitalWhatsAppOrderMessage(input: DigitalWhatsAppOrderInput): string {
+  const safeUrl =
+    input.productUrl?.trim() ||
+    (typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/digital/${encodeURIComponent(input.productId)}`
+      : `https://shopcart-olive.vercel.app/digital/${encodeURIComponent(input.productId)}`);
+
+  const lines: string[] = [
+    'SHOPCART DIGITAL – INSTANT DOWNLOAD ORDER',
+    '',
+    'DIGITAL ITEM',
+    `Product: ${input.title.trim()}`,
+    `Category: ${input.categoryName.trim()}`,
+    `Format: ${input.fileFormat.trim()}${input.version?.trim() ? ` (${input.version.trim()})` : ''}`,
+    ...(input.licenseType?.trim() ? [`License: ${input.licenseType.trim()}`] : []),
+    `Price: ₹${formatInrPlain(input.price)}`,
+    `Product Link: ${safeUrl}`,
+  ];
+
+  if (input.customerName?.trim() || input.customerEmail?.trim()) {
+    lines.push('', 'BUYER DETAILS');
+    if (input.customerName?.trim()) lines.push(`Name: ${input.customerName.trim()}`);
+    if (input.customerEmail?.trim()) lines.push(`Delivery Email: ${input.customerEmail.trim()}`);
+  }
+
+  lines.push(
+    '',
+    'Please share payment details and instant download access for this digital product.'
+  );
+
+  return lines.join('\n');
+}
+
+export function buildDigitalWhatsAppOrderUrl(input: DigitalWhatsAppOrderInput): string {
+  const message = formatDigitalWhatsAppOrderMessage(input);
+  return `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(message)}`;
+}
+

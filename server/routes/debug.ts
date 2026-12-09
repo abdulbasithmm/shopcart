@@ -175,6 +175,8 @@ function getSafeEnvironmentState(options: DebugRouteOptions) {
     SUPABASE_SERVICE_ROLE_KEY_SET: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     SUPABASE_SERVICE_KEY_SET: Boolean(process.env.SUPABASE_SERVICE_KEY),
     GEMINI_API_KEY_SET: Boolean(process.env.GEMINI_API_KEY),
+    GROQ_API_KEY_SET: Boolean(process.env.GROQ_API_KEY),
+    OPENAI_API_KEY_SET: Boolean(process.env.OPENAI_API_KEY),
     APP_URL_SET: Boolean(process.env.APP_URL),
     supabaseAnonInitialized: options.supabaseAnonInitialized,
     supabaseAdminInitialized: options.supabaseAdminInitialized,

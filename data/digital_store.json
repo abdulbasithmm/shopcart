@@ -1,0 +1,287 @@
+{
+  "categories": [
+    {
+      "id": "dcat-ebooks",
+      "name": "eBooks",
+      "slug": "ebooks",
+      "description": "Curated playbooks, handbooks, and illustrated guides in crisp PDF & EPUB formats.",
+      "displayOrder": 1,
+      "isActive": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dcat-templates",
+      "name": "Templates",
+      "slug": "templates",
+      "description": "Production-ready Notion systems, Figma UI kits, and brand identity packs.",
+      "displayOrder": 2,
+      "isActive": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dcat-courses",
+      "name": "Courses",
+      "slug": "courses",
+      "description": "Self-paced HD video masterclasses with project source files and exercise kits.",
+      "displayOrder": 3,
+      "isActive": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dcat-software",
+      "name": "Software",
+      "slug": "software",
+      "description": "Focused desktop utilities, workflow enhancers, and creator plugins with lifetime updates.",
+      "displayOrder": 4,
+      "isActive": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "products": [
+    {
+      "id": "dig-modern-commerce-playbook",
+      "title": "The Modern Aesthetic Commerce Playbook",
+      "slug": "modern-aesthetic-commerce-playbook",
+      "categoryId": "dcat-ebooks",
+      "categoryName": "eBooks",
+      "tagline": "240-page visual field guide to building high-converting digital brands",
+      "shortDescription": "A practical, illustrated handbook covering visual merchandising, pricing psychology, retention loops, and storefront storytelling for independent sellers.",
+      "fullDescription": "Written for founders, product curators, and indie creators, The Modern Aesthetic Commerce Playbook breaks down how standout storefronts turn casual browsers into loyal buyers. Includes real layout wireframes, conversion checklists, photography framing guides, and editable launch calendars.",
+      "price": 499,
+      "originalPrice": 899,
+      "coverImage": "/assets/digital/digital-ebook-commerce.jpg",
+      "previewImages": [
+        "/assets/digital/digital-ebook-commerce.jpg",
+        "/assets/digital/digital-brand-kit.jpg"
+      ],
+      "fileFormat": "PDF + EPUB",
+      "fileSize": "42 MB",
+      "version": "v2.4 Edition",
+      "compatibility": "Kindle, Apple Books, iPad, Desktop & Mobile",
+      "licenseType": "Personal & Team Reader License",
+      "deliveryNote": "Instant download link delivered via WhatsApp & email right after confirmation.",
+      "previewSummary": "Includes 12 illustrated chapters, 18 printable launch audit worksheets, and dark-mode tablet layouts.",
+      "includedFiles": [
+        "01_Modern_Aesthetic_Commerce_Playbook_HiRes.pdf (240 pages)",
+        "02_Mobile_Reader_Reflowable.epub",
+        "03_Storefront_Audit_Checklists.pdf",
+        "04_Campaign_Calendar_Spreadsheet.xlsx"
+      ],
+      "previewHighlights": [
+        "Chapter 1–3: Visual hierarchy, hero framing, and product photography grids",
+        "Chapter 4–7: Offer architecture, bundles, and WhatsApp-first conversion flows",
+        "Chapter 8–12: Retention calendars, repeat buyer scripts, and seasonal drops"
+      ],
+      "isFeatured": true,
+      "isActive": true,
+      "displayOrder": 1,
+      "createdAt": "2026-01-05T00:00:00.000Z",
+      "updatedAt": "2026-01-05T00:00:00.000Z"
+    },
+    {
+      "id": "dig-founder-workspace-os",
+      "title": "Founder Studio Workspace OS",
+      "slug": "founder-studio-workspace-os",
+      "categoryId": "dcat-templates",
+      "categoryName": "Templates",
+      "tagline": "All-in-one modular dashboard for projects, finances, content & clients",
+      "shortDescription": "Streamline sprints, inventory notes, client retainers, and quarterly OKRs inside one clean, pre-wired Notion and Figma dashboard system.",
+      "fullDescription": "Founder Studio Workspace OS replaces scattered spreadsheets with a unified command center. Every database is pre-linked with rollups, automated status views, weekly review templates, and an accompanying Figma wireframe deck for client presentations.",
+      "price": 799,
+      "originalPrice": 1499,
+      "coverImage": "/assets/digital/digital-template-workspace.jpg",
+      "previewImages": [
+        "/assets/digital/digital-template-workspace.jpg",
+        "/assets/digital/digital-software-utility.jpg"
+      ],
+      "fileFormat": "Notion + Figma",
+      "fileSize": "18 MB + Duplicate Link",
+      "version": "v3.1 System",
+      "compatibility": "Notion Free/Plus, Figma Desktop & Web",
+      "licenseType": "Commercial Single-Workspace License",
+      "deliveryNote": "One-click duplicate link + packaged offline template kit via WhatsApp.",
+      "previewSummary": "Pre-built with 9 relational databases, 24 quick-capture views, and a 15-minute walkthrough video.",
+      "includedFiles": [
+        "Notion_Workspace_OS_v3.1_Duplicate_Link.pdf",
+        "Executive_KPI_Deck_Templates.fig",
+        "Quickstart_Walkthrough_Guide.pdf",
+        "Custom_Minimal_Icon_Set_SVG.zip (120 icons)"
+      ],
+      "previewHighlights": [
+        "Projects, Milestones & Weekly Sprint Board with automated progress bars",
+        "Cashflow, Invoices & Subscription Tracker with monthly summaries",
+        "Content Pipeline & Client CRM linked directly to deliverable timelines"
+      ],
+      "isFeatured": true,
+      "isActive": true,
+      "displayOrder": 2,
+      "createdAt": "2026-01-04T00:00:00.000Z",
+      "updatedAt": "2026-01-04T00:00:00.000Z"
+    },
+    {
+      "id": "dig-editorial-design-masterclass",
+      "title": "Editorial UI & Brand Direction Masterclass",
+      "slug": "editorial-ui-brand-direction-masterclass",
+      "categoryId": "dcat-courses",
+      "categoryName": "Courses",
+      "tagline": "14 hours of studio-grade lessons on typography, color & product design",
+      "shortDescription": "Master modern editorial layouts, responsive design systems, and art-directed product showcases through 42 focused 4K lessons and real client briefs.",
+      "fullDescription": "Go beyond generic templates and learn how senior design directors craft unmistakable digital interfaces. Across six structured modules, you will build a complete brand identity, design a flagship storefront from scratch, and assemble a reusable token system.",
+      "price": 1999,
+      "originalPrice": 3499,
+      "coverImage": "/assets/digital/digital-course-creative.jpg",
+      "previewImages": [
+        "/assets/digital/digital-course-creative.jpg",
+        "/assets/digital/digital-brand-kit.jpg"
+      ],
+      "fileFormat": "4K MP4 + Figma",
+      "fileSize": "6.4 GB Stream / ZIP",
+      "version": "2026 Curriculum",
+      "compatibility": "Web Streaming, Offline MP4, Figma, macOS & Windows",
+      "licenseType": "Lifetime Individual Access",
+      "deliveryNote": "Private course portal access + downloadable lesson pack sent via WhatsApp.",
+      "previewSummary": "42 concise HD lessons, 4 real-world studio case studies, and full Figma component libraries.",
+      "includedFiles": [
+        "Module_01_Editorial_Typography_And_Grids (7 Lessons)",
+        "Module_02_Color_Architecture_And_Contrast (6 Lessons)",
+        "Module_03_Art_Directed_Product_Pages (8 Lessons)",
+        "Module_04_Mobile_First_Interactions (9 Lessons)",
+        "Complete_Figma_Working_Files_And_Critique_Notes.zip"
+      ],
+      "previewHighlights": [
+        "Live teardown of 10 high-converting retail & SaaS landing pages",
+        "Step-by-step responsive grid workshop from 375px mobile to 1440px desktop",
+        "Downloadable portfolio critique rubric and client handoff kit"
+      ],
+      "isFeatured": true,
+      "isActive": true,
+      "displayOrder": 3,
+      "createdAt": "2026-01-03T00:00:00.000Z",
+      "updatedAt": "2026-01-03T00:00:00.000Z"
+    },
+    {
+      "id": "dig-taskflow-desktop-suite",
+      "title": "TaskFlow Focus & Timebox Utility",
+      "slug": "taskflow-focus-timebox-utility",
+      "categoryId": "dcat-software",
+      "categoryName": "Software",
+      "tagline": "Lightweight native desktop time-blocker with deep-work analytics",
+      "shortDescription": "A distraction-free menu-bar app for macOS and Windows that combines keyboard-first task capture, Pomodoro soundscapes, and daily focus reports.",
+      "fullDescription": "Built for designers, developers, and solo operators who want calm execution without bloated subscriptions. TaskFlow runs 100% locally with instant keyboard shortcuts, ambient focus chimes, and clean CSV/Markdown export of your weekly work log.",
+      "price": 1299,
+      "originalPrice": 2199,
+      "coverImage": "/assets/digital/digital-software-utility.jpg",
+      "previewImages": [
+        "/assets/digital/digital-software-utility.jpg",
+        "/assets/digital/digital-template-workspace.jpg"
+      ],
+      "fileFormat": "DMG + EXE",
+      "fileSize": "84 MB",
+      "version": "v1.8.2",
+      "compatibility": "macOS 13+ (Apple Silicon & Intel), Windows 10/11",
+      "licenseType": "Lifetime License (Up to 2 Devices)",
+      "deliveryNote": "Direct installer download & personal license key sent via WhatsApp.",
+      "previewSummary": "Offline-first desktop app with zero recurring fees, dark/light themes, and instant shortcut capture.",
+      "includedFiles": [
+        "TaskFlow-1.8.2-Universal.dmg (macOS)",
+        "TaskFlow-1.8.2-Setup.exe (Windows 64-bit)",
+        "Personal_License_Activation_Guide.pdf",
+        "Keyboard_Shortcuts_Reference_Card.pdf"
+      ],
+      "previewHighlights": [
+        "Global Cmd/Ctrl+Shift+Space quick task capture from any window",
+        "Visual daily timeline with drag-to-resize focus blocks",
+        "Private local database with Markdown daily journal export"
+      ],
+      "isFeatured": false,
+      "isActive": true,
+      "displayOrder": 4,
+      "createdAt": "2026-01-02T00:00:00.000Z",
+      "updatedAt": "2026-01-02T00:00:00.000Z"
+    },
+    {
+      "id": "dig-aether-brand-identity-kit",
+      "title": "Aether Brand & Social Media Kit",
+      "slug": "aether-brand-social-media-kit",
+      "categoryId": "dcat-templates",
+      "categoryName": "Templates",
+      "tagline": "140+ cohesive brand guidelines, pitch slides & social post templates",
+      "shortDescription": "Launch a polished visual identity in hours with editable Canva, Figma, and Photoshop templates tailored for modern retail and creator brands.",
+      "fullDescription": "Aether Brand & Social Media Kit brings studio-level art direction to everyday marketing. Swap your palette and typography in seconds across Instagram carousels, Reels covers, lookbooks, packaging inserts, and investor pitch decks.",
+      "price": 649,
+      "originalPrice": 1199,
+      "coverImage": "/assets/digital/digital-brand-kit.jpg",
+      "previewImages": [
+        "/assets/digital/digital-brand-kit.jpg",
+        "/assets/digital/digital-ebook-commerce.jpg"
+      ],
+      "fileFormat": "Figma + Canva + PSD",
+      "fileSize": "310 MB",
+      "version": "v2.0 Bundle",
+      "compatibility": "Figma, Canva Free/Pro, Adobe Photoshop CC",
+      "licenseType": "Commercial Brand & Client License",
+      "deliveryNote": "Download package + Canva template links delivered immediately via WhatsApp.",
+      "previewSummary": "140 modular layouts including 45 square posts, 35 vertical story/reel covers, and a 32-page brand book.",
+      "includedFiles": [
+        "Aether_Brand_Guidelines_Deck.fig",
+        "Canva_Editable_Template_Links.pdf (140 layouts)",
+        "Product_Packaging_Mockups_SmartObject.psd",
+        "Curated_Free_Commercial_Font_Pairings.txt"
+      ],
+      "previewHighlights": [
+        "Auto-layout Figma components with instant brand color variable switching",
+        "High-conversion launch carousel frames for product drops & testimonials",
+        "Print-ready thank-you card and packaging insert templates (CMYK 300 DPI)"
+      ],
+      "isFeatured": false,
+      "isActive": true,
+      "displayOrder": 5,
+      "createdAt": "2026-01-01T12:00:00.000Z",
+      "updatedAt": "2026-01-01T12:00:00.000Z"
+    },
+    {
+      "id": "dig-fullstack-architecture-course",
+      "title": "Production TypeScript & Full-Stack Architecture",
+      "slug": "production-typescript-fullstack-architecture",
+      "categoryId": "dcat-courses",
+      "categoryName": "Courses",
+      "tagline": "Hands-on engineering course with deployable storefront & API blueprints",
+      "shortDescription": "Learn clean React + Node + PostgreSQL patterns, authentication hardening, caching, and zero-downtime deployment through complete source repositories.",
+      "fullDescription": "Designed for ambitious developers moving from tutorials to production systems. Every chapter pairs concise code walkthroughs with battle-tested TypeScript starter kits, database migration templates, and performance profiling playbooks.",
+      "price": 2499,
+      "originalPrice": 4499,
+      "coverImage": "/assets/digital/digital-course-code.jpg",
+      "previewImages": [
+        "/assets/digital/digital-course-code.jpg",
+        "/assets/digital/digital-software-utility.jpg"
+      ],
+      "fileFormat": "HD Video + Git Repo",
+      "fileSize": "5.1 GB + Source ZIP",
+      "version": "2026 Edition",
+      "compatibility": "Node.js 20+, VS Code, macOS, Windows & Linux",
+      "licenseType": "Individual Developer & Commercial Boilerplate License",
+      "deliveryNote": "Private repository invite + video download bundle shared on WhatsApp.",
+      "previewSummary": "36 hands-on coding sessions, 3 full-stack starter codebases, and SQL security checklists.",
+      "includedFiles": [
+        "Video_Sessions_Part_1_TypeSafe_APIs.zip (18 lessons)",
+        "Video_Sessions_Part_2_Auth_And_Scale.zip (18 lessons)",
+        "Production_FullStack_Starter_Monorepo.zip",
+        "Database_Indexing_And_RLS_CheatSheet.pdf"
+      ],
+      "previewHighlights": [
+        "End-to-end type safety from database schema to React UI state",
+        "Role-based access control, rate limiting, and resilient error handling",
+        "Real-world bundle optimization and Core Web Vitals tuning"
+      ],
+      "isFeatured": false,
+      "isActive": true,
+      "displayOrder": 6,
+      "createdAt": "2026-01-01T08:00:00.000Z",
+      "updatedAt": "2026-01-01T08:00:00.000Z"
+    }
+  ]
+}

@@ -3,14 +3,15 @@ import { PageView } from '../types';
 
 /**
  * Main storefront page order matching the MobileBottomNav tabs:
- * Play <-> Categories <-> Home <-> Cart <-> Account
+ * Home <-> Categories <-> Play <-> Cart <-> Account <-> AI
  */
 export const MAIN_SWIPE_PAGES: readonly PageView[] = [
-  'play',
-  'categories',
   'home',
+  'categories',
+  'play',
   'cart',
   'account',
+  'ai',
 ] as const;
 
 const MIN_SWIPE_DISTANCE_PX = 72;

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "offer-verified-deals",
+    "title": "Verified Catalog Savings",
+    "subtitle": "Curated products with active markdowns directly from the Shopcart catalog.",
+    "category": null,
+    "productIds": [],
+    "ctaLabel": "Explore Active Deals",
+    "displayOrder": 1,
+    "isActive": true,
+    "startsAt": null,
+    "endsAt": null,
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z"
+  }
+]

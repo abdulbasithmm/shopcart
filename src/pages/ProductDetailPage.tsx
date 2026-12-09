@@ -44,6 +44,12 @@ import {
   voteReviewHelpful,
 } from '../services/reviewService';
 import { applyPageSeo, buildProductJsonLd } from '../utils/seo';
+import {
+  getRecentlyViewedProducts,
+  getSimilarProductsForItem,
+  recordProductBrowsingSignal,
+} from '../utils/recommendations';
+import { trackStorefrontEvent } from '../services/analyticsService';
 
 interface ProductDetailPageProps {
   productId: string;
@@ -103,6 +109,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       isMounted = false;
     };
   }, [productId]);
+
+  // Record browsing interest locally (for recommendations) + privacy-conscious aggregate view event
+  useEffect(() => {
+    if (!product) return;
+    recordProductBrowsingSignal(product.id, product.category);
+    trackStorefrontEvent({
+      eventType: 'product_view',
+      entityId: product.id,
+      entityLabel: product.name,
+      category: product.category,
+      page: 'product',
+    });
+  }, [product?.id]);
 
   // Apply dynamic per-product SEO meta tags & Schema.org Product JSON-LD
   useEffect(() => {
@@ -403,19 +422,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     return reviews.filter((r) => Math.round(r.rating) === ratingFilter);
   }, [reviews, ratingFilter]);
 
-  // Related real products from Supabase only
+  // Rule-based Similar & Related products from live Supabase catalog (category, brand, tags, price bracket)
   const relatedProducts = useMemo(() => {
     if (!product || catalogProducts.length === 0) return [];
-    const sameCategory = catalogProducts.filter(
-      (p) => p.category === product.category && p.id !== product.id
-    );
-    if (sameCategory.length >= 4) {
-      return sameCategory.slice(0, 4);
-    }
-    const others = catalogProducts.filter(
-      (p) => p.category !== product.category && p.id !== product.id
-    );
-    return [...sameCategory, ...others].slice(0, 4);
+    const similar = getSimilarProductsForItem(product, catalogProducts, 4).map((e) => e.product);
+    if (similar.length >= 4) return similar;
+    const seen = new Set([product.id, ...similar.map((p) => p.id)]);
+    const fallback = catalogProducts.filter((p) => !seen.has(p.id));
+    return [...similar, ...fallback].slice(0, 4);
+  }, [catalogProducts, product]);
+
+  const recentlyViewedProducts = useMemo(() => {
+    if (!product || catalogProducts.length === 0) return [];
+    return getRecentlyViewedProducts(catalogProducts, product.id).slice(0, 4);
   }, [catalogProducts, product]);
 
   if (isLoadingProduct) {
@@ -1444,6 +1463,48 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         <ShoppingBag className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 4B. Recently Viewed Products Strip */}
+        {recentlyViewedProducts.length > 0 && (
+          <section className="mt-10 pt-8 border-t border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#e58400]">
+                  Your Browsing History
+                </p>
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                  Recently Viewed
+                </h2>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-5">
+              {recentlyViewedProducts.map((item) => (
+                <div
+                  key={`rv-${item.id}`}
+                  onClick={() => onNavigate('product', { productId: item.id })}
+                  className="group bg-white rounded-xl border border-slate-200 hover:border-amber-300 overflow-hidden cursor-pointer transition-all hover:shadow-md flex flex-col"
+                >
+                  <div className="aspect-square w-full overflow-hidden bg-slate-50">
+                    <ProductImage product={item} size="md" showBadge={false} />
+                  </div>
+                  <div className="p-2.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-slate-500 truncate">
+                        {item.brand}
+                      </p>
+                      <h4 className="text-xs font-bold text-slate-900 line-clamp-2 mt-0.5 group-hover:text-[#e58400]">
+                        {item.name}
+                      </h4>
+                    </div>
+                    <p className="text-sm font-black text-slate-900 mt-2 tabular-nums">
+                      {formatPrice(item.price)}
+                    </p>
                   </div>
                 </div>
               ))}

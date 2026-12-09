@@ -1,6 +1,6 @@
 {
   "name": "Shop Cart",
   "description": "Shop Cart online shopping marketplace for electronics, fashion, home essentials, and lifestyle products.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

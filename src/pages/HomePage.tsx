@@ -33,6 +33,8 @@ import { useLanguage } from '../context/LanguageContext';
 import { formatPrice } from '../utils/format';
 import { ScrollReveal } from '../components/common/ScrollReveal';
 import { PWAInstallButton } from '../components/common/PWAInstallButton';
+import { RecommendationsSection } from '../components/home/RecommendationsSection';
+import { PersonalizedOffersSection } from '../components/home/PersonalizedOffersSection';
 
 interface HomePageProps {
   onNavigate: (
@@ -48,7 +50,7 @@ interface HomePageProps {
   onQuickView: (product: Product) => void;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
+export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onQuickView }) => {
   const { addToCart } = useCart();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -58,12 +60,20 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [heroBanners, setHeroBanners] = useState<StorefrontPromoItem[]>(DEFAULT_HERO_BANNERS);
   const [adPosters, setAdPosters] = useState<StorefrontPromoItem[]>(DEFAULT_AD_POSTERS);
 
-  // Hero Banner Carousel State (4000ms auto-slide)
+  // Hero Banner Carousel State (4000ms auto-slide + native touch swipe & mouse drag)
   const [heroSlide, setHeroSlide] = useState(0);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-  const heroTouchStartXRef = useRef<number | null>(null);
-  const heroDidSwipeRef = useRef(false);
+  const [heroDragOffsetPx, setHeroDragOffsetPx] = useState(0);
+  const [isHeroDragging, setIsHeroDragging] = useState(false);
+  const heroViewportRef = useRef<HTMLDivElement | null>(null);
+  const heroPointerModeRef = useRef<'none' | 'mouse' | 'touch'>('none');
+  const heroStartXRef = useRef(0);
+  const heroStartYRef = useRef(0);
+  const heroLastDxRef = useRef(0);
+  const heroDragStartTimeRef = useRef(0);
+  const heroSwipeLockRef = useRef<'undecided' | 'horizontal' | 'vertical'>('undecided');
+  const heroDidDragRef = useRef(false);
 
   // Today's Deals pagination state
   const [dealsPage, setDealsPage] = useState(0);
@@ -110,14 +120,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     }
   }, [heroSlide, heroBanners.length]);
 
-  // Auto-play hero banner slider every 4 seconds unless hovered, focused, touched, or reduced motion
+  // Auto-play hero banner slider every 4 seconds unless paused, dragging, or reduced motion
   useEffect(() => {
-    if (isHeroPaused || prefersReducedMotion || heroBanners.length <= 1) return;
+    if (isHeroPaused || isHeroDragging || prefersReducedMotion || heroBanners.length <= 1) return;
     const interval = setInterval(() => {
       setHeroSlide((prev) => (prev + 1) % heroBanners.length);
     }, 4000);
     return () => clearInterval(interval);
-  }, [isHeroPaused, prefersReducedMotion, heroBanners.length]);
+  }, [isHeroPaused, isHeroDragging, prefersReducedMotion, heroBanners.length, heroSlide]);
 
   useEffect(() => {
     let isMounted = true;
@@ -190,38 +200,171 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     });
   };
 
-  const handlePrevSlide = () => {
+  const handlePrevSlide = useCallback(() => {
     if (heroBanners.length <= 1) return;
     setHeroSlide((prev) => (prev > 0 ? prev - 1 : heroBanners.length - 1));
-  };
+  }, [heroBanners.length]);
 
-  const handleNextSlide = () => {
+  const handleNextSlide = useCallback(() => {
     if (heroBanners.length <= 1) return;
     setHeroSlide((prev) => (prev + 1) % heroBanners.length);
-  };
+  }, [heroBanners.length]);
 
-  const handleHeroTouchStart = (e: React.TouchEvent) => {
-    setIsHeroPaused(true);
-    heroDidSwipeRef.current = false;
-    if (e.touches.length === 1) {
-      heroTouchStartXRef.current = e.touches[0].clientX;
-    }
-  };
+  const finalizeHeroDrag = useCallback(
+    (rawDx: number) => {
+      const elapsed = Math.max(1, performance.now() - heroDragStartTimeRef.current);
+      const velocity = Math.abs(rawDx) / elapsed; // px per ms
+      const viewportWidth = heroViewportRef.current?.clientWidth || 360;
+      const distanceThreshold = Math.min(72, Math.max(36, viewportWidth * 0.16));
+      const isQuickFlick = Math.abs(rawDx) >= 28 && velocity >= 0.35;
 
-  const handleHeroTouchEnd = (e: React.TouchEvent) => {
-    setIsHeroPaused(false);
-    if (heroTouchStartXRef.current !== null && e.changedTouches.length === 1) {
-      const dx = e.changedTouches[0].clientX - heroTouchStartXRef.current;
-      if (Math.abs(dx) >= 40) {
-        heroDidSwipeRef.current = true;
-        if (dx < 0) {
+      if (heroBanners.length > 1 && (Math.abs(rawDx) >= distanceThreshold || isQuickFlick)) {
+        if (rawDx < 0) {
           handleNextSlide();
         } else {
           handlePrevSlide();
         }
       }
+
+      heroPointerModeRef.current = 'none';
+      heroSwipeLockRef.current = 'undecided';
+      heroLastDxRef.current = 0;
+      setIsHeroDragging(false);
+      setHeroDragOffsetPx(0);
+
+      if (heroDidDragRef.current) {
+        window.setTimeout(() => {
+          heroDidDragRef.current = false;
+        }, 60);
+      }
+    },
+    [heroBanners.length, handleNextSlide, handlePrevSlide]
+  );
+
+  // Keep desktop mouse drag responsive even if pointer leaves the carousel bounds
+  useEffect(() => {
+    if (!isHeroDragging || heroPointerModeRef.current !== 'mouse') return;
+
+    const handleWindowMouseMove = (e: MouseEvent) => {
+      if (heroPointerModeRef.current !== 'mouse') return;
+      const dx = e.clientX - heroStartXRef.current;
+      if (Math.abs(dx) > 6) {
+        heroDidDragRef.current = true;
+      }
+      heroLastDxRef.current = dx;
+      const isAtEdge =
+        (heroSlide === 0 && dx > 0) ||
+        (heroSlide === heroBanners.length - 1 && dx < 0);
+      setHeroDragOffsetPx(isAtEdge ? dx * 0.38 : dx);
+    };
+
+    const handleWindowMouseUp = (e: MouseEvent) => {
+      if (heroPointerModeRef.current !== 'mouse') return;
+      const rect = heroViewportRef.current?.getBoundingClientRect();
+      if (
+        !rect ||
+        e.clientX < rect.left ||
+        e.clientX > rect.right ||
+        e.clientY < rect.top ||
+        e.clientY > rect.bottom
+      ) {
+        setIsHeroPaused(false);
+      }
+      finalizeHeroDrag(heroLastDxRef.current);
+    };
+
+    window.addEventListener('mousemove', handleWindowMouseMove);
+    window.addEventListener('mouseup', handleWindowMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleWindowMouseMove);
+      window.removeEventListener('mouseup', handleWindowMouseUp);
+    };
+  }, [isHeroDragging, heroSlide, heroBanners.length, finalizeHeroDrag]);
+
+  const handleHeroMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || heroBanners.length <= 1) return;
+    if ((e.target as HTMLElement).closest('[data-carousel-control="true"]')) return;
+    e.preventDefault();
+    heroPointerModeRef.current = 'mouse';
+    heroStartXRef.current = e.clientX;
+    heroStartYRef.current = e.clientY;
+    heroLastDxRef.current = 0;
+    heroDragStartTimeRef.current = performance.now();
+    heroDidDragRef.current = false;
+    setIsHeroPaused(true);
+    setIsHeroDragging(true);
+  };
+
+  const handleHeroTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (heroBanners.length <= 1 || e.touches.length !== 1) return;
+    if ((e.target as HTMLElement).closest('[data-carousel-control="true"]')) return;
+    const touch = e.touches[0];
+    heroPointerModeRef.current = 'touch';
+    heroSwipeLockRef.current = 'undecided';
+    heroStartXRef.current = touch.clientX;
+    heroStartYRef.current = touch.clientY;
+    heroLastDxRef.current = 0;
+    heroDragStartTimeRef.current = performance.now();
+    heroDidDragRef.current = false;
+    setIsHeroPaused(true);
+  };
+
+  const handleHeroTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (heroPointerModeRef.current !== 'touch' || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - heroStartXRef.current;
+    const dy = touch.clientY - heroStartYRef.current;
+
+    if (heroSwipeLockRef.current === 'undecided') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        // User is scrolling vertically — yield cleanly to page scroll
+        heroSwipeLockRef.current = 'vertical';
+        heroPointerModeRef.current = 'none';
+        setIsHeroDragging(false);
+        setHeroDragOffsetPx(0);
+        return;
+      }
+      heroSwipeLockRef.current = 'horizontal';
+      setIsHeroDragging(true);
     }
-    heroTouchStartXRef.current = null;
+
+    if (heroSwipeLockRef.current === 'horizontal') {
+      if (Math.abs(dx) > 6) {
+        heroDidDragRef.current = true;
+      }
+      heroLastDxRef.current = dx;
+      const isAtEdge =
+        (heroSlide === 0 && dx > 0) ||
+        (heroSlide === heroBanners.length - 1 && dx < 0);
+      setHeroDragOffsetPx(isAtEdge ? dx * 0.38 : dx);
+    }
+  };
+
+  const handleHeroTouchEnd = () => {
+    setIsHeroPaused(false);
+    if (heroPointerModeRef.current !== 'touch') {
+      heroSwipeLockRef.current = 'undecided';
+      return;
+    }
+    if (heroSwipeLockRef.current === 'horizontal') {
+      finalizeHeroDrag(heroLastDxRef.current);
+    } else {
+      heroPointerModeRef.current = 'none';
+      heroSwipeLockRef.current = 'undecided';
+      setIsHeroDragging(false);
+      setHeroDragOffsetPx(0);
+    }
+  };
+
+  const handleHeroKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      handlePrevSlide();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      handleNextSlide();
+    }
   };
 
   const handlePrevDeals = () => {
@@ -243,28 +386,48 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           aria-label="Featured promotional banners"
           data-no-swipe="true"
           onMouseEnter={() => setIsHeroPaused(true)}
-          onMouseLeave={() => setIsHeroPaused(false)}
+          onMouseLeave={() => {
+            if (!isHeroDragging) setIsHeroPaused(false);
+          }}
           onFocusCapture={() => setIsHeroPaused(true)}
           onBlurCapture={() => setIsHeroPaused(false)}
-          onTouchStart={handleHeroTouchStart}
-          onTouchEnd={handleHeroTouchEnd}
+          onKeyDown={handleHeroKeyDown}
           className="w-full max-w-full"
         >
-          <div className="relative w-full h-[215px] sm:h-[330px] md:h-[410px] lg:h-[485px] xl:h-[540px] 2xl:h-[580px] overflow-hidden bg-slate-900 group">
-            {/* Horizontal Smooth Slide Track */}
+          <div
+            ref={heroViewportRef}
+            onMouseDown={handleHeroMouseDown}
+            onTouchStart={handleHeroTouchStart}
+            onTouchMove={handleHeroTouchMove}
+            onTouchEnd={handleHeroTouchEnd}
+            onTouchCancel={handleHeroTouchEnd}
+            className={`relative w-full h-[215px] sm:h-[330px] md:h-[410px] lg:h-[485px] xl:h-[540px] 2xl:h-[580px] overflow-hidden bg-slate-900 group select-none touch-pan-y ${
+              heroBanners.length > 1
+                ? isHeroDragging
+                  ? 'cursor-grabbing'
+                  : 'cursor-grab'
+                : ''
+            }`}
+          >
+            {/* Horizontal Smooth Slide Track (live 1:1 tracking while swiping/dragging) */}
             <div
-              className={`flex h-full w-full ${
-                prefersReducedMotion ? '' : 'transition-transform duration-500 ease-out'
+              className={`flex h-full w-full will-change-transform ${
+                prefersReducedMotion || isHeroDragging
+                  ? ''
+                  : 'transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]'
               }`}
-              style={{ transform: `translateX(-${heroSlide * 100}%)` }}
+              style={{
+                transform: `translate3d(calc(-${heroSlide * 100}% + ${heroDragOffsetPx}px), 0, 0)`,
+              }}
             >
               {heroBanners.map((banner, idx) => (
                 <button
                   key={banner.id}
                   type="button"
+                  onDragStart={(e) => e.preventDefault()}
                   onClick={() => {
-                    if (heroDidSwipeRef.current) {
-                      heroDidSwipeRef.current = false;
+                    if (heroDidDragRef.current) {
+                      heroDidDragRef.current = false;
                       return;
                     }
                     if (banner.productId) {
@@ -276,15 +439,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     }
                   }}
                   aria-label={`View ${banner.title}`}
-                  className={`relative w-full h-full shrink-0 overflow-hidden cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset ${
-                    banner.bgClass || 'bg-slate-900'
-                  }`}
+                  className={`relative w-full h-full shrink-0 overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e58400] focus-visible:ring-inset ${
+                    isHeroDragging ? 'cursor-grabbing' : 'cursor-grab'
+                  } ${banner.bgClass || 'bg-slate-900'}`}
                 >
                   <img
                     src={banner.imageUrl}
                     alt={banner.title}
                     loading={idx === 0 ? 'eager' : 'lazy'}
-                    className="w-full h-full object-cover object-center block select-none"
+                    draggable={false}
+                    className="w-full h-full object-cover object-center block select-none pointer-events-none"
                   />
                 </button>
               ))}
@@ -294,6 +458,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             {heroBanners.length > 1 && (
               <button
                 type="button"
+                data-carousel-control="true"
                 onClick={(e) => {
                   e.stopPropagation();
                   handlePrevSlide();
@@ -309,6 +474,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             {heroBanners.length > 1 && (
               <button
                 type="button"
+                data-carousel-control="true"
                 onClick={(e) => {
                   e.stopPropagation();
                   handleNextSlide();
@@ -322,7 +488,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
             {/* High-Contrast Indicator Pill (Visible over both light & dark banners) */}
             {heroBanners.length > 1 && (
-              <div className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full bg-slate-950/50 backdrop-blur-sm border border-white/15">
+              <div
+                data-carousel-control="true"
+                className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full bg-slate-950/50 backdrop-blur-sm border border-white/15"
+              >
                 {heroBanners.map((banner, idx) => (
                   <button
                     key={banner.id}
@@ -893,6 +1062,20 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           )}
         </div>
       </section>
+
+      {/* Verified Offers & Personalized Campaigns */}
+      {!isLoadingProducts && allProducts.length > 0 && (
+        <PersonalizedOffersSection products={allProducts} onNavigate={onNavigate} />
+      )}
+
+      {/* Recently Viewed & Personalized Recommendations */}
+      {!isLoadingProducts && allProducts.length > 0 && (
+        <RecommendationsSection
+          products={allProducts}
+          onNavigate={onNavigate}
+          onQuickView={onQuickView}
+        />
+      )}
 
       {/* PWA Mobile App Download / Install Banner */}
       <section className="w-full max-w-full overflow-x-hidden">

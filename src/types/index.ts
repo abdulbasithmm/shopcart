@@ -366,8 +366,52 @@ export interface Order {
   updated_at?: string;
 }
 
+export interface DigitalCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  displayOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DigitalProduct {
+  id: string;
+  title: string;
+  slug: string;
+  categoryId: string;
+  categoryName: string;
+  tagline: string;
+  shortDescription: string;
+  fullDescription: string;
+  price: number;
+  originalPrice: number;
+  coverImage: string;
+  previewImages: string[];
+  fileFormat: string;
+  fileSize: string;
+  version: string;
+  compatibility: string;
+  licenseType: string;
+  deliveryNote: string;
+  purchaseUrl?: string;
+  previewSummary: string;
+  includedFiles: string[];
+  previewHighlights: string[];
+  isFeatured: boolean;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type PageView =
   | 'home'
+  | 'ai'
+  | 'digital'
+  | 'digital-product'
   | 'shop'
   | 'categories'
   | 'play'

@@ -17,6 +17,7 @@ import { AmazonLogo } from '../components/common/AmazonLogo';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
+import { trackStorefrontEvent } from '../services/analyticsService';
 
 interface PlayPageProps {
   onNavigate: (
@@ -79,6 +80,17 @@ export const PlayPage: React.FC<PlayPageProps> = ({ onNavigate }) => {
       active = false;
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    const activeVideo = videos[activeIdx];
+    if (!activeVideo) return;
+    trackStorefrontEvent({
+      eventType: 'reel_view',
+      entityId: activeVideo.id,
+      entityLabel: activeVideo.title || 'Product Reel',
+      page: 'play',
+    });
+  }, [videos, activeIdx]);
 
   const handleSelectVideo = (index: number) => {
     const clamped = Math.max(0, Math.min(videos.length - 1, index));

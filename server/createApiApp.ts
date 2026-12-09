@@ -8,6 +8,10 @@ import { GoogleGenAI } from '@google/genai';
 import nodemailer from 'nodemailer';
 import { registerDebugRoutes } from './routes/debug.js';
 import { registerPromoRoutes } from './routes/promos.js';
+import { registerDigitalRoutes } from './routes/digital.js';
+import { registerAiRoutes } from './routes/ai.js';
+import { registerAiConversationRoutes } from './routes/aiConversations.js';
+import { registerAnalyticsAndOffersRoutes } from './routes/analyticsAndOffers.js';
 import {
   createUserSupabaseClientFromEnv,
   getServerSupabaseClients,
@@ -1024,6 +1028,7 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
       req.path.startsWith('/api/auth') ||
       req.path.startsWith('/api/supabase') ||
       req.path.startsWith('/api/orders') ||
+      req.path.startsWith('/api/ai/conversations') ||
       req.path === '/api/videos/saved' ||
       (req.method !== 'GET' && req.path.startsWith('/api/videos'));
 
@@ -7430,6 +7435,22 @@ export function createApiApp(deps?: ApiAppDeps): express.Express {
 
   // Storefront Hero Banners & Advertising Posters routes (public read + admin CRUD/upload)
   registerPromoRoutes(app, { supabaseAnon, supabaseAdmin });
+
+  // Digital Products Storefront routes (public read + admin CRUD/upload)
+  registerDigitalRoutes(app, { supabaseAnon, supabaseAdmin });
+
+  // Smart Search, AI Shopping Assistant, AI Support, AI Image Search & Admin AI Description Generator
+  registerAiRoutes(app, { supabaseAnon: activeSupabaseAnon, supabaseAdmin: activeSupabaseAdmin });
+
+  // Consent-based, RLS-enforced private customer AI conversation storage
+  registerAiConversationRoutes(app, {
+    supabaseAnon: activeSupabaseAnon,
+    supabaseAdmin: activeSupabaseAdmin,
+    createUserSupabaseClient: activeCreateUserClient,
+  });
+
+  // Privacy-Conscious Engagement Analytics & Admin Promotional Offers
+  registerAnalyticsAndOffersRoutes(app, { supabaseAnon, supabaseAdmin });
 
   // Catch-all JSON 404 for unknown /api/* routes (never return HTML on /api/*)
   app.use('/api', function handleApiNotFound(req: Request, res: Response) {

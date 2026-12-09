@@ -37,11 +37,19 @@ import { AdminPage, AdminSection } from './pages/AdminPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
+import { DigitalStorePage } from './pages/DigitalStorePage';
+import { DigitalProductDetailPage } from './pages/DigitalProductDetailPage';
+import { StorefrontSectionSwitcher } from './components/navigation/StorefrontSectionSwitcher';
+import { DesktopSidebarRail } from './components/navigation/DesktopSidebarRail';
+import { AiAssistantPage } from './pages/AiAssistantPage';
+import { ImageSearchModal } from './components/ai/ImageSearchModal';
+import { trackStorefrontEvent } from './services/analyticsService';
 
 // Helper to parse current browser URL (supporting single-domain /admin/*, hash fallbacks, query search params, and admin.* subdomains)
 function parseCurrentRoute(): {
   page: PageView;
   productId?: string;
+  digitalProductId?: string;
   orderId?: string;
   adminSection?: AdminSection;
   searchQuery?: string;
@@ -81,9 +89,12 @@ function parseCurrentRoute(): {
       promos: 'promos',
       banners: 'promos',
       posters: 'promos',
+      offers: 'offers',
+      digital: 'digital',
       videos: 'videos',
       reviews: 'reviews',
-      analytics: 'analytics',
+      'ai-analytics': 'ai-analytics',
+      analytics: 'ai-analytics',
       profile: 'settings',
       settings: 'settings',
     };
@@ -117,9 +128,12 @@ function parseCurrentRoute(): {
     if (clean === 'admin/inventory') return 'inventory';
     if (clean === 'admin/payments') return 'payments';
     if (clean === 'admin/promos' || clean === 'admin/banners' || clean === 'admin/posters') return 'promos';
+    if (clean === 'admin/offers') return 'offers';
+    if (clean === 'admin/digital') return 'digital';
     if (clean === 'admin/videos') return 'videos';
     if (clean === 'admin/reviews') return 'reviews';
-    if (clean === 'admin/analytics') return 'analytics';
+    if (clean === 'admin/ai-analytics' || clean === 'admin/engagement-analytics') return 'ai-analytics';
+    if (clean === 'admin/analytics') return 'ai-analytics';
     if (clean === 'admin/profile' || clean === 'admin/settings') return 'settings';
     return null;
   };
@@ -151,6 +165,25 @@ function parseCurrentRoute(): {
     return { page: 'product', productId: rawProdId ? decodeURIComponent(rawProdId) : '' };
   }
 
+  // 6a. Digital Storefront & Digital Product Detail routes
+  if (pathname === '/digital' || hash === 'digital') {
+    return { page: 'digital' };
+  }
+  if (pathname.startsWith('/digital/')) {
+    const rawDigitalId = originalPath.slice('/digital/'.length).trim();
+    return {
+      page: 'digital-product',
+      digitalProductId: rawDigitalId ? decodeURIComponent(rawDigitalId) : '',
+    };
+  }
+  if (hash.startsWith('digital-')) {
+    const rawDigitalId = originalHash.slice('digital-'.length).trim();
+    return {
+      page: 'digital-product',
+      digitalProductId: rawDigitalId ? decodeURIComponent(rawDigitalId) : '',
+    };
+  }
+
   // 6b. Order Tracking routes
   const queryOrderId = urlSearch.get('order')?.trim() || undefined;
   if (
@@ -177,6 +210,8 @@ function parseCurrentRoute(): {
   if (
     [
       'home',
+      'ai',
+      'digital',
       'shop',
       'categories',
       'play',
@@ -208,6 +243,9 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<PageView>(initialRoute.page);
   const [adminSection, setAdminSection] = useState<AdminSection>(initialRoute.adminSection || 'dashboard');
   const [selectedProductId, setSelectedProductId] = useState<string>(initialRoute.productId || 'deal-prod-1');
+  const [selectedDigitalProductId, setSelectedDigitalProductId] = useState<string>(
+    initialRoute.digitalProductId || 'dig-modern-commerce-playbook'
+  );
   const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialRoute.orderId);
   const [shopCategory, setShopCategory] = useState<string>(initialRoute.category || 'all');
   const [shopSearchQuery, setShopSearchQuery] = useState<string>(initialRoute.searchQuery || '');
@@ -215,6 +253,23 @@ function AppContent() {
   const [accountTab, setAccountTab] = useState<'profile' | 'orders' | 'wishlist' | 'saved-videos' | 'security'>('profile');
   const [accessDeniedReason, setAccessDeniedReason] = useState<string | null>(null);
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
+  const [isImageSearchOpen, setIsImageSearchOpen] = useState(false);
+
+  // Privacy-conscious aggregate page_view tracking on public storefront pages
+  useEffect(() => {
+    if (
+      currentPage === 'admin' ||
+      currentPage === 'admin-login' ||
+      currentPage === 'access-denied'
+    ) {
+      return;
+    }
+    trackStorefrontEvent({
+      eventType: 'page_view',
+      page: currentPage,
+      entityLabel: currentPage,
+    });
+  }, [currentPage]);
 
   // Surface OAuth cancellation or errors gracefully via toast
   useEffect(() => {
@@ -263,6 +318,9 @@ function AppContent() {
       setCurrentPage(route.page);
       if (route.productId) {
         setSelectedProductId(route.productId);
+      }
+      if (route.digitalProductId) {
+        setSelectedDigitalProductId(route.digitalProductId);
       }
       if (route.page === 'track-order') {
         setTrackingOrderId(route.orderId);
@@ -325,6 +383,24 @@ function AppContent() {
         title: SITE_BRAND.defaultTitle,
         description: SITE_BRAND.defaultDescription,
         path: '/',
+      },
+      ai: {
+        title: 'Shopcart AI Shopping Assistant — Malayalam & English',
+        description:
+          'Chat or speak with Shopcart AI in Malayalam or English to find real physical products, Digital Products, compare prices in INR, and order via WhatsApp.',
+        path: '/ai',
+      },
+      digital: {
+        title: 'Digital Products & Instant Downloads — Shopcart',
+        description:
+          'Explore curated eBooks, Notion & Figma templates, masterclasses, and creator software on Shopcart Digital with instant WhatsApp delivery.',
+        path: '/digital',
+      },
+      'digital-product': {
+        title: 'Digital Product Preview — Shopcart',
+        description:
+          'Inspect included files, format details, and order instant digital downloads directly via Shopcart WhatsApp.',
+        path: `/digital/${encodeURIComponent(selectedDigitalProductId)}`,
       },
       shop: {
         title: shopSearchQuery
@@ -404,7 +480,7 @@ function AppContent() {
 
   const handleNavigate = useCallback((
     page: PageView,
-    params?: { productId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null; videoId?: string }
+    params?: { productId?: string; digitalProductId?: string; category?: string; query?: string; tab?: string; orderId?: string; adminSection?: AdminSection; reason?: string; buyNowItem?: CartItem | null; videoId?: string }
   ) => {
     if (params?.tab) {
       setAccountTab(params.tab as any);
@@ -448,7 +524,17 @@ function AppContent() {
     let targetPath = '/';
     let targetHash = '';
 
-    if (params?.productId) {
+    if (params?.digitalProductId || page === 'digital-product') {
+      const targetDigitalId = params?.digitalProductId || selectedDigitalProductId;
+      if (params?.digitalProductId) {
+        setSelectedDigitalProductId(params.digitalProductId);
+      }
+      targetPath = `/digital/${encodeURIComponent(targetDigitalId)}`;
+      targetHash = `digital-${targetDigitalId}`;
+    } else if (page === 'digital') {
+      targetPath = '/digital';
+      targetHash = 'digital';
+    } else if (params?.productId) {
       setSelectedProductId(params.productId);
       targetPath = `/product/${params.productId}`;
       targetHash = `product-${params.productId}`;
@@ -503,7 +589,7 @@ function AppContent() {
 
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [authLoading, isAuthenticated, showToast]);
+  }, [authLoading, isAuthenticated, selectedDigitalProductId, showToast]);
 
   const handleSearchFromHeader = useCallback((query: string, category: string) => {
     const cleanQ = query.trim();
@@ -525,40 +611,84 @@ function AppContent() {
 
   const isAdminRoute = currentPage === 'admin' || currentPage === 'admin-login' || currentPage === 'access-denied';
   const isPlayPage = currentPage === 'play';
+  const isAiPage = currentPage === 'ai';
 
   const horizontalSwipeHandlers = useHorizontalSwipeNav({
     currentPage,
     isAuthenticated,
     onNavigate: handleNavigate,
-    disabled: isAdminRoute || Boolean(quickViewProduct),
+    disabled: isAdminRoute || isAiPage || Boolean(quickViewProduct),
   });
+
+  const showStorefrontChrome = !isAdminRoute && !isPlayPage && !isAiPage;
 
   return (
     <div
-      className={`min-h-screen flex flex-col ${
+      className={`min-h-screen flex ${
+        showStorefrontChrome ? 'flex-row' : 'flex-col'
+      } ${
         isPlayPage ? 'bg-black md:bg-slate-50' : 'bg-white'
       } text-slate-900 selection:bg-[#e58400] selection:text-white overflow-x-hidden w-full max-w-full`}
     >
-      {/* Top Header - Hidden on Admin portal views and on immersive Play/Reels page */}
-      {!isAdminRoute && !isPlayPage && (
-        <Header
-          currentPage={currentPage}
-          onNavigate={handleNavigate}
-          onSearch={handleSearchFromHeader}
-        />
+      {/* Compact Desktop-Only Left Sidebar Rail (hidden on mobile, Play, Admin, and AI chat which has its own sidebar) */}
+      {showStorefrontChrome && (
+        <DesktopSidebarRail currentPage={currentPage} onNavigate={handleNavigate} />
       )}
 
-      {/* Main Viewport Content with guarded horizontal touch swipe between main pages */}
-      <main
-        {...horizontalSwipeHandlers}
-        className={`flex-1 w-full max-w-full overflow-x-hidden ${
-          isAdminRoute ? 'pb-16 md:pb-0' : isPlayPage ? 'pb-0' : 'pb-0'
-        }`}
-      >
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Very-Top Compact Two-Section Storefront Switcher (SHOP | DIGITAL PRODUCTS) */}
+        {showStorefrontChrome && (
+          <StorefrontSectionSwitcher
+            activeSection={
+              currentPage === 'digital' || currentPage === 'digital-product'
+                ? 'digital'
+                : 'shop'
+            }
+            onSelectSection={(section) => {
+              handleNavigate(section === 'digital' ? 'digital' : 'home');
+            }}
+          />
+        )}
+
+        {/* Top Header - Hidden on Admin portal views, immersive Play/Reels, and dedicated AI conversation page */}
+        {showStorefrontChrome && (
+          <Header
+            currentPage={currentPage}
+            onNavigate={handleNavigate}
+            onSearch={handleSearchFromHeader}
+            onOpenImageSearch={() => setIsImageSearchOpen(true)}
+          />
+        )}
+
+        {/* Main Viewport Content with guarded horizontal touch swipe between main pages */}
+        <main
+          {...horizontalSwipeHandlers}
+          className={`flex-1 w-full max-w-full overflow-x-hidden ${
+            isAdminRoute ? 'pb-16 md:pb-0' : isPlayPage ? 'pb-0' : 'pb-0'
+          }`}
+        >
         {currentPage === 'home' && (
           <HomePage
             onNavigate={handleNavigate}
             onQuickView={(prod) => setQuickViewProduct(prod)}
+          />
+        )}
+
+        {currentPage === 'ai' && (
+          <AiAssistantPage
+            onNavigate={handleNavigate}
+            onOpenImageSearch={() => setIsImageSearchOpen(true)}
+          />
+        )}
+
+        {currentPage === 'digital' && (
+          <DigitalStorePage onNavigate={handleNavigate} />
+        )}
+
+        {currentPage === 'digital-product' && (
+          <DigitalProductDetailPage
+            productId={selectedDigitalProductId}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -645,12 +775,13 @@ function AppContent() {
         )}
       </main>
 
-      {/* Footer - Hidden on dedicated Admin portal views and immersive Play/Reels page */}
-      {!isAdminRoute && !isPlayPage && (
+      {/* Footer - Hidden on dedicated Admin portal views, Play/Reels, and full-screen AI chat */}
+      {showStorefrontChrome && (
         <Footer
           onNavigate={handleNavigate}
         />
       )}
+      </div>
 
       {/* Slide-out Cart Drawer - Active only on Storefront */}
       {!isAdminRoute && <CartDrawer onNavigate={handleNavigate} />}
@@ -668,8 +799,15 @@ function AppContent() {
       {/* Offline Connectivity Notification */}
       <OfflineIndicator />
 
-      {/* Floating Back to Top Button - Hidden on immersive Play/Reels page */}
-      {!isPlayPage && <BackToTop />}
+      {/* Floating Back to Top Button - Hidden on immersive Play/Reels and AI chat */}
+      {!isPlayPage && !isAiPage && <BackToTop />}
+
+      {/* AI Visual Product Search Modal */}
+      <ImageSearchModal
+        isOpen={isImageSearchOpen}
+        onClose={() => setIsImageSearchOpen(false)}
+        onNavigate={handleNavigate}
+      />
 
       {/* Mobile Bottom Navigation */}
       <MobileBottomNav

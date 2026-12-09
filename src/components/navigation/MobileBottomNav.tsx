@@ -1,11 +1,5 @@
 import React from 'react';
-import {
-  Play,
-  LayoutGrid,
-  Home,
-  ShoppingCart,
-  User,
-} from 'lucide-react';
+import { Home, LayoutGrid, Play, ShoppingCart, User, Sparkles } from 'lucide-react';
 import { PageView } from '../../types';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
@@ -16,175 +10,170 @@ interface MobileBottomNavProps {
   onNavigate: (page: PageView) => void;
 }
 
-export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
-  currentPage,
-  onNavigate,
-}) => {
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentPage, onNavigate }) => {
   const { cartCount } = useCart();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { t } = useLanguage();
 
-  const isAdminRoute =
+  // Hide on Admin portal views
+  if (
     currentPage === 'admin' ||
     currentPage === 'admin-login' ||
-    currentPage === 'access-denied';
-
-  if (isAdminRoute) {
+    currentPage === 'access-denied'
+  ) {
     return null;
   }
 
-  const navItems = [
+  const isPlayActive = currentPage === 'play';
+  const isCategoriesActive = currentPage === 'categories' || currentPage === 'shop';
+  const isHomeActive =
+    currentPage === 'home' || currentPage === 'digital' || currentPage === 'digital-product';
+  const isCartActive = currentPage === 'cart' || currentPage === 'checkout';
+  const isAccountActive =
+    currentPage === 'account' ||
+    currentPage === 'login' ||
+    currentPage === 'register' ||
+    currentPage === 'forgot-password' ||
+    currentPage === 'reset-password';
+  const isAiActive = currentPage === 'ai';
+
+  // Use dark translucent chrome on Play/Reels for seamless vertical video viewing
+  const isDarkTheme = isPlayActive;
+  const isAvatarUrl = Boolean(user?.avatar && /^https?:\/\//i.test(user.avatar));
+
+  // Required exact order: 1. Home, 2. Categories, 3. Play, 4. Cart, 5. Account, 6. AI
+  const navItems: Array<{
+    id: string;
+    label: string;
+    active: boolean;
+    onClick: () => void;
+    renderIcon: (active: boolean) => React.ReactNode;
+  }> = [
     {
-      id: 'play' as PageView,
-      label: t.nav.play,
-      icon: Play,
-      badge: null,
-      isCenter: false,
+      id: 'home',
+      label: t.nav.home || 'Home',
+      active: isHomeActive,
+      onClick: () => onNavigate('home'),
+      renderIcon: (active) => (
+        <Home className={`w-[20px] h-[20px] ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+      ),
     },
     {
-      id: 'categories' as PageView,
-      label: t.nav.categories,
-      icon: LayoutGrid,
-      badge: null,
-      isCenter: false,
+      id: 'categories',
+      label: t.nav.categories || 'Categories',
+      active: isCategoriesActive,
+      onClick: () => onNavigate('categories'),
+      renderIcon: (active) => (
+        <LayoutGrid className={`w-[20px] h-[20px] ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+      ),
     },
     {
-      id: 'home' as PageView,
-      label: t.nav.home,
-      icon: Home,
-      badge: null,
-      isCenter: true,
+      id: 'play',
+      label: t.nav.play || 'Play',
+      active: isPlayActive,
+      onClick: () => onNavigate('play'),
+      renderIcon: (active) => (
+        <Play
+          className={`w-[20px] h-[20px] ${
+            active ? 'stroke-[2.4] fill-current' : 'stroke-[1.9]'
+          }`}
+        />
+      ),
     },
     {
-      id: 'cart' as PageView,
-      label: t.nav.cart,
-      icon: ShoppingCart,
-      badge: cartCount > 0 ? (cartCount > 99 ? '99+' : cartCount) : null,
-      isCenter: false,
+      id: 'cart',
+      label: t.nav.cart || 'Cart',
+      active: isCartActive,
+      onClick: () => onNavigate('cart'),
+      renderIcon: (active) => (
+        <div className="relative">
+          <ShoppingCart
+            className={`w-[20px] h-[20px] ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
+          />
+          {cartCount > 0 && (
+            <span className="absolute -top-1.5 -right-2 bg-[#e58400] text-white text-[9px] font-black min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center shadow-sm">
+              {cartCount > 99 ? '99+' : cartCount}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
-      id: 'account' as PageView,
-      label: t.nav.account,
-      icon: User,
-      badge: null,
-      isCenter: false,
+      id: 'account',
+      label: t.nav.account || 'Account',
+      active: isAccountActive,
+      onClick: () => onNavigate(isAuthenticated ? 'account' : 'login'),
+      renderIcon: (active) =>
+        isAuthenticated && isAvatarUrl ? (
+          <img
+            src={user!.avatar}
+            alt={user!.name}
+            className={`w-[21px] h-[21px] rounded-full object-cover border ${
+              active ? 'border-[#e58400] ring-1 ring-[#e58400]' : 'border-slate-300'
+            }`}
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <User className={`w-[20px] h-[20px] ${active ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+        ),
+    },
+    {
+      id: 'ai',
+      label: 'AI',
+      active: isAiActive,
+      onClick: () => onNavigate('ai'),
+      renderIcon: (active) => (
+        <Sparkles
+          className={`w-[20px] h-[20px] ${
+            active ? 'stroke-[2.4] fill-[#e58400]/20' : 'stroke-[1.9]'
+          }`}
+        />
+      ),
     },
   ];
 
-  const handleItemClick = (id: PageView) => {
-    if (id === 'account') {
-      onNavigate(isAuthenticated ? 'account' : 'login');
-      return;
-    }
-    onNavigate(id);
-  };
-
-  const isPlayPage = currentPage === 'play';
-
   return (
     <nav
-      aria-label="Mobile Bottom Navigation"
-      data-no-swipe="true"
-      className={`md:hidden fixed bottom-0 left-0 right-0 z-40 border-t pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-200 ${
-        isPlayPage
-          ? 'bg-slate-950/95 backdrop-blur-md border-slate-800 shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
-          : 'bg-white border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)]'
+      aria-label="Mobile bottom navigation"
+      className={`md:hidden fixed bottom-0 left-0 right-0 z-40 transition-colors duration-200 ${
+        isDarkTheme
+          ? 'bg-black/90 backdrop-blur-md border-t border-white/15 text-white'
+          : 'bg-white/95 backdrop-blur-md border-t border-slate-200 text-slate-700 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]'
       }`}
+      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className="grid grid-cols-5 h-14 items-center px-1 w-full">
+      <div className="grid grid-cols-6 items-center h-[62px] max-w-lg mx-auto px-0.5">
         {navItems.map((item) => {
-          const isAccountActive =
-            currentPage === 'account' ||
-            (!isAuthenticated &&
-              (currentPage === 'login' ||
-                currentPage === 'register' ||
-                currentPage === 'forgot-password' ||
-                currentPage === 'reset-password'));
-
-          const isActive = item.id === 'account' ? isAccountActive : currentPage === item.id;
-          const IconComponent = item.icon;
-
-          if (item.isCenter) {
-            return (
-              <button
-                key={item.id}
-                onClick={() => handleItemClick(item.id)}
-                className="relative flex flex-col items-center justify-center -mt-4 group cursor-pointer focus:outline-none"
-                aria-label={item.label}
-              >
-                <div
-                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 shadow-lg ${
-                    isActive
-                      ? 'bg-[#e58400] text-white scale-105 shadow-amber-900/25'
-                      : isPlayPage
-                        ? 'bg-[#2e3338] text-white border border-slate-700 hover:bg-[#e58400]'
-                        : 'bg-[#2e3338] text-white border border-[#1d2125] hover:bg-[#e58400]'
-                  }`}
-                >
-                  <IconComponent className={`w-5 h-5 stroke-[2.2] transition-transform ${isActive ? 'scale-110' : ''}`} />
-                </div>
-                <span
-                  className={`text-[10px] font-bold mt-0.5 tracking-tight transition-colors ${
-                    isActive
-                      ? isPlayPage
-                        ? 'text-amber-400'
-                        : 'text-[#e58400]'
-                      : isPlayPage
-                        ? 'text-slate-400'
-                        : 'text-slate-500'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
-          }
+          const activeClass = isDarkTheme ? 'text-[#f59e0b]' : 'text-[#e58400]';
+          const inactiveClass = isDarkTheme
+            ? 'text-white/75 hover:text-white'
+            : 'text-slate-500 hover:text-slate-900';
 
           return (
             <button
               key={item.id}
-              onClick={() => handleItemClick(item.id)}
-              className="relative flex flex-col items-center justify-center py-1 transition-colors duration-150 cursor-pointer focus:outline-none min-h-[48px]"
-              aria-label={item.label}
+              type="button"
+              onClick={item.onClick}
+              aria-current={item.active ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 h-full px-0.5 transition-colors cursor-pointer min-w-0 ${
+                item.active ? activeClass : inactiveClass
+              }`}
             >
-              <div className="relative">
-                <IconComponent
-                  className={`w-5 h-5 stroke-[1.8] transition-all duration-200 ${
-                    isActive
-                      ? isPlayPage
-                        ? 'text-amber-400 stroke-[2.3] scale-105'
-                        : 'text-[#e58400] stroke-[2.3] scale-105'
-                      : isPlayPage
-                        ? 'text-slate-400 hover:text-white'
-                        : 'text-slate-500 hover:text-slate-800'
+              {item.active && (
+                <span
+                  className={`absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-b-full ${
+                    isDarkTheme ? 'bg-[#f59e0b]' : 'bg-[#e58400]'
                   }`}
                 />
-                {item.badge !== null && (
-                  <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 bg-[#e58400] text-white font-black text-[9px] rounded-full flex items-center justify-center">
-                    {item.badge}
-                  </span>
-                )}
-              </div>
+              )}
+              {item.renderIcon(item.active)}
               <span
-                className={`text-[10px] font-semibold tracking-tight transition-colors mt-0.5 ${
-                  isActive
-                    ? isPlayPage
-                      ? 'text-amber-400 font-bold'
-                      : 'text-[#e58400] font-bold'
-                    : isPlayPage
-                      ? 'text-slate-400'
-                      : 'text-slate-500'
+                className={`text-[9.5px] leading-tight truncate max-w-full ${
+                  item.active ? 'font-bold' : 'font-medium'
                 }`}
               >
                 {item.label}
               </span>
-              {isActive && (
-                <span
-                  className={`absolute bottom-0 w-6 h-0.5 rounded-full ${
-                    isPlayPage ? 'bg-amber-400' : 'bg-[#e58400]'
-                  }`}
-                />
-              )}
             </button>
           );
         })}

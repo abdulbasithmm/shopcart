@@ -68,6 +68,7 @@ import {
   Heart,
   EyeOff,
   MessageCircle,
+  Tag,
 } from 'lucide-react';
 import {
   PageView,
@@ -97,6 +98,10 @@ import { buildCustomerWhatsAppChatUrl, SHOPCART_WHATSAPP_NUMBER_DISPLAY } from '
 import { ENABLE_ADMIN_ORDER_MANAGEMENT } from '../config/commerce';
 import { ProductImageGalleryEditor } from '../components/admin/ProductImageGalleryEditor';
 import { StorefrontPromosManager } from '../components/admin/StorefrontPromosManager';
+import { DigitalProductsManager } from '../components/admin/DigitalProductsManager';
+import { AdminAiDescriptionTool } from '../components/admin/AdminAiDescriptionTool';
+import { AdminAnalyticsDashboard } from '../components/admin/AdminAnalyticsDashboard';
+import { AdminOffersManager } from '../components/admin/AdminOffersManager';
 import {
   updateOrderStatus,
   updateOrderTracking,
@@ -145,8 +150,11 @@ export type AdminSection =
   | 'inventory'
   | 'payments'
   | 'promos'
+  | 'digital'
   | 'videos'
   | 'reviews'
+  | 'offers'
+  | 'ai-analytics'
   | 'analytics'
   | 'settings';
 
@@ -2100,10 +2108,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       ? [{ id: 'payments' as AdminSection, label: 'Payments', icon: CreditCard, badge: pendingUpiPayments.length > 0 ? `${pendingUpiPayments.length} Check` : null }]
       : []),
     { id: 'promos', label: 'Banners & Posters', icon: FileImage },
+    { id: 'offers', label: 'Promotional Offers', icon: Tag },
+    { id: 'digital', label: 'Digital Store', icon: Download },
     { id: 'videos', label: 'Product Videos', icon: Video, count: adminVideos.length || undefined },
     { id: 'reviews', label: 'Product Reviews', icon: MessageSquare },
+    { id: 'ai-analytics', label: 'Engagement Analytics', icon: BarChart3 },
     ...(ENABLE_ADMIN_ORDER_MANAGEMENT
-      ? [{ id: 'analytics' as AdminSection, label: 'Sales Analytics', icon: BarChart3 }]
+      ? [{ id: 'analytics' as AdminSection, label: 'Sales Analytics', icon: TrendingUp }]
       : []),
     { id: 'settings', label: 'Admin Profile', icon: ShieldCheck },
   ];
@@ -2306,6 +2317,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 ? 'Store Overview & Metrics'
                 : activeSection === 'promos'
                 ? 'Banners & Advertising Posters'
+                : activeSection === 'offers'
+                ? 'Promotional Offers & Campaigns'
+                : activeSection === 'digital'
+                ? 'Digital Products & Categories'
+                : activeSection === 'ai-analytics'
+                ? 'Engagement Analytics & AI Insights'
                 : activeSection === 'analytics'
                 ? 'Sales & Revenue Analytics'
                 : activeSection === 'settings'
@@ -2382,6 +2399,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 >
                   <FileImage className="w-4 h-4 text-[#e58400]" />
                   <span>Banners &amp; Posters</span>
+                </button>
+                <button
+                  onClick={() => handleSelectSection('digital')}
+                  className="px-3.5 py-2 bg-white hover:bg-amber-100/70 text-slate-900 border border-amber-300 text-xs font-bold rounded-xl shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Download className="w-4 h-4 text-[#e58400]" />
+                  <span>Digital Store</span>
                 </button>
                 <button
                   onClick={() => {
@@ -4835,6 +4859,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         )}
 
         {/* ===================================================================== */}
+        {/* 10C. DIGITAL PRODUCTS & CATEGORIES MANAGEMENT                         */}
+        {/* ===================================================================== */}
+        {activeSection === 'digital' && <DigitalProductsManager />}
+
+        {/* ===================================================================== */}
+        {/* 10D. PROMOTIONAL OFFERS & ENGAGEMENT ANALYTICS (AI-ENHANCED)          */}
+        {/* ===================================================================== */}
+        {activeSection === 'offers' && <AdminOffersManager categories={categories} />}
+        {activeSection === 'ai-analytics' && <AdminAnalyticsDashboard />}
+
+        {/* ===================================================================== */}
         {/* 11. PRODUCT REVIEWS MODERATION                                        */}
         {/* ===================================================================== */}
         {activeSection === 'reviews' && (
@@ -7032,6 +7067,35 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
 
+                <AdminAiDescriptionTool
+                  productName={prodForm.name}
+                  brand={prodForm.brand}
+                  category={prodForm.category}
+                  price={prodForm.price}
+                  onApplyDraft={(draft, opts) => {
+                    const specLines = Object.entries(draft.specifications || {})
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join('\n');
+                    const highlightsBlock =
+                      draft.highlights.length > 0
+                        ? `\n\nKey Highlights:\n${draft.highlights.map((h) => `• ${h}`).join('\n')}`
+                        : '';
+                    setProdForm((prev) => ({
+                      ...prev,
+                      name: opts.replaceTitle && draft.suggestedTitle ? draft.suggestedTitle : prev.name,
+                      shortDescription: draft.shortDescription || prev.shortDescription,
+                      fullDescription: `${draft.fullDescription}${highlightsBlock}`.trim(),
+                      specsText:
+                        opts.appendSpecs && specLines
+                          ? prev.specsText.trim()
+                            ? `${prev.specsText.trim()}\n${specLines}`
+                            : specLines
+                          : prev.specsText,
+                    }));
+                    showToast('AI draft applied to product form. Review before saving.', 'success');
+                  }}
+                />
+
                 <div className="sm:col-span-2">
                   <label className="block text-slate-700 font-bold mb-1">Short Description</label>
                   <input
@@ -7343,6 +7407,36 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#e58400] focus:bg-white"
                   />
                 </div>
+
+                <AdminAiDescriptionTool
+                  productName={editingProduct.name}
+                  brand={editingProduct.brand}
+                  category={editingProduct.category}
+                  price={editingProduct.price}
+                  onApplyDraft={(draft, opts) => {
+                    const specLines = Object.entries(draft.specifications || {})
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join('\n');
+                    const highlightsBlock =
+                      draft.highlights.length > 0
+                        ? `\n\nKey Highlights:\n${draft.highlights.map((h) => `• ${h}`).join('\n')}`
+                        : '';
+                    setEditingProduct((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            name: opts.replaceTitle && draft.suggestedTitle ? draft.suggestedTitle : prev.name,
+                            shortDescription: draft.shortDescription || prev.shortDescription,
+                            fullDescription: `${draft.fullDescription}${highlightsBlock}`.trim(),
+                          }
+                        : prev
+                    );
+                    if (opts.appendSpecs && specLines) {
+                      setEditSpecsText((prev) => (prev.trim() ? `${prev.trim()}\n${specLines}` : specLines));
+                    }
+                    showToast('AI draft applied to edit form. Review before saving.', 'success');
+                  }}
+                />
 
                 <div className="sm:col-span-2">
                   <label className="block text-slate-700 font-bold mb-1">Short Description</label>

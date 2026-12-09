@@ -28,6 +28,8 @@ import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 import { fetchProducts, fetchCategories } from '../services/productService';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { runSmartCatalogSearch } from '../utils/smartSearch';
+import { trackStorefrontEvent } from '../services/analyticsService';
 
 interface ShopPageProps {
   initialCategory?: string;
@@ -128,40 +130,59 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     return Array.from(brandsSet).sort();
   }, [products]);
 
-  // Filter products by search, category, brands, price range, rating, in-stock
+  // Track category views for privacy-conscious aggregate analytics
+  useEffect(() => {
+    if (selectedCategory && selectedCategory !== 'all') {
+      trackStorefrontEvent({
+        eventType: 'category_view',
+        category: selectedCategory,
+        entityLabel: selectedCategory,
+        page: 'shop',
+      });
+    }
+  }, [selectedCategory]);
+
+  // Filter products by Smart Search (natural language, INR budget, typos, synonyms), category, brands, price range, rating, in-stock
   const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
+    const trimmedQuery = searchQuery.trim();
+    const lowerQuery = trimmedQuery.toLowerCase();
+    const isSpecialQuickToken =
+      lowerQuery === 'deal' ||
+      lowerQuery === 'deals' ||
+      lowerQuery === 'trending' ||
+      lowerQuery === 'bestseller' ||
+      lowerQuery === 'best seller' ||
+      lowerQuery === 'new' ||
+      lowerQuery === 'new arrival';
+
+    // When a natural-language or text search query is active, run Smart Search ranking first
+    let baseList = products;
+    if (trimmedQuery && !isSpecialQuickToken) {
+      const smart = runSmartCatalogSearch(trimmedQuery, products, [], {
+        category: selectedCategory,
+        limitPhysical: products.length || 200,
+        limitDigital: 0,
+      });
+      baseList = smart.physical;
+    }
+
+    return baseList.filter((product) => {
       // 1. Category Filter
       if (selectedCategory !== 'all' && product.category !== selectedCategory) {
         return false;
       }
 
-      // 2. Search Query (Name, Brand, Category, Tags, Description + curated quick-nav tokens)
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
+      // 2. Curated Quick-Nav Token Filter (deal, trending, bestseller, new)
+      if (trimmedQuery && isSpecialQuickToken) {
         const matchesSpecialToken =
-          ((query === 'deal' || query === 'deals') &&
-            (product.isSpecialOffer || (product.discountPercentage || 0) > 0)) ||
-          (query === 'trending' &&
+          ((lowerQuery === 'deal' || lowerQuery === 'deals') &&
+            (product.isSpecialOffer || (product.discountPercentage || 0) > 0 || product.originalPrice > product.price)) ||
+          (lowerQuery === 'trending' &&
             (product.isFeatured || product.isBestSeller || product.rating >= 4.5)) ||
-          ((query === 'bestseller' || query === 'best seller') && product.isBestSeller) ||
-          ((query === 'new' || query === 'new arrival') && product.isNewArrival);
-        const matchesName = product.name.toLowerCase().includes(query);
-        const matchesBrand = product.brand.toLowerCase().includes(query);
-        const matchesCategory = product.category.toLowerCase().includes(query);
-        const matchesSku = (product.sku || '').toLowerCase().includes(query);
-        const matchesTags = product.tags.some((t) => t.toLowerCase().includes(query));
-        const matchesDesc = product.shortDescription.toLowerCase().includes(query);
+          ((lowerQuery === 'bestseller' || lowerQuery === 'best seller') && product.isBestSeller) ||
+          ((lowerQuery === 'new' || lowerQuery === 'new arrival') && product.isNewArrival);
 
-        if (
-          !matchesSpecialToken &&
-          !matchesName &&
-          !matchesBrand &&
-          !matchesCategory &&
-          !matchesSku &&
-          !matchesTags &&
-          !matchesDesc
-        ) {
+        if (!matchesSpecialToken) {
           return false;
         }
       }
