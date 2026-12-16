@@ -8,6 +8,12 @@ import {
   ALLOWED_GEMINI_TTS_VOICES,
   getValidatedGeminiEnv,
 } from './aiEnvConfig.js';
+import {
+  detectSpokenScriptLanguage,
+  normalizeVoiceLanguage,
+  prepareTextForSpeech,
+  VoiceLanguageMode,
+} from './voiceValidation.js';
 
 export type GeminiErrorReason =
   | 'not_configured'
@@ -608,7 +614,7 @@ export async function callGeminiTranscribe(options: {
   audioBuffer: Buffer;
   mimeType: string;
   language?: string;
-}): Promise<{ text: string; model: string }> {
+}): Promise<{ text: string; model: string; detectedLanguage: 'ml' | 'en' | 'mixed' }> {
   const cfg = getGeminiConfig();
   const runtime = getGeminiRuntimeState();
   if (!cfg.apiKey || !cfg.sttModel) {
@@ -624,9 +630,14 @@ export async function callGeminiTranscribe(options: {
 
   // Dedicated v1beta client is required for gemini-3.5-transcribe (SDK 3.0+ defaults to v1 which returns 404)
   const { ttsAi: v1betaAi } = getSharedClients(cfg.apiKey);
-  const prompt = options.language
-    ? `Transcribe this audio accurately in ${options.language}. Return only the spoken transcript with no extra commentary.`
-    : 'Transcribe this audio accurately in its original spoken language (such as Malayalam or English). Return only the spoken transcript with no extra commentary.';
+  const langMode: VoiceLanguageMode = normalizeVoiceLanguage(options.language);
+
+  const prompt =
+    langMode === 'ml'
+      ? 'Transcribe this Malayalam voice recording accurately in natural Malayalam script. If the speaker uses English brand names, product names, or shopping words (such as Shopcart, price, mop, foldable, mini, watch, earbuds, stock, order, WhatsApp), write those English words in standard English Latin script rather than Malayalam transliteration. Do not translate Malayalam words. Return ONLY the exact spoken transcript, or an empty string if only silence/noise.'
+      : langMode === 'en'
+        ? 'Transcribe this English voice recording accurately (including Indian English accents and the store name "Shopcart"). Return ONLY the exact spoken transcript with no commentary, or an empty string if only silence/noise.'
+        : 'Transcribe this voice recording accurately in its exact original spoken language: Malayalam, English, or mixed Malayalam-English (code-switching). Write Malayalam words in natural Malayalam script, and write spoken English words, product names, brand names, and shopping terms (such as Shopcart, price, foldable, mini, mop, watch, earbuds, shoes, bag, stock, order, WhatsApp) in standard English Latin script — do NOT transliterate English words into Malayalam script and do NOT translate between languages. Return ONLY the exact spoken transcript with no extra commentary, or an empty string if only silence/noise.';
 
   try {
     const response = await withTimeout(
@@ -648,10 +659,11 @@ export async function callGeminiTranscribe(options: {
     );
 
     const text = String(response.text || '').trim();
+    const detectedLanguage = detectSpokenScriptLanguage(text);
     console.info(
-      `[gemini] endpoint=transcribe model=${cfg.sttModel} status=200 bytes=${options.audioBuffer.length} chars=${text.length}`
+      `[gemini] endpoint=transcribe model=${cfg.sttModel} langMode=${langMode} detected=${detectedLanguage} status=200 bytes=${options.audioBuffer.length} chars=${text.length}`
     );
-    return { text, model: cfg.sttModel };
+    return { text, model: cfg.sttModel, detectedLanguage };
   } catch (err) {
     const classified = classifyGeminiError(err);
     recordFailure(cfg.apiKey, 'transcribe', cfg.sttModel, classified);
@@ -667,7 +679,13 @@ export async function callGeminiTranscribe(options: {
 export async function callGeminiSpeak(options: {
   text: string;
   voice?: string;
-}): Promise<{ audioBuffer: Buffer; contentType: string; model: string }> {
+  language?: string;
+}): Promise<{
+  audioBuffer: Buffer;
+  contentType: string;
+  model: string;
+  detectedLanguage: 'ml' | 'en' | 'mixed';
+}> {
   const cfg = getGeminiConfig();
   const runtime = getGeminiRuntimeState();
   if (!cfg.apiKey || !cfg.ttsModel) {
@@ -681,15 +699,13 @@ export async function callGeminiSpeak(options: {
     });
   }
 
-  const cleanText = String(options.text || '')
-    .replace(/```[\s\S]*?```/g, ' code snippet ')
-    .replace(/[*_`#>]+/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 1200);
+  const langMode = normalizeVoiceLanguage(options.language);
+  const { spokenText, detectedLanguage, styleHint } = prepareTextForSpeech(
+    options.text,
+    langMode
+  );
 
-  if (!cleanText) {
+  if (!spokenText) {
     throw new GeminiApiError('EMPTY_SPEECH_TEXT', { status: 400, reason: 'invalid_request' });
   }
 
@@ -698,14 +714,23 @@ export async function callGeminiSpeak(options: {
 
   const { ttsAi } = getSharedClients(cfg.apiKey);
 
-  try {
+  const attemptSpeak = async (useStyleMetadata: boolean) => {
+    const part = useStyleMetadata
+      ? ({
+          text: spokenText,
+          speechMetadata: {
+            style: styleHint,
+          },
+        } as any)
+      : { text: spokenText };
+
     const response = await withTimeout(
       ttsAi.models.generateContent({
         model: cfg.ttsModel,
         contents: [
           {
             role: 'user',
-            parts: [{ text: cleanText }],
+            parts: [part],
           },
         ],
         config: {
@@ -720,16 +745,33 @@ export async function callGeminiSpeak(options: {
       28_000
     );
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    const parts = response.candidates?.[0]?.content?.parts || [];
+    const audioPart = parts.find((p: any) => p?.inlineData?.data);
+    return audioPart?.inlineData?.data || '';
+  };
+
+  try {
+    let base64Audio = await attemptSpeak(true);
+    if (!base64Audio) {
+      // Retry once without speechMetadata in case a mixed-script phrase produced an empty response
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      base64Audio = await attemptSpeak(false);
+    }
+
     if (!base64Audio) {
       throw new Error('Gemini TTS returned an empty audio payload.');
     }
 
     const wavBuffer = Buffer.from(base64Audio, 'base64');
     console.info(
-      `[gemini] endpoint=speak model=${cfg.ttsModel} voice=${voiceName} status=200 chars=${cleanText.length} bytes=${wavBuffer.length}`
+      `[gemini] endpoint=speak model=${cfg.ttsModel} voice=${voiceName} lang=${detectedLanguage} status=200 chars=${spokenText.length} bytes=${wavBuffer.length}`
     );
-    return { audioBuffer: wavBuffer, contentType: 'audio/wav', model: cfg.ttsModel };
+    return {
+      audioBuffer: wavBuffer,
+      contentType: 'audio/wav',
+      model: cfg.ttsModel,
+      detectedLanguage,
+    };
   } catch (err) {
     const classified = classifyGeminiError(err);
     recordFailure(cfg.apiKey, 'speak', cfg.ttsModel, classified);

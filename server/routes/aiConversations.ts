@@ -87,6 +87,23 @@ function sanitizeSavedMessages(rawMessages: unknown): Array<Record<string, any>>
           page: l.page.slice(0, 40),
         }));
     }
+    if (
+      item.selectedProductRef &&
+      typeof item.selectedProductRef === 'object' &&
+      typeof item.selectedProductRef.id === 'string' &&
+      item.selectedProductRef.id.trim()
+    ) {
+      cleanMsg.selectedProductRef = {
+        id: item.selectedProductRef.id.trim().slice(0, 120),
+        type: item.selectedProductRef.type === 'digital' ? 'digital' : 'physical',
+        name: String(item.selectedProductRef.name || '').trim().slice(0, 180),
+        position:
+          Number.isInteger(Number(item.selectedProductRef.position)) &&
+          Number(item.selectedProductRef.position) > 0
+            ? Number(item.selectedProductRef.position)
+            : 1,
+      };
+    }
 
     // Explicitly do NOT persist internal provider/model identifiers
     sanitized.push(cleanMsg);

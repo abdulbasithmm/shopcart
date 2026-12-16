@@ -162,10 +162,11 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
     openExternalPurchaseUrl(validPurchaseUrl);
   };
 
-  const handleEditCart = () => {
+  const handleAddToCart = () => {
     if (!product) return;
     if (!isInDigitalCart(product.id)) {
       addDigitalToCart(product, 1);
+      showToast(`Added "${product.title}" to Digital Cart`, 'success');
     }
     openCartDrawer('digital');
   };
@@ -220,12 +221,12 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 
   if (isLoading && !product) {
     return (
-      <div className="min-h-screen bg-[#fffcf8]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-10 animate-pulse space-y-6">
-          <div className="h-5 w-44 bg-orange-100 rounded-lg" />
+      <div className="editorial-dark min-h-screen bg-[#0B0B0D]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 animate-pulse space-y-6">
+          <div className="h-5 w-44 bg-white/10 rounded-lg" />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <div className="lg:col-span-7 aspect-[4/3] bg-orange-100/70 rounded-3xl" />
-            <div className="lg:col-span-5 h-96 bg-orange-100/70 rounded-3xl" />
+            <div className="lg:col-span-7 aspect-[4/3] bg-[#1B1B1D] rounded-2xl" />
+            <div className="lg:col-span-5 h-96 bg-[#1B1B1D] rounded-2xl" />
           </div>
         </div>
       </div>
@@ -234,17 +235,17 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 
   if (!product) {
     return (
-      <div className="min-h-screen bg-[#fffcf8]">
+      <div className="editorial-dark min-h-screen bg-[#0B0B0D] text-white">
         <div className="max-w-xl mx-auto px-4 py-20 text-center">
-          <Layers className="w-12 h-12 text-orange-300 mx-auto mb-3" />
-          <h1 className="text-2xl font-bold text-slate-900">Digital product not found</h1>
-          <p className="text-sm text-slate-600 mt-2">
+          <Layers className="w-12 h-12 text-[#F28C28]/70 mx-auto mb-3" />
+          <h1 className="text-2xl font-bold text-white">Digital product not found</h1>
+          <p className="text-sm text-[#A6A6A6] mt-2">
             This digital item may have been moved or removed.
           </p>
           <button
             type="button"
-            onClick={() => onNavigate('digital')}
-            className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#e58400] text-white text-sm font-bold hover:bg-[#cf7700] cursor-pointer"
+            onClick={() => onNavigate('digital', { section: 'digital' })}
+            className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F28C28] text-white text-sm font-bold hover:bg-[#D97716] cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Digital Products</span>
@@ -255,32 +256,33 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
   }
 
   const savingsPct =
-    product.originalPrice > product.price
+    product.originalPrice > product.price && product.price > 0
       ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
       : 0;
+  const cartQty = getDigitalCartQuantity(product.id);
 
   return (
-    <div className="min-h-screen bg-[#fffcf8] text-slate-900 pb-24 md:pb-20 overflow-x-hidden">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-8">
-        {/* Clean Breadcrumb */}
-        <div className="flex items-center justify-between gap-2 mb-5 min-w-0">
+    <div className="editorial-dark min-h-screen bg-[#0B0B0D] text-white pb-24 md:pb-20 overflow-x-hidden">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8">
+        {/* Clean Editorial Breadcrumb */}
+        <div className="flex items-center justify-between gap-2 mb-6 min-w-0">
           <button
             type="button"
-            onClick={() => onNavigate('digital')}
-            className="inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer min-w-0 truncate"
+            onClick={() => onNavigate('digital', { section: 'digital' })}
+            className="inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold text-[#A6A6A6] hover:text-white transition-colors cursor-pointer min-w-0 truncate"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span className="truncate">Digital Products</span>
-            <span className="text-slate-300 shrink-0">/</span>
-            <span className="text-[#c77000] truncate">{product.categoryName}</span>
+            <span className="text-white/25 shrink-0">/</span>
+            <span className="text-[#F28C28] truncate">{product.categoryName}</span>
           </button>
 
           <button
             type="button"
             onClick={handleShare}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#151515] border border-white/15 hover:border-[#F28C28]/60 text-xs font-semibold text-white cursor-pointer shrink-0 transition-colors"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            <Share2 className="w-3.5 h-3.5 text-[#F28C28]" />
             <span>Share</span>
           </button>
         </div>
@@ -289,9 +291,8 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
           {/* LEFT: Large Cover Gallery + Tabbed Contents & Specs */}
           <div className="lg:col-span-7 space-y-5 sm:space-y-6 min-w-0">
-            {/* Primary 4:3 Preview Frame */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs">
-              <div className="relative aspect-[4/3] w-full bg-slate-900 overflow-hidden">
+            <div className="bg-[#1B1B1D] rounded-2xl border border-white/10 overflow-hidden shadow-[0_24px_60px_-28px_rgba(0,0,0,0.9)]">
+              <div className="relative aspect-[4/3] w-full bg-[#151515] overflow-hidden">
                 <img
                   src={galleryImages[activeImageIdx] || product.coverImage}
                   alt={product.title}
@@ -301,7 +302,7 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                 <button
                   type="button"
                   onClick={() => setLightboxOpen(true)}
-                  className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-[#1f2328]/85 hover:bg-[#1f2328] text-white text-xs font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+                  className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B0B0D]/90 hover:bg-[#F28C28] border border-white/15 hover:border-[#F28C28] text-white text-xs font-semibold backdrop-blur-xs transition-colors cursor-pointer"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                   <span>Full Preview</span>
@@ -311,7 +312,7 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
               {galleryImages.length > 1 && (
                 <div
                   data-no-swipe="true"
-                  className="p-3 bg-slate-50 border-t border-slate-200 flex items-center gap-2.5 overflow-x-auto"
+                  className="p-3 bg-[#151515] border-t border-white/10 flex items-center gap-2.5 overflow-x-auto no-scrollbar"
                 >
                   {galleryImages.map((url, idx) => (
                     <button
@@ -320,8 +321,8 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                       onClick={() => setActiveImageIdx(idx)}
                       className={`w-16 sm:w-20 aspect-[4/3] rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
                         activeImageIdx === idx
-                          ? 'border-[#e58400]'
-                          : 'border-slate-200 opacity-75 hover:opacity-100'
+                          ? 'border-[#F28C28]'
+                          : 'border-white/10 opacity-70 hover:opacity-100'
                       }`}
                     >
                       <img
@@ -336,11 +337,11 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
               )}
             </div>
 
-            {/* Structured Content Tabs (Scrollable on narrow mobile so labels never wrap/overflow) */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+            {/* Structured Content Tabs */}
+            <div className="bg-[#151515] rounded-2xl border border-white/10 overflow-hidden">
               <div
                 data-no-swipe="true"
-                className="flex border-b border-slate-200 bg-slate-50/70 overflow-x-auto no-scrollbar"
+                className="flex border-b border-white/10 bg-[#1B1B1D] overflow-x-auto no-scrollbar"
               >
                 {(
                   [
@@ -356,10 +357,10 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`shrink-0 px-4 sm:px-6 py-3 sm:py-3.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`shrink-0 px-4 sm:px-6 py-3.5 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                       activeTab === tab.id
-                        ? 'border-[#e58400] text-slate-900 bg-white'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                        ? 'border-[#F28C28] text-white bg-[#151515]'
+                        : 'border-transparent text-[#A6A6A6] hover:text-white'
                     }`}
                   >
                     {tab.label}
@@ -367,32 +368,32 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                 ))}
               </div>
 
-              <div className="p-4 sm:p-7 min-w-0">
+              <div className="p-5 sm:p-7 min-w-0">
                 {activeTab === 'overview' && (
                   <div className="space-y-5 min-w-0">
-                    <p className="text-sm sm:text-base text-slate-700 leading-relaxed break-words whitespace-pre-line">
+                    <p className="text-sm sm:text-base text-white/90 leading-relaxed break-words whitespace-pre-line">
                       {product.fullDescription || product.shortDescription}
                     </p>
 
                     {product.previewSummary && (
-                      <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 break-words">
-                        <span className="font-semibold text-[#b86900]">Preview Note: </span>
+                      <div className="bg-[#0B0B0D] border border-[#F28C28]/30 rounded-xl p-4 text-xs sm:text-sm text-[#A6A6A6] break-words">
+                        <span className="font-bold text-[#F28C28]">Preview Note: </span>
                         {product.previewSummary}
                       </div>
                     )}
 
                     {product.previewHighlights.length > 0 && (
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#A6A6A6] mb-3">
                           What You Get Inside
                         </h3>
                         <ul className="space-y-2.5">
                           {product.previewHighlights.map((item, idx) => (
                             <li
                               key={idx}
-                              className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 break-words"
+                              className="flex items-start gap-2.5 text-xs sm:text-sm text-white/85 break-words"
                             >
-                              <CheckCircle2 className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
+                              <CheckCircle2 className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
                               <span className="min-w-0">{item}</span>
                             </li>
                           ))}
@@ -404,7 +405,7 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 
                 {activeTab === 'files' && (
                   <div className="space-y-3 min-w-0">
-                    <p className="text-xs sm:text-sm text-slate-600">
+                    <p className="text-xs sm:text-sm text-[#A6A6A6]">
                       Included digital files in this release:
                     </p>
                     {product.includedFiles.length > 0 ? (
@@ -412,15 +413,15 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                         {product.includedFiles.map((fileItem, idx) => (
                           <li
                             key={idx}
-                            className="flex items-start gap-2.5 text-xs sm:text-sm font-mono text-slate-800 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5 min-w-0"
+                            className="flex items-start gap-2.5 text-xs sm:text-sm font-mono text-white/90 bg-[#0B0B0D] border border-white/[0.08] rounded-xl px-3.5 py-2.5 min-w-0"
                           >
-                            <FileText className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
+                            <FileText className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
                             <span className="break-all min-w-0">{fileItem}</span>
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-sm text-slate-500">
+                      <p className="text-sm text-[#A6A6A6]">
                         Digital bundle packaged in {product.fileFormat} format.
                       </p>
                     )}
@@ -429,43 +430,43 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 
                 {activeTab === 'specs' && (
                   <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
-                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 min-w-0">
-                      <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                    <div className="bg-[#0B0B0D] rounded-xl p-3.5 border border-white/[0.08] min-w-0">
+                      <dt className="text-[11px] uppercase tracking-wider text-[#A6A6A6] font-semibold">
                         File Format
                       </dt>
-                      <dd className="font-semibold text-slate-900 mt-1 break-words">
+                      <dd className="font-semibold text-white mt-1 break-words">
                         {product.fileFormat}
                       </dd>
                     </div>
-                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 min-w-0">
-                      <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                    <div className="bg-[#0B0B0D] rounded-xl p-3.5 border border-white/[0.08] min-w-0">
+                      <dt className="text-[11px] uppercase tracking-wider text-[#A6A6A6] font-semibold">
                         Package Size
                       </dt>
-                      <dd className="font-semibold text-slate-900 mt-1 tabular-nums break-words">
+                      <dd className="font-semibold text-white mt-1 tabular-nums break-words">
                         {product.fileSize || 'Cloud Digital Package'}
                       </dd>
                     </div>
-                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 min-w-0">
-                      <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                    <div className="bg-[#0B0B0D] rounded-xl p-3.5 border border-white/[0.08] min-w-0">
+                      <dt className="text-[11px] uppercase tracking-wider text-[#A6A6A6] font-semibold">
                         Release Version
                       </dt>
-                      <dd className="font-semibold text-slate-900 mt-1 break-words">
+                      <dd className="font-semibold text-white mt-1 break-words">
                         {product.version}
                       </dd>
                     </div>
-                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 min-w-0">
-                      <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                    <div className="bg-[#0B0B0D] rounded-xl p-3.5 border border-white/[0.08] min-w-0">
+                      <dt className="text-[11px] uppercase tracking-wider text-[#A6A6A6] font-semibold">
                         License Type
                       </dt>
-                      <dd className="font-semibold text-slate-900 mt-1 break-words">
+                      <dd className="font-semibold text-white mt-1 break-words">
                         {product.licenseType}
                       </dd>
                     </div>
-                    <div className="sm:col-span-2 bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 min-w-0">
-                      <dt className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                    <div className="sm:col-span-2 bg-[#0B0B0D] rounded-xl p-3.5 border border-white/[0.08] min-w-0">
+                      <dt className="text-[11px] uppercase tracking-wider text-[#A6A6A6] font-semibold">
                         Compatibility
                       </dt>
-                      <dd className="font-medium text-slate-900 mt-1 break-words">
+                      <dd className="font-medium text-white/90 mt-1 break-words">
                         {product.compatibility || 'Desktop & Mobile'}
                       </dd>
                     </div>
@@ -477,98 +478,96 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 
           {/* RIGHT: Sticky Digital Purchase & Verified Access Card */}
           <aside className="lg:col-span-5 lg:sticky lg:top-24 min-w-0">
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-7 space-y-5">
+            <div className="bg-[#1B1B1D] rounded-2xl border border-white/10 shadow-[0_24px_60px_-28px_rgba(0,0,0,0.9)] p-5 sm:p-7 space-y-5">
               <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-[#c77000] flex-wrap">
+                <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.14em] text-[#F28C28] flex-wrap">
                   <FileCode2 className="w-3.5 h-3.5 shrink-0" />
                   <span className="break-words">
                     {product.categoryName} · {product.fileFormat}
-                    {product.version ? ` · ${product.version}` : ''}
+                    {product.version ? ` · ${product.version}` : ''} ·{' '}
+                    {product.price === 0 ? 'Free' : 'Paid'}
                   </span>
                 </div>
-                <h1 className="text-xl sm:text-3xl font-bold text-slate-900 mt-1.5 leading-snug break-words">
+                <h1 className="text-xl sm:text-3xl font-black text-white mt-2 leading-snug break-words">
                   {product.title}
                 </h1>
                 {product.tagline && (
-                  <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed break-words">
+                  <p className="text-xs sm:text-sm text-[#A6A6A6] mt-2 leading-relaxed break-words">
                     {product.tagline}
                   </p>
                 )}
               </div>
 
               {/* Tabular Price Row */}
-              <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-3 pt-2 border-t border-slate-100 tabular-nums">
-                <span className="text-2xl sm:text-3xl font-bold text-slate-900">
-                  {formatPrice(product.price)}
+              <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-3 pt-3 border-t border-white/10 tabular-nums">
+                <span className="text-2xl sm:text-3xl font-extrabold text-white">
+                  {product.price === 0 ? 'Free' : formatPrice(product.price)}
                 </span>
-                {product.originalPrice > product.price && (
-                  <span className="text-sm sm:text-base text-slate-400 line-through">
+                {product.originalPrice > product.price && product.price > 0 && (
+                  <span className="text-sm sm:text-base text-[#A6A6A6] line-through">
                     {formatPrice(product.originalPrice)}
                   </span>
                 )}
                 {savingsPct > 0 && (
-                  <span className="text-xs sm:text-sm font-bold text-[#c77000]">
+                  <span className="text-xs sm:text-sm font-bold text-[#F28C28]">
                     Save {savingsPct}%
                   </span>
                 )}
               </div>
 
-              {/* PRIMARY PURCHASE ACTION (Connected to Admin-Configured Purchase URL) */}
+              {/* PRIMARY PURCHASE ACTION */}
               {validPurchaseUrl ? (
                 <div className="space-y-2">
                   <button
                     type="button"
                     onClick={handleOpenPurchaseLink}
-                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#e58400] hover:bg-[#cf7700] text-white text-sm sm:text-base font-bold shadow-sm transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F28C28] hover:bg-[#D97716] text-white text-sm sm:text-base font-bold transition-colors cursor-pointer min-h-[48px]"
                   >
                     <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>Purchase / Get Product</span>
+                    <span>Buy Now / Get Product</span>
                     <ExternalLink className="w-4 h-4 shrink-0" />
                   </button>
-                  <p className="text-[11px] text-slate-500 text-center">
+                  <p className="text-[11px] text-[#A6A6A6] text-center">
                     Opens the verified product purchase link in a new tab.
                   </p>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-xl bg-[#0B0B0D] border border-white/10 text-xs text-[#A6A6A6] flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="font-bold text-slate-900">
-                      Direct purchase link currently unavailable
-                    </p>
-                    <p className="mt-0.5 text-slate-700 leading-relaxed">
-                      A direct purchase link has not been configured for this digital item yet. You can enquire with our team on WhatsApp below.
+                    <p className="font-bold text-white">Direct WhatsApp Ordering Available</p>
+                    <p className="mt-0.5 leading-relaxed">
+                      Add this release to your Digital Cart or place an instant order with our team
+                      on WhatsApp below.
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* DIGITAL CART EDIT ACTION */}
+              {/* ADD TO CART ACTION */}
               <button
                 type="button"
-                onClick={handleEditCart}
-                className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
-                  getDigitalCartQuantity(product.id) > 0
-                    ? 'border-[#0b5c37] bg-emerald-50 hover:bg-emerald-100 text-[#0b5c37]'
-                    : 'border-orange-200 bg-orange-50/80 hover:bg-orange-100 text-[#c76800]'
+                onClick={handleAddToCart}
+                className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border text-sm font-bold transition-colors cursor-pointer min-h-[46px] ${
+                  cartQty > 0
+                    ? 'border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/20 text-emerald-300'
+                    : 'border-[#F28C28]/50 bg-[#F28C28]/10 hover:bg-[#F28C28]/20 text-[#F28C28]'
                 }`}
               >
                 <ShoppingCart className="w-4 h-4 shrink-0" />
                 <span>
-                  {getDigitalCartQuantity(product.id) > 0
-                    ? `Edit Cart (${getDigitalCartQuantity(product.id)} in Digital Cart)`
-                    : 'Edit Cart'}
+                  {cartQty > 0 ? `In Digital Cart (${cartQty}) — Edit Cart` : 'Add to Cart'}
                 </span>
               </button>
 
-              {/* Optional WhatsApp Enquiry Section */}
-              <div className="pt-3 border-t border-slate-100 space-y-3">
+              {/* WhatsApp Order Section */}
+              <div className="pt-3 border-t border-white/10 space-y-3">
                 <div className="space-y-1.5">
                   <label
                     htmlFor="digital-delivery-email"
-                    className="block text-xs font-semibold text-slate-700"
+                    className="block text-xs font-semibold text-[#A6A6A6]"
                   >
-                    Email for WhatsApp Enquiry (optional)
+                    Email for Digital Delivery / Enquiry (optional)
                   </label>
                   <input
                     id="digital-delivery-email"
@@ -576,42 +575,42 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                     value={deliveryEmail}
                     onChange={(e) => setDeliveryEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#e58400]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-white/15 text-sm text-white placeholder:text-[#A6A6A6]/60 focus:outline-none focus:border-[#F28C28]"
                   />
                 </div>
 
                 <button
                   type="button"
                   onClick={handleOrderOnWhatsApp}
-                  className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+                  className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-bold transition-colors cursor-pointer min-h-[46px] ${
                     validPurchaseUrl
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                      ? 'bg-[#151515] hover:bg-[#242428] text-white border border-white/15'
+                      : 'bg-[#F28C28] hover:bg-[#D97716] text-white'
                   }`}
                 >
                   <MessageCircle className="w-4 h-4 shrink-0" />
-                  <span>Enquire / Order on WhatsApp</span>
+                  <span>{validPurchaseUrl ? 'Enquire on WhatsApp' : 'Buy Now via WhatsApp'}</span>
                 </button>
 
-                <p className="text-[11px] text-slate-500 text-center">
+                <p className="text-[11px] text-[#A6A6A6] text-center tabular-nums">
                   WhatsApp support &amp; enquiries: {SHOPCART_WHATSAPP_NUMBER_DISPLAY}
                 </p>
               </div>
 
               {/* Digital Release Details */}
-              <div className="pt-4 border-t border-slate-100 space-y-2.5 text-xs sm:text-sm text-slate-700">
+              <div className="pt-4 border-t border-white/10 space-y-2.5 text-xs sm:text-sm text-[#A6A6A6]">
                 <div className="flex items-start gap-2.5">
-                  <Zap className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
+                  <Zap className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
                   <span className="break-words">{product.deliveryNote}</span>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <Layers className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
+                  <Layers className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
                   <span className="break-words">
                     Digital product · No physical shipping · Format: {product.fileFormat}
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
+                  <ShieldCheck className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
                   <span className="break-words">License: {product.licenseType}</span>
                 </div>
               </div>
@@ -621,36 +620,39 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
 
         {/* Related Digital Releases */}
         {relatedProducts.length > 0 && (
-          <section className="mt-12 sm:mt-14 pt-8 border-t border-slate-200">
-            <div className="flex items-center justify-between gap-4 mb-5">
+          <section className="mt-14 pt-10 border-t border-white/10">
+            <div className="flex items-center justify-between gap-4 mb-6">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#c77000]">
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F28C28]">
                   More Digital Releases
                 </p>
-                <h2 className="text-lg sm:text-2xl font-bold text-slate-900 mt-0.5">
+                <h2 className="text-lg sm:text-2xl font-black text-white mt-1">
                   Continue Exploring
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('digital')}
-                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#c77000] hover:text-[#9c5700] cursor-pointer shrink-0"
+                onClick={() => onNavigate('digital', { section: 'digital' })}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#F28C28] hover:text-white transition-colors cursor-pointer shrink-0"
               >
                 <span>View All</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {relatedProducts.map((rel) => (
                 <article
                   key={rel.id}
                   onClick={() =>
-                    onNavigate('digital-product', { digitalProductId: rel.id })
+                    onNavigate('digital-product', {
+                      digitalProductId: rel.id,
+                      section: 'digital',
+                    })
                   }
-                  className="group bg-white rounded-2xl border border-slate-200/90 overflow-hidden cursor-pointer hover:shadow-md transition-all min-w-0"
+                  className="group bg-[#1B1B1D] rounded-2xl border border-white/10 hover:border-[#F28C28]/60 overflow-hidden cursor-pointer transition-all min-w-0"
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-slate-900">
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#151515]">
                     <img
                       src={rel.coverImage}
                       alt={rel.title}
@@ -660,18 +662,18 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
                     />
                   </div>
                   <div className="p-4 min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#c77000] truncate">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F28C28] truncate">
                       {rel.categoryName} · {rel.fileFormat}
                     </p>
-                    <h3 className="text-base font-bold text-slate-900 mt-1 line-clamp-1 group-hover:text-[#c77000] transition-colors">
+                    <h3 className="text-base font-extrabold text-white mt-1 line-clamp-1 group-hover:text-[#F28C28] transition-colors">
                       {rel.title}
                     </h3>
                     <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-                      <span className="text-base font-bold text-slate-900">
-                        {formatPrice(rel.price)}
+                      <span className="text-base font-extrabold text-white">
+                        {rel.price === 0 ? 'Free' : formatPrice(rel.price)}
                       </span>
-                      {rel.originalPrice > rel.price && (
-                        <span className="text-xs text-slate-400 line-through">
+                      {rel.originalPrice > rel.price && rel.price > 0 && (
+                        <span className="text-xs text-[#A6A6A6] line-through">
                           {formatPrice(rel.originalPrice)}
                         </span>
                       )}
@@ -695,20 +697,20 @@ export const DigitalProductDetailPage: React.FC<DigitalProductDetailPageProps> =
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-4xl w-full bg-[#1f2328] rounded-2xl overflow-hidden border border-white/15 shadow-2xl"
+            className="relative max-w-4xl w-full bg-[#151515] rounded-2xl overflow-hidden border border-white/15 shadow-2xl"
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 gap-2">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 gap-2 bg-[#1B1B1D]">
               <span className="text-sm font-semibold text-white truncate">{product.title}</span>
               <button
                 type="button"
                 onClick={() => setLightboxOpen(false)}
                 aria-label="Close preview"
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-[#A6A6A6] hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="aspect-[4/3] w-full bg-black">
+            <div className="aspect-[4/3] w-full bg-[#0B0B0D]">
               <img
                 src={galleryImages[activeImageIdx] || product.coverImage}
                 alt={product.title}

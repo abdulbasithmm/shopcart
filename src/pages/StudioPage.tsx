@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type {
   AiWorkspaceMode,
+  DigitalProduct,
   PageView,
   StorefrontSection,
   StudioBuilderProjectType,
@@ -10,6 +11,7 @@ import type {
 } from '../types';
 import { DEFAULT_STUDIO_SERVICES, DEFAULT_STUDIO_TEMPLATES } from '../data/studioDefaults';
 import { fetchStudioCatalog } from '../services/studioService';
+import { fetchDigitalCatalog } from '../services/digitalService';
 import { StudioHero } from '../components/studio/StudioHero';
 import { StudioCreateWithAiCta } from '../components/studio/StudioCreateWithAiCta';
 import { StudioTemplatesMarketplace } from '../components/studio/StudioTemplatesMarketplace';
@@ -33,16 +35,18 @@ interface StudioPageProps {
 export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
   const [services, setServices] = useState<StudioService[]>(DEFAULT_STUDIO_SERVICES);
   const [templates, setTemplates] = useState<StudioTemplate[]>(DEFAULT_STUDIO_TEMPLATES);
+  const [digitalProducts, setDigitalProducts] = useState<DigitalProduct[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
     setIsLoading(true);
-    fetchStudioCatalog()
-      .then((res) => {
+    Promise.all([fetchStudioCatalog(), fetchDigitalCatalog()])
+      .then(([studioRes, digitalRes]) => {
         if (!mounted) return;
-        if (res.services.length > 0) setServices(res.services);
-        if (res.templates.length > 0) setTemplates(res.templates);
+        if (studioRes.services.length > 0) setServices(studioRes.services);
+        if (studioRes.templates.length > 0) setTemplates(studioRes.templates);
+        if (digitalRes.products.length > 0) setDigitalProducts(digitalRes.products);
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
@@ -51,6 +55,14 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
       mounted = false;
     };
   }, []);
+
+  const digitalProductsById = useMemo(() => {
+    const map: Record<string, DigitalProduct> = {};
+    for (const p of digitalProducts) {
+      map[p.id] = p;
+    }
+    return map;
+  }, [digitalProducts]);
 
   const handleLaunchAiBuilder = (
     projectType: StudioBuilderProjectType = 'website',
@@ -94,14 +106,13 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#222222] pb-20 md:pb-0">
-      {/* Studio Homepage — Exact requested section order:
+    <div className="editorial-dark min-h-screen bg-[#0B0B0D] text-white pb-20 md:pb-0">
+      {/* Studio Homepage:
           1. Hero section
           2. Create with AI CTA
-          3. Website Templates Showcase
+          3. Featured Templates + Website Templates Showcase
           4. Our Services
-          5. Contact section
-          (6. Footer rendered immediately below by App shell) */}
+          5. Contact section */}
       {view === 'home' && (
         <>
           <StudioHero
@@ -112,6 +123,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
           <StudioCreateWithAiCta onLaunchBuilder={handleLaunchAiBuilder} />
           <StudioTemplatesMarketplace
             templates={templates}
+            digitalProductsById={digitalProductsById}
             onNavigate={onNavigate}
             onCreateSimilarWebsite={handleCreateSimilarWebsite}
           />
@@ -123,18 +135,18 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
       {/* Focused Services View */}
       {view === 'services' && (
         <>
-          <div className="bg-[#FFFFFF] border-b border-neutral-200 py-8 sm:py-10">
+          <div className="bg-[#0B0B0D] editorial-atmosphere border-b border-white/[0.08] py-10 sm:py-14">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold text-[#F28C28]">
+                <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F28C28]">
                   Shopcart Studio · Our Services
                 </p>
-                <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#222222] mt-1">
+                <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white mt-2">
                   Website &amp; App Development
                 </h1>
               </div>
               {isLoading && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
+                <span className="inline-flex items-center gap-1.5 text-xs text-[#A6A6A6]">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F28C28]" />
                   <span>Syncing services...</span>
                 </span>
@@ -151,6 +163,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
         <>
           <StudioTemplatesMarketplace
             templates={templates}
+            digitalProductsById={digitalProductsById}
             onNavigate={onNavigate}
             onCreateSimilarWebsite={handleCreateSimilarWebsite}
           />

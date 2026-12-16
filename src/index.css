@@ -101,3 +101,41 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Scoped Premium Dark Editorial Atmosphere (Shopcart Studio & Digital Products only) */
+.editorial-dark {
+  background-color: #0b0b0d;
+  color: #ffffff;
+  color-scheme: dark;
+}
+
+.editorial-dark select option,
+.editorial-dark select optgroup {
+  background-color: #151515;
+  color: #ffffff;
+}
+
+.editorial-atmosphere {
+  background-image:
+    radial-gradient(ellipse 68% 52% at 50% 0%, rgba(242, 140, 40, 0.11), transparent 64%),
+    radial-gradient(circle at 18% 72%, rgba(255, 255, 255, 0.035), transparent 45%),
+    radial-gradient(circle at 84% 78%, rgba(242, 140, 40, 0.06), transparent 48%);
+}
+
+.editorial-contact-atmosphere {
+  background-image:
+    radial-gradient(ellipse 65% 58% at 50% 45%, rgba(242, 140, 40, 0.09), transparent 68%),
+    radial-gradient(circle at 15% 20%, rgba(255, 255, 255, 0.03), transparent 42%),
+    radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.025), transparent 42%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editorial-dark *,
+  .editorial-dark *::before,
+  .editorial-dark *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

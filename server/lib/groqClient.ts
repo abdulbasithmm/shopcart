@@ -31,6 +31,7 @@ export interface GroqConfig {
   apiKey: string;
   chatModel: string;
   fallbackModel: string;
+  visionModel: string;
   sttModel: string;
   maxTokens: number;
 }
@@ -70,9 +71,13 @@ export class GroqApiError extends Error {
   }
 }
 
+export type GroqContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 export interface GroqChatMessage {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | GroqContentPart[];
 }
 
 let groqCooldown: {
@@ -100,6 +105,7 @@ export function getGroqConfig(): GroqConfig {
     apiKey: env.apiKey,
     chatModel: env.chatModel,
     fallbackModel: env.fallbackModel,
+    visionModel: env.visionModel,
     sttModel: env.sttModel,
     maxTokens: env.maxTokens,
   };
@@ -380,9 +386,11 @@ export async function callGroqChat(options: {
       timeoutMs,
     });
   } catch (err) {
-    // Only fallback to secondary Groq model if primary model is 404/decommissioned or temporary 5xx.
-    // NEVER retry on 400 invalid_request or 401/403 invalid_key.
+    // Only fallback to secondary Groq text model if primary model is 404/decommissioned or temporary 5xx
+    // AND the request is text-only (never route multimodal vision payloads to text-only fallback models).
+    const isMultimodal = options.messages.some((m) => Array.isArray(m.content));
     if (
+      !isMultimodal &&
       err instanceof GroqApiError &&
       (err.reason === 'model_unavailable' || err.reason === 'server_error') &&
       cfg.fallbackModel &&

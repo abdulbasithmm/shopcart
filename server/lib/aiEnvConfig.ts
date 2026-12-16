@@ -24,6 +24,7 @@ export const AI_DEFAULT_MODELS = {
   groq: {
     chat: 'openai/gpt-oss-120b',
     fallback: 'openai/gpt-oss-20b',
+    vision: 'meta-llama/llama-4-scout-17b-16e-instruct',
     stt: 'whisper-large-v3-turbo',
     maxTokens: 900,
   },
@@ -278,6 +279,7 @@ export interface ValidatedGroqEnv {
   apiKey: string;
   chatModel: string;
   fallbackModel: string;
+  visionModel: string;
   sttModel: string;
   maxTokens: number;
   voiceSttConfigured: boolean;
@@ -383,6 +385,11 @@ export function getValidatedGroqEnv(): ValidatedGroqEnv {
     AI_DEFAULT_MODELS.groq.fallback,
     false
   );
+  const visionModel = resolveOptionalGroqModel(
+    process.env.GROQ_VISION_MODEL,
+    AI_DEFAULT_MODELS.groq.vision,
+    true
+  );
   const sttModel = resolveOptionalGroqModel(
     process.env.GROQ_STT_MODEL,
     AI_DEFAULT_MODELS.groq.stt,
@@ -400,6 +407,7 @@ export function getValidatedGroqEnv(): ValidatedGroqEnv {
     apiKey,
     chatModel,
     fallbackModel,
+    visionModel,
     sttModel,
     maxTokens,
     voiceSttConfigured: Boolean(apiKey && sttModel),

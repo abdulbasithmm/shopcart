@@ -16,7 +16,8 @@ import {
   ExternalLink,
   ShoppingBag,
   Layers,
-  Paperclip,
+  Image as ImageIcon,
+  Camera,
   Sun,
   Moon,
   Plus,
@@ -47,19 +48,35 @@ import {
 import {
   AiStatusResponse,
   AssistantComparisonRow,
+  AssistantHistoryProductRef,
+  AssistantMemoryState,
+  compareProductsByIds,
   deleteAiConversation,
+  fetchActiveCatalogForCompare,
   fetchAiStatus,
   fetchSavedAiConversations,
+  ProductComparisonData,
+  RecommendationMeta,
   runImageProductSearch,
   saveAiConversation,
   SavedAiConversation,
   SavedAiConversationMessage,
   sendAssistantMessage,
+  SupportPayload,
   synthesizeSpeechAudio,
   transcribeVoiceAudio,
+  VoiceLanguageMode,
 } from '../services/aiService';
+import {
+  BrowserSpeechRecognitionInstance,
+  getBrowserSpeechRecognitionCtor,
+  useVoiceCapabilities,
+} from '../hooks/useVoiceCapabilities';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { MarkdownMessage } from '../components/ai/MarkdownMessage';
+import { ProductComparisonCard } from '../components/ai/ProductComparisonCard';
+import { SupportActionCard } from '../components/ai/SupportActionCard';
 import { FullScreenAiBuilder } from '../components/studio/FullScreenAiBuilder';
 import { ProductImage } from '../components/common/ProductImage';
 import { formatPrice } from '../utils/format';
@@ -96,15 +113,28 @@ interface ChatMessage {
   text: string;
   intent?: 'general' | 'shopping' | 'support';
   imagePreviewName?: string;
+  // Session-only local object URL for preview — NEVER sent to Supabase saved conversations
+  localImagePreviewUrl?: string;
+  isImageSearchResult?: boolean;
   products?: Product[];
   digitalProducts?: DigitalProduct[];
+  selectedProductRef?: AssistantHistoryProductRef | null;
   comparisonRows?: AssistantComparisonRow[];
+  comparisonData?: ProductComparisonData;
+  recommendationMeta?: RecommendationMeta;
   supportLinks?: Array<{ label: string; page: string }>;
+  supportData?: SupportPayload;
   timestamp: string;
 }
 
+interface PendingImageAttachment {
+  file: File;
+  previewUrl: string;
+  name: string;
+  sizeBytes: number;
+}
+
 type SaveConsentState = 'undecided' | 'save' | 'dont_save';
-type MicPermissionState = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported' | 'insecure';
 
 interface ComposerFeedbackState {
   type: 'info' | 'error';
@@ -117,10 +147,18 @@ const AI_THEME_STORAGE_KEY = 'shopcart_ai_theme_v1';
 const LEGACY_AI_SESSION_STORAGE_KEY = 'shopcart_ai_session_messages_v1';
 
 const STARTER_PROMPTS = [
+  'Suggest products under ₹500.',
+  'Enikku nalla kitchen products suggest cheyyamo?',
   'Explain how solar panels work simply',
   'മലയാളത്തിൽ ഒരു നല്ല ആശംസ എഴുതൂ',
-  'Best products under ₹2000',
-  'Show Digital Products & templates',
+];
+
+const SUPPORT_QUICK_QUESTIONS = [
+  'How does delivery & shipping work?',
+  'What is the return & refund policy?',
+  'WhatsApp വഴി എങ്ങനെ ഓർഡർ ചെയ്യാം?',
+  'Account registration & login help',
+  'Cart & checkout help',
 ];
 
 function loadSavedTheme(): 'light' | 'dark' {
@@ -141,6 +179,86 @@ function clearLegacySessionStorage() {
   }
 }
 
+function extractMessageProductRefs(msg: ChatMessage): AssistantHistoryProductRef[] {
+  const physicalRefs: AssistantHistoryProductRef[] = (msg.products || []).map((p, idx) => ({
+    id: String(p.id),
+    type: 'physical',
+    name: String(p.name || ''),
+    position: idx + 1,
+  }));
+  const digitalRefs: AssistantHistoryProductRef[] = (msg.digitalProducts || []).map((d, idx) => ({
+    id: String(d.id),
+    type: 'digital',
+    name: String(d.title || ''),
+    position: physicalRefs.length + idx + 1,
+  }));
+  return [...physicalRefs, ...digitalRefs];
+}
+
+function deriveMemoryFromMessages(list: ChatMessage[]): AssistantMemoryState {
+  let selectedProduct: AssistantHistoryProductRef | null = null;
+  let lastProductList: AssistantHistoryProductRef[] = [];
+
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const m = list[i];
+    if (m.role !== 'assistant') continue;
+    const refs = extractMessageProductRefs(m);
+
+    if (!selectedProduct) {
+      if (m.selectedProductRef?.id) {
+        selectedProduct = m.selectedProductRef;
+      } else if (refs.length === 1) {
+        selectedProduct = refs[0];
+      }
+    }
+
+    if (lastProductList.length < 2 && refs.length >= 2) {
+      lastProductList = refs;
+    } else if (lastProductList.length === 0 && refs.length > 0) {
+      lastProductList = refs;
+    }
+
+    if (selectedProduct && lastProductList.length >= 2) break;
+  }
+
+  if (lastProductList.length === 0 && selectedProduct) {
+    lastProductList = [selectedProduct];
+  }
+
+  let userPreferences: AssistantMemoryState['userPreferences'] = null;
+  let comparedProductIds: string[] = [];
+  let supportIssue: AssistantMemoryState['supportIssue'] = null;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (!userPreferences) {
+      const prefs = list[i].recommendationMeta?.activePreferences;
+      if (prefs) {
+        userPreferences = prefs;
+      }
+    }
+    if (comparedProductIds.length === 0 && list[i].comparisonData?.products?.length) {
+      comparedProductIds = list[i].comparisonData!.products.map((p) => String(p.id));
+    }
+    if (!supportIssue && list[i].supportData) {
+      const sd = list[i].supportData!;
+      const prevUserText =
+        i > 0 && list[i - 1].role === 'user' ? list[i - 1].text.slice(0, 260) : sd.topicLabel;
+      supportIssue = {
+        activeTopic: sd.topic,
+        topicLabel: sd.topicLabel,
+        issueSummary: prevUserText,
+        relatedProductId: selectedProduct?.id ?? null,
+        relatedProductName: selectedProduct?.name ?? null,
+        lastUserQuery: prevUserText,
+        needsHumanEscalation: Boolean(sd.escalation?.recommended),
+        language: sd.language,
+      };
+    }
+    if (userPreferences && comparedProductIds.length > 0 && supportIssue) break;
+  }
+
+  return { selectedProduct, lastProductList, userPreferences, comparedProductIds, supportIssue };
+}
+
 function toSavableMessages(list: ChatMessage[]): SavedAiConversationMessage[] {
   return list.map((m) => ({
     id: m.id,
@@ -150,8 +268,12 @@ function toSavableMessages(list: ChatMessage[]): SavedAiConversationMessage[] {
     imagePreviewName: m.imagePreviewName,
     products: m.products,
     digitalProducts: m.digitalProducts,
+    selectedProductRef: m.selectedProductRef ?? null,
     comparisonRows: m.comparisonRows,
+    comparisonData: m.comparisonData,
+    recommendationMeta: m.recommendationMeta,
     supportLinks: m.supportLinks,
+    supportData: m.supportData,
     timestamp: m.timestamp,
   }));
 }
@@ -202,12 +324,18 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
   onNavigate,
 }) => {
   const { user, isAuthenticated } = useAuth();
+  const { addToCart, addDigitalToCart } = useCart();
   const isRealSignedInUser = Boolean(isAuthenticated && user && !user.id.startsWith('usr-demo'));
 
   const [workspaceMode, setWorkspaceMode] = useState<AiWorkspaceMode>(initialMode);
   const [theme, setTheme] = useState<'light' | 'dark'>(loadSavedTheme);
   // Session-only by default: never persisted without explicit user consent
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [memoryState, setMemoryState] = useState<AssistantMemoryState>({
+    selectedProduct: null,
+    lastProductList: [],
+    lastImageSearch: null,
+  });
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
 
@@ -233,83 +361,77 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
   } | null>(null);
   const [showMobileHistory, setShowMobileHistory] = useState(false);
 
+  // Browser voice capabilities & honest permission inspection (never prompts until user taps mic)
+  const voiceCaps = useVoiceCapabilities();
+  const { micPermission, setMicPermission } = voiceCaps;
+
   // Voice output (TTS)
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(false);
   const [playingMessageId, setPlayingMessageId] = useState<string | null>(null);
   const [pausedMessageId, setPausedMessageId] = useState<string | null>(null);
   const [loadingAudioMsgId, setLoadingAudioMsgId] = useState<string | null>(null);
+  const [activeTtsEngine, setActiveTtsEngine] = useState<'server' | 'browser' | null>(null);
   const [composerFeedback, setComposerFeedback] = useState<ComposerFeedbackState | null>(null);
 
-  // Voice input (STT) & honest microphone permission tracking
-  const [micPermission, setMicPermission] = useState<MicPermissionState>('unknown');
+  // Voice input (STT: Malayalam, English & mixed Malayalam-English)
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguageMode>('auto');
   const [isRecording, setIsRecording] = useState(false);
+  const [recordingMode, setRecordingMode] = useState<'server' | 'browser' | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [liveAudioLevels, setLiveAudioLevels] = useState<number[]>([22, 34, 28, 36, 24]);
+  const [liveInterimTranscript, setLiveInterimTranscript] = useState('');
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcribedDraftBanner, setTranscribedDraftBanner] = useState(false);
+
+  // AI Image Search staged preview + upload/analysis progress state (session-only, never stored permanently)
+  const [pendingImage, setPendingImage] = useState<PendingImageAttachment | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageSearchStage, setImageSearchStage] = useState<'uploading' | 'analyzing' | null>(null);
+  const [imageUploadPercent, setImageUploadPercent] = useState(0);
+  const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
+
+  // Interactive AI Product Comparison state (Replace / Add / Remove real Supabase products)
+  const [updatingComparisonMsgId, setUpdatingComparisonMsgId] = useState<string | null>(null);
+  const [compareCatalogProducts, setCompareCatalogProducts] = useState<Product[]>([]);
+  const [isLoadingCompareCatalog, setIsLoadingCompareCatalog] = useState(false);
 
   const isDark = theme === 'dark';
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const imagePreviewUrlsRef = useRef<Set<string>>(new Set());
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<number | null>(null);
   const cancelRecordingRef = useRef(false);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const levelRafRef = useRef<number | null>(null);
+  const speechRecRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
+  const browserFinalTranscriptRef = useRef('');
+  const voiceLanguageRef = useRef<VoiceLanguageMode>('auto');
 
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const speechUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  useEffect(() => {
+    voiceLanguageRef.current = voiceLanguage;
+  }, [voiceLanguage]);
 
   useEffect(() => {
     clearLegacySessionStorage();
     fetchAiStatus().then(setAiStatus).catch(() => {});
   }, []);
 
-  // Inspect browser secure-context, MediaRecorder support, and microphone permission state accurately
+  // Automatically clear stale "microphone blocked" error once permission changes to granted
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
-
-    if (!window.isSecureContext) {
-      setMicPermission('insecure');
-      return;
+    if (micPermission === 'granted') {
+      setComposerFeedback((prev) => (prev?.showMicRetry ? null : prev));
     }
-
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setMicPermission('unsupported');
-      return;
-    }
-
-    let permissionStatus: PermissionStatus | null = null;
-    const handlePermChange = () => {
-      if (!permissionStatus) return;
-      const state = permissionStatus.state;
-      if (state === 'granted' || state === 'denied' || state === 'prompt') {
-        setMicPermission(state);
-      }
-    };
-
-    if (navigator.permissions?.query) {
-      navigator.permissions
-        .query({ name: 'microphone' as PermissionName })
-        .then((status) => {
-          permissionStatus = status;
-          handlePermChange();
-          status.addEventListener?.('change', handlePermChange);
-        })
-        .catch(() => {
-          // Safari/Firefox may not support querying 'microphone' permission directly
-          setMicPermission('prompt');
-        });
-    } else {
-      setMicPermission('prompt');
-    }
-
-    return () => {
-      permissionStatus?.removeEventListener?.('change', handlePermChange);
-    };
-  }, []);
+  }, [micPermission]);
 
   // Load ONLY the authenticated user's own saved conversations from Supabase (RLS-enforced)
   const loadUserSavedConversations = useCallback(async () => {
@@ -359,10 +481,35 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }, [input]);
 
-  // Cleanup audio & mic streams on unmount
+  const stopAudioMeter = () => {
+    if (levelRafRef.current) {
+      window.cancelAnimationFrame(levelRafRef.current);
+      levelRafRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    setLiveAudioLevels([22, 34, 28, 36, 24]);
+  };
+
+  // Cleanup audio, speech recognition, synthesis & mic streams on unmount
   useEffect(() => {
     return () => {
       if (recordingTimerRef.current) window.clearInterval(recordingTimerRef.current);
+      if (levelRafRef.current) window.cancelAnimationFrame(levelRafRef.current);
+      if (audioContextRef.current) {
+        audioContextRef.current.close().catch(() => {});
+        audioContextRef.current = null;
+      }
+      if (speechRecRef.current) {
+        try {
+          speechRecRef.current.abort();
+        } catch {
+          // ignore
+        }
+        speechRecRef.current = null;
+      }
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       }
@@ -370,10 +517,21 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         audioElementRef.current.pause();
         audioElementRef.current = null;
       }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
       for (const url of audioUrlCacheRef.current.values()) {
         URL.revokeObjectURL(url);
       }
       audioUrlCacheRef.current.clear();
+      for (const url of imagePreviewUrlsRef.current.values()) {
+        URL.revokeObjectURL(url);
+      }
+      imagePreviewUrlsRef.current.clear();
     };
   }, []);
 
@@ -382,8 +540,91 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
       audioElementRef.current.pause();
       audioElementRef.current.currentTime = 0;
     }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    speechUtteranceRef.current = null;
+    setActiveTtsEngine(null);
     setPlayingMessageId(null);
     setPausedMessageId(null);
+  };
+
+  const detectClientMessageLang = (text: string): 'ml' | 'en' | 'mixed' => {
+    const mlCount = (text.match(/[\u0D00-\u0D7F]/g) || []).length;
+    const enCount = (text.match(/[A-Za-z]/g) || []).length;
+    if (mlCount >= 4 && enCount >= 4) return 'mixed';
+    if (mlCount >= 2) return 'ml';
+    return 'en';
+  };
+
+  const cleanTextForBrowserSpeech = (raw: string): string => {
+    const hasMl = /[\u0D00-\u0D7F]/.test(raw);
+    return String(raw || '')
+      .replace(/```[\s\S]*?```/g, ' code snippet. ')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/[*_`#>~|]+/g, ' ')
+      .replace(/₹\s*(\d[\d,]*)/g, (_m, amt) => (hasMl ? `${amt} രൂപ` : `${amt} rupees`))
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1200);
+  };
+
+  const playWithBrowserSpeechFallback = (messageId: string, text: string): boolean => {
+    if (!voiceCaps.hasSpeechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      return false;
+    }
+    const clean = cleanTextForBrowserSpeech(text);
+    if (!clean) return false;
+
+    const detectedLang = detectClientMessageLang(clean);
+    if (detectedLang === 'ml' && !voiceCaps.hasMalayalamBrowserVoice) {
+      // Be honest: do not read Malayalam script silently or garbled if no Malayalam browser voice exists
+      return false;
+    }
+
+    const synth = window.speechSynthesis;
+    try {
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(clean);
+      const selectedVoice = voiceCaps.pickBrowserVoice(detectedLang);
+      if (selectedVoice) {
+        utterance.voice = selectedVoice;
+        utterance.lang = selectedVoice.lang;
+      } else {
+        utterance.lang = detectedLang === 'ml' ? 'ml-IN' : 'en-IN';
+      }
+      utterance.rate = 0.98;
+      utterance.onstart = () => {
+        setActiveTtsEngine('browser');
+        setPlayingMessageId(messageId);
+        setPausedMessageId(null);
+      };
+      utterance.onend = () => {
+        speechUtteranceRef.current = null;
+        setActiveTtsEngine(null);
+        setPlayingMessageId(null);
+        setPausedMessageId(null);
+      };
+      utterance.onerror = () => {
+        speechUtteranceRef.current = null;
+        setActiveTtsEngine(null);
+        setPlayingMessageId(null);
+        setPausedMessageId(null);
+      };
+      speechUtteranceRef.current = utterance;
+      synth.speak(utterance);
+      setActiveTtsEngine('browser');
+      setPlayingMessageId(messageId);
+      setPausedMessageId(null);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handlePlayPauseAudio = async (
@@ -393,63 +634,105 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
   ) => {
     setComposerFeedback(null);
 
-    if (!forceReplay && playingMessageId === messageId && audioElementRef.current) {
-      audioElementRef.current.pause();
-      setPlayingMessageId(null);
-      setPausedMessageId(messageId);
-      return;
+    // Pause active playback (server audio OR browser SpeechSynthesis)
+    if (!forceReplay && playingMessageId === messageId) {
+      if (activeTtsEngine === 'browser' && voiceCaps.hasSpeechSynthesis) {
+        try {
+          window.speechSynthesis.pause();
+          setPlayingMessageId(null);
+          setPausedMessageId(messageId);
+          return;
+        } catch {
+          stopActiveAudio();
+          return;
+        }
+      }
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+        setPlayingMessageId(null);
+        setPausedMessageId(messageId);
+        return;
+      }
     }
 
-    if (!forceReplay && pausedMessageId === messageId && audioElementRef.current) {
-      try {
-        await audioElementRef.current.play();
-        setPlayingMessageId(messageId);
-        setPausedMessageId(null);
-      } catch {
-        setComposerFeedback({
-          type: 'error',
-          text: 'Could not resume audio playback in this browser.',
-        });
+    // Resume paused playback (server audio OR browser SpeechSynthesis)
+    if (!forceReplay && pausedMessageId === messageId) {
+      if (activeTtsEngine === 'browser' && voiceCaps.hasSpeechSynthesis) {
+        try {
+          window.speechSynthesis.resume();
+          setPlayingMessageId(messageId);
+          setPausedMessageId(null);
+          return;
+        } catch {
+          // fall through to fresh playback
+        }
       }
-      return;
+      if (audioElementRef.current) {
+        try {
+          await audioElementRef.current.play();
+          setPlayingMessageId(messageId);
+          setPausedMessageId(null);
+        } catch {
+          setComposerFeedback({
+            type: 'error',
+            text: 'Could not resume audio playback in this browser.',
+          });
+        }
+        return;
+      }
     }
 
     stopActiveAudio();
 
+    // Primary: Server-side Gemini TTS (natural Malayalam, English & mixed WAV)
     let blobUrl = audioUrlCacheRef.current.get(messageId);
-    if (!blobUrl) {
+    if (!blobUrl && aiStatus?.voiceTtsAvailable !== false) {
       setLoadingAudioMsgId(messageId);
-      const res = await synthesizeSpeechAudio(text);
+      const res = await synthesizeSpeechAudio(text, 'auto');
       setLoadingAudioMsgId(null);
 
-      if (!res.available) {
+      if (res.success && res.available && res.audioBase64) {
+        blobUrl = base64ToBlobUrl(res.audioBase64, res.contentType || 'audio/wav');
+        audioUrlCacheRef.current.set(messageId, blobUrl);
+      } else {
+        if (!res.available) {
+          fetchAiStatus().then(setAiStatus).catch(() => {});
+        }
+        // Try honest browser SpeechSynthesis fallback ONLY if supported for this language
+        if (playWithBrowserSpeechFallback(messageId, text)) {
+          return;
+        }
         setComposerFeedback({
-          type: 'info',
-          text: res.message || 'AI voice playback is currently unavailable.',
+          type: res.available ? 'error' : 'info',
+          text:
+            res.message ||
+            res.error ||
+            'AI voice playback is currently unavailable for this message. Text responses remain fully available.',
         });
-        fetchAiStatus().then(setAiStatus).catch(() => {});
         return;
       }
+    }
 
-      if (!res.success || !res.audioBase64) {
-        setComposerFeedback({
-          type: 'error',
-          text: res.error || 'Could not generate voice audio right now.',
-        });
+    if (!blobUrl) {
+      if (playWithBrowserSpeechFallback(messageId, text)) {
         return;
       }
-
-      blobUrl = base64ToBlobUrl(res.audioBase64, res.contentType || 'audio/mpeg');
-      audioUrlCacheRef.current.set(messageId, blobUrl);
+      setComposerFeedback({
+        type: 'info',
+        text: 'Voice playback is not supported in this browser right now. Text responses remain fully available.',
+      });
+      return;
     }
 
     const audio = new Audio(blobUrl);
     audioElementRef.current = audio;
     audio.onended = () => {
+      setActiveTtsEngine(null);
       setPlayingMessageId(null);
       setPausedMessageId(null);
     };
     audio.onerror = () => {
+      setActiveTtsEngine(null);
       setPlayingMessageId(null);
       setPausedMessageId(null);
       setComposerFeedback({
@@ -460,12 +743,13 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
 
     try {
       await audio.play();
+      setActiveTtsEngine('server');
       setPlayingMessageId(messageId);
       setPausedMessageId(null);
     } catch {
       setComposerFeedback({
         type: 'info',
-        text: 'Tap Play on the message to hear the voice response.',
+        text: 'Tap Listen on the message to hear the voice response.',
       });
     }
   };
@@ -525,20 +809,24 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
 
   const handleSelectSavedConversation = (conv: SavedAiConversation) => {
     stopActiveAudio();
-    setMessages(
-      (conv.messages || []).map((m) => ({
-        id: m.id,
-        role: m.role,
-        text: m.text,
-        intent: m.intent,
-        imagePreviewName: m.imagePreviewName,
-        products: m.products,
-        digitalProducts: m.digitalProducts,
-        comparisonRows: m.comparisonRows,
-        supportLinks: m.supportLinks,
-        timestamp: m.timestamp,
-      }))
-    );
+    const restoredMessages: ChatMessage[] = (conv.messages || []).map((m) => ({
+      id: m.id,
+      role: m.role,
+      text: m.text,
+      intent: m.intent,
+      imagePreviewName: m.imagePreviewName,
+      products: m.products,
+      digitalProducts: m.digitalProducts,
+      selectedProductRef: m.selectedProductRef ?? null,
+      comparisonRows: m.comparisonRows,
+      comparisonData: m.comparisonData,
+      recommendationMeta: m.recommendationMeta,
+      supportLinks: m.supportLinks,
+      supportData: m.supportData,
+      timestamp: m.timestamp,
+    }));
+    setMessages(restoredMessages);
+    setMemoryState(deriveMemoryFromMessages(restoredMessages));
     setActiveConversationId(conv.id);
     setSaveConsent('save');
     setEditingMessageId(null);
@@ -569,14 +857,37 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
     }
   };
 
+  const clearPendingImage = () => {
+    setPendingImage((prev) => {
+      if (prev?.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+        imagePreviewUrlsRef.current.delete(prev.previewUrl);
+      }
+      return null;
+    });
+  };
+
   const handleClearChat = () => {
     stopActiveAudio();
     for (const url of audioUrlCacheRef.current.values()) {
       URL.revokeObjectURL(url);
     }
     audioUrlCacheRef.current.clear();
+    for (const url of imagePreviewUrlsRef.current.values()) {
+      URL.revokeObjectURL(url);
+    }
+    imagePreviewUrlsRef.current.clear();
     clearLegacySessionStorage();
+    setPendingImage(null);
     setMessages([]);
+    setMemoryState({
+      selectedProduct: null,
+      lastProductList: [],
+      lastImageSearch: null,
+      userPreferences: null,
+      comparedProductIds: [],
+      supportIssue: null,
+    });
     setInput('');
     setEditingMessageId(null);
     setActiveConversationId(null);
@@ -585,6 +896,75 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
     setComposerFeedback(null);
     setTranscribedDraftBanner(false);
     textareaRef.current?.focus();
+  };
+
+  const ensureCompareCatalogLoaded = useCallback(async () => {
+    if (compareCatalogProducts.length > 0 || isLoadingCompareCatalog) return;
+    setIsLoadingCompareCatalog(true);
+    try {
+      const activeProducts = await fetchActiveCatalogForCompare();
+      setCompareCatalogProducts(activeProducts);
+    } finally {
+      setIsLoadingCompareCatalog(false);
+    }
+  }, [compareCatalogProducts.length, isLoadingCompareCatalog]);
+
+  const handleUpdateComparisonOnMessage = async (msgId: string, nextIds: string[]) => {
+    if (updatingComparisonMsgId || nextIds.length < 2) return;
+    setUpdatingComparisonMsgId(msgId);
+    setComposerFeedback(null);
+    try {
+      const targetMsg = messages.find((m) => m.id === msgId);
+      const hasMalayalam = Boolean(targetMsg?.text && /[\u0D00-\u0D7F]/.test(targetMsg.text));
+      const res = await compareProductsByIds({
+        productIds: nextIds,
+        memoryContext: memoryState,
+        languageHint: hasMalayalam ? 'ml' : 'en',
+      });
+      if (!res.success || !res.comparisonData) {
+        setComposerFeedback({
+          type: 'error',
+          text: res.error || 'Could not update product comparison.',
+        });
+        return;
+      }
+
+      const updatedMessages = messages.map((m) =>
+        m.id === msgId
+          ? {
+              ...m,
+              text: res.reply || m.text,
+              products: res.products ?? res.comparisonData!.products,
+              comparisonData: res.comparisonData,
+            }
+          : m
+      );
+      setMessages(updatedMessages);
+      if (res.memoryState) {
+        setMemoryState(res.memoryState);
+      } else {
+        setMemoryState(deriveMemoryFromMessages(updatedMessages));
+      }
+      if (saveConsent === 'save' && isRealSignedInUser) {
+        void persistConsentedConversation(updatedMessages, activeConversationId);
+      }
+    } finally {
+      setUpdatingComparisonMsgId(null);
+    }
+  };
+
+  const handleDismissComparisonOnMessage = (msgId: string) => {
+    const updatedMessages = messages.map((m) =>
+      m.id === msgId ? { ...m, comparisonData: undefined } : m
+    );
+    setMessages(updatedMessages);
+    setMemoryState((prev) => ({
+      ...prev,
+      comparedProductIds: [],
+    }));
+    if (saveConsent === 'save' && isRealSignedInUser) {
+      void persistConsentedConversation(updatedMessages, activeConversationId);
+    }
   };
 
   const handleStartEditMessage = (msg: ChatMessage) => {
@@ -636,6 +1016,11 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
   };
 
   const handleSend = async (overrideText?: string) => {
+    if (!overrideText && !editingMessageId && pendingImage) {
+      await handleSendPendingImage();
+      return;
+    }
+
     const cleanText = (overrideText ?? input).trim();
     if (!cleanText || isSending) return;
 
@@ -660,20 +1045,8 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    const historyPayload = baseMessages.slice(-16).map((m) => {
-      const physicalRefs = (m.products || []).map((p, idx) => ({
-        id: String(p.id),
-        type: 'physical' as const,
-        name: String(p.name || ''),
-        position: idx + 1,
-      }));
-      const digitalRefs = (m.digitalProducts || []).map((d, idx) => ({
-        id: String(d.id),
-        type: 'digital' as const,
-        name: String(d.title || ''),
-        position: physicalRefs.length + idx + 1,
-      }));
-      const shownProducts = [...physicalRefs, ...digitalRefs];
+    const historyPayload = baseMessages.slice(-24).map((m) => {
+      const shownProducts = extractMessageProductRefs(m);
       return {
         role: m.role,
         text: m.text,
@@ -681,6 +1054,10 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         shownProducts: shownProducts.length > 0 ? shownProducts : undefined,
       };
     });
+
+    const activeMemoryContext: AssistantMemoryState = activeEditId
+      ? deriveMemoryFromMessages(baseMessages)
+      : memoryState;
 
     const withUserMessages = [...baseMessages, userMsg];
     setMessages(withUserMessages);
@@ -691,6 +1068,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         mode: 'auto',
         message: cleanText,
         history: historyPayload,
+        memoryContext: activeMemoryContext,
       });
 
       const isLiveAiEngine =
@@ -706,13 +1084,18 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         intent: response.intent,
         products: response.products,
         digitalProducts: response.digitalProducts,
+        selectedProductRef: response.memoryState?.selectedProduct ?? null,
         comparisonRows: response.comparisonRows,
+        comparisonData: response.comparisonData,
+        recommendationMeta: response.recommendationMeta,
         supportLinks: response.supportLinks,
+        supportData: response.supportData,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       const finalMessages = [...withUserMessages, assistantMsg];
       setMessages(finalMessages);
+      setMemoryState(response.memoryState ?? deriveMemoryFromMessages(finalMessages));
 
       // Sync to Supabase ONLY when the customer has explicitly chosen "Yes, Save"
       if (saveConsent === 'save' && isRealSignedInUser) {
@@ -728,7 +1111,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
       if (
         voiceReplyEnabled &&
         isLiveAiEngine &&
-        aiStatus?.voiceTtsAvailable &&
+        (aiStatus?.voiceTtsAvailable || voiceCaps.hasSpeechSynthesis) &&
         response.reply
       ) {
         void handlePlayPauseAudio(assistantMsgId, response.reply, true);
@@ -738,34 +1121,70 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
     }
   };
 
-  const handleImageAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || isSending || isUploadingImage) return;
 
     const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
     const ext = (file.name.split('.').pop() || '').toLowerCase();
-    if (!allowed.includes(file.type.toLowerCase()) && !['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+    if (
+      !allowed.includes(file.type.toLowerCase()) &&
+      !['jpg', 'jpeg', 'png', 'webp'].includes(ext)
+    ) {
       setComposerFeedback({
         type: 'error',
-        text: 'Please attach a JPG, PNG, or WEBP image (up to 4 MB).',
+        text: 'Unsupported image format.',
+        detail: 'Please choose a JPG, JPEG, PNG, or WEBP image (up to 5 MB).',
       });
       return;
     }
-    if (file.size <= 0 || file.size > 4 * 1024 * 1024) {
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
       setComposerFeedback({
         type: 'error',
-        text: 'Image must be 4 MB or smaller.',
+        text: 'Image is too large.',
+        detail: 'Please select an image that is 5 MB or smaller.',
       });
       return;
     }
 
     setComposerFeedback(null);
+    const previewUrl = URL.createObjectURL(file);
+    imagePreviewUrlsRef.current.add(previewUrl);
+
+    setPendingImage((prev) => {
+      if (prev?.previewUrl) {
+        URL.revokeObjectURL(prev.previewUrl);
+        imagePreviewUrlsRef.current.delete(prev.previewUrl);
+      }
+      return {
+        file,
+        previewUrl,
+        name: file.name || 'product-photo.jpg',
+        sizeBytes: file.size,
+      };
+    });
+    textareaRef.current?.focus();
+  };
+
+  const handleSendPendingImage = async () => {
+    if (!pendingImage || isSending || isUploadingImage) return;
+
+    const staged = pendingImage;
+    const caption = input.trim();
+    setPendingImage(null);
+    setInput('');
+    setTranscribedDraftBanner(false);
+    setComposerFeedback(null);
+
     const userMsg: ChatMessage = {
       id: `user-img-${Date.now()}`,
       role: 'user',
-      text: `Find matching products for attached photo: ${file.name}`,
-      imagePreviewName: file.name,
+      text: caption
+        ? caption
+        : `Search Shopcart by image: ${staged.name}`,
+      imagePreviewName: staged.name,
+      localImagePreviewUrl: staged.previewUrl,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
@@ -773,38 +1192,81 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
     setMessages(withUser);
     setIsUploadingImage(true);
     setIsSending(true);
+    setImageSearchStage('uploading');
+    setImageUploadPercent(20);
 
     try {
-      const res = await runImageProductSearch(file);
-      const total = (res.physicalProducts?.length || 0) + (res.digitalProducts?.length || 0);
+      const res = await runImageProductSearch(staged.file, {
+        caption: caption || undefined,
+        onProgress: (stage, pct) => {
+          setImageSearchStage(stage);
+          setImageUploadPercent(pct);
+        },
+      });
+
+      const matchedPhysical = res.physicalProducts || [];
+      const matchedDigital = res.digitalProducts || [];
+      const total = matchedPhysical.length + matchedDigital.length;
+
       let replyText = '';
       if (!res.available) {
         replyText =
-          'Visual product search is currently unavailable. Please use text search instead.';
+          res.error ||
+          res.message ||
+          'AI Image Search is currently unavailable. You can still search Shopcart products by typing below.';
       } else if (!res.success) {
-        replyText = res.error || 'Could not analyze that image right now.';
+        replyText = res.error || 'Could not analyze that image right now. Please try another photo or search by text.';
+      } else if (res.reply) {
+        replyText = res.reply;
       } else if (total === 0) {
-        replyText = res.detected?.item
-          ? `Detected **${res.detected.item}**, but no close match is currently available in Shopcart.`
-          : 'This product is currently not available in Shopcart.';
+        replyText =
+          res.noMatchMessage || "I couldn't find a matching product in Shopcart right now.";
       } else {
         replyText = res.detected?.item
-          ? `Detected **${res.detected.item}** — here ${total === 1 ? 'is a matching item' : `are ${total} matching items`} from Shopcart's catalog:`
-          : `Found ${total} matching ${total === 1 ? 'item' : 'items'} in Shopcart:`;
+          ? `**Visual Analysis:** ${res.detected.item}\n\nFound **${total}** matching ${total === 1 ? 'product' : 'products'} in Shopcart's catalogue:`
+          : `Found **${total}** matching ${total === 1 ? 'product' : 'products'} in Shopcart's catalogue:`;
       }
+
+      const imgRefs: AssistantHistoryProductRef[] = [
+        ...matchedPhysical.map((p, idx) => ({
+          id: String(p.id),
+          type: 'physical' as const,
+          name: String(p.name || ''),
+          position: idx + 1,
+        })),
+        ...matchedDigital.map((d, idx) => ({
+          id: String(d.id),
+          type: 'digital' as const,
+          name: String(d.title || ''),
+          position: matchedPhysical.length + idx + 1,
+        })),
+      ];
+
+      const nextImgMemory: AssistantMemoryState = res.memoryState
+        ? res.memoryState
+        : {
+            selectedProduct: imgRefs.length === 1 ? imgRefs[0] : null,
+            lastProductList: imgRefs.length > 0 ? imgRefs : memoryState.lastProductList,
+            lastImageSearch: res.imageSearchContext ?? memoryState.lastImageSearch ?? null,
+          };
 
       const assistantImgMsg: ChatMessage = {
         id: `assistant-img-${Date.now()}`,
         role: 'assistant',
         text: replyText,
         intent: 'shopping',
-        products: res.physicalProducts || [],
-        digitalProducts: res.digitalProducts || [],
+        isImageSearchResult: Boolean(res.success && res.available),
+        products: matchedPhysical,
+        digitalProducts: matchedDigital,
+        selectedProductRef: nextImgMemory.selectedProduct,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       const finalMessages = [...withUser, assistantImgMsg];
       setMessages(finalMessages);
+      if (res.success && res.available) {
+        setMemoryState(nextImgMemory);
+      }
 
       if (saveConsent === 'save' && isRealSignedInUser) {
         void persistConsentedConversation(finalMessages, activeConversationId);
@@ -816,42 +1278,217 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
     } finally {
       setIsUploadingImage(false);
       setIsSending(false);
+      setImageSearchStage(null);
+      setImageUploadPercent(0);
+    }
+  };
+
+  const startLiveAudioMeter = (stream: MediaStream) => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      audioContextRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.72;
+      source.connect(analyser);
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        const bars = [2, 5, 9, 13, 18].map((idx) => {
+          const v = data[idx] ?? 0;
+          return Math.max(18, Math.min(100, Math.round((v / 255) * 100) + 18));
+        });
+        setLiveAudioLevels(bars);
+        levelRafRef.current = window.requestAnimationFrame(tick);
+      };
+      levelRafRef.current = window.requestAnimationFrame(tick);
+    } catch {
+      // Waveform visualization is optional; never block recording
+    }
+  };
+
+  const startBrowserSpeechRecognition = () => {
+    const SpeechRecCtor = getBrowserSpeechRecognitionCtor();
+    if (!SpeechRecCtor) {
+      setMicPermission('unsupported');
+      setComposerFeedback({
+        type: 'error',
+        text: 'Voice input is not supported in this browser.',
+        detail:
+          'Try using the latest Chrome, Edge, or Safari over HTTPS, or type your message in English or Malayalam.',
+      });
+      return;
+    }
+
+    try {
+      const rec = new SpeechRecCtor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      rec.lang = voiceLanguageRef.current === 'ml' ? 'ml-IN' : 'en-IN';
+
+      browserFinalTranscriptRef.current = '';
+      cancelRecordingRef.current = false;
+      setLiveInterimTranscript('');
+
+      rec.onstart = () => {
+        setMicPermission('granted');
+        setIsRecording(true);
+        setRecordingMode('browser');
+        setRecordingSeconds(0);
+        recordingTimerRef.current = window.setInterval(() => {
+          setRecordingSeconds((prev) => {
+            if (prev >= 59) {
+              try {
+                speechRecRef.current?.stop();
+              } catch {
+                // ignore
+              }
+              return 60;
+            }
+            return prev + 1;
+          });
+        }, 1000);
+      };
+
+      rec.onresult = (event) => {
+        let interim = '';
+        let finalText = browserFinalTranscriptRef.current;
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const text = res[0]?.transcript || '';
+          if (res.isFinal) {
+            finalText = `${finalText} ${text}`.trim();
+          } else {
+            interim += text;
+          }
+        }
+        browserFinalTranscriptRef.current = finalText;
+        setLiveInterimTranscript(`${finalText} ${interim}`.trim());
+      };
+
+      rec.onerror = (ev) => {
+        if (recordingTimerRef.current) {
+          window.clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+        setIsRecording(false);
+        setRecordingMode(null);
+        setRecordingSeconds(0);
+        setLiveInterimTranscript('');
+        speechRecRef.current = null;
+
+        if (cancelRecordingRef.current || ev.error === 'aborted') return;
+
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          setMicPermission('denied');
+          setComposerFeedback({
+            type: 'error',
+            text: 'Microphone access is blocked.',
+            detail:
+              'Desktop: click the lock or microphone icon in the address bar -> Microphone -> Allow. Mobile: open Browser Settings -> Site Settings -> Microphone -> Allow for Shopcart, then tap Retry.',
+            showMicRetry: true,
+          });
+        } else if (ev.error === 'audio-capture') {
+          setComposerFeedback({
+            type: 'error',
+            text: 'No working microphone was detected on this device.',
+            detail: 'Check your microphone connection or device permissions and tap Retry.',
+            showMicRetry: true,
+          });
+        } else if (ev.error === 'no-speech') {
+          setComposerFeedback({
+            type: 'info',
+            text: 'No speech was detected. Tap Retry and speak clearly in Malayalam or English.',
+            showMicRetry: true,
+          });
+        } else {
+          setComposerFeedback({
+            type: 'error',
+            text: 'Voice recognition could not complete.',
+            detail: 'Tap Retry to speak again, or type your message below.',
+            showMicRetry: true,
+          });
+        }
+      };
+
+      rec.onend = () => {
+        if (recordingTimerRef.current) {
+          window.clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
+        }
+        setIsRecording(false);
+        setRecordingMode(null);
+        setRecordingSeconds(0);
+        speechRecRef.current = null;
+
+        if (cancelRecordingRef.current) {
+          browserFinalTranscriptRef.current = '';
+          setLiveInterimTranscript('');
+          return;
+        }
+
+        const captured = (browserFinalTranscriptRef.current || liveInterimTranscript).trim();
+        browserFinalTranscriptRef.current = '';
+        setLiveInterimTranscript('');
+        if (captured) {
+          setInput((prev) => (prev.trim() ? `${prev.trim()} ${captured}` : captured));
+          setTranscribedDraftBanner(true);
+          textareaRef.current?.focus();
+        }
+      };
+
+      speechRecRef.current = rec;
+      rec.start();
+    } catch {
+      setComposerFeedback({
+        type: 'error',
+        text: 'Could not start browser speech recognition.',
+        detail: 'Check your microphone permission and tap Retry, or type your message below.',
+        showMicRetry: true,
+      });
     }
   };
 
   const startVoiceRecording = async () => {
     setComposerFeedback(null);
     setTranscribedDraftBanner(false);
-
-    if (aiStatus && !aiStatus.voiceSttAvailable) {
-      setComposerFeedback({
-        type: 'info',
-        text: 'Voice input is currently unavailable. You can type your message in English or Malayalam.',
-      });
-      return;
-    }
+    stopActiveAudio();
 
     if (typeof window !== 'undefined' && !window.isSecureContext) {
       setMicPermission('insecure');
       setComposerFeedback({
         type: 'error',
         text: 'Microphone access requires a secure HTTPS connection.',
-        detail: 'Open Shopcart over HTTPS (or localhost) to record voice messages, or type your message below.',
+        detail:
+          'Open Shopcart over HTTPS (or localhost) to use voice input, or type your message below.',
       });
       return;
     }
 
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.getUserMedia !== 'function' ||
-      typeof MediaRecorder === 'undefined'
-    ) {
+    const canServerRecord =
+      voiceCaps.hasGetUserMedia &&
+      voiceCaps.hasMediaRecorder &&
+      aiStatus?.voiceSttAvailable !== false;
+
+    // If MediaRecorder or server STT is unavailable, use reliable browser SpeechRecognition when supported
+    if (!canServerRecord) {
+      if (voiceCaps.hasSpeechRecognition) {
+        startBrowserSpeechRecognition();
+        return;
+      }
       setMicPermission('unsupported');
       setComposerFeedback({
         type: 'error',
-        text: 'Voice recording is not supported in this browser.',
-        detail: 'Try using the latest Chrome, Edge, Safari, or Firefox, or type your message below.',
+        text: 'Voice input is not supported in this browser.',
+        detail:
+          'Use the latest Chrome, Edge, Safari, or Firefox over HTTPS for voice input, or type your message in English or Malayalam.',
       });
       return;
     }
@@ -876,6 +1513,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
 
       setMicPermission('granted');
       mediaStreamRef.current = stream;
+      startLiveAudioMeter(stream);
 
       const preferredTypes = [
         'audio/webm;codecs=opus',
@@ -904,6 +1542,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
       };
 
       recorder.onerror = () => {
+        stopAudioMeter();
         stream.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
         if (recordingTimerRef.current) {
@@ -911,16 +1550,18 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
           recordingTimerRef.current = null;
         }
         setIsRecording(false);
+        setRecordingMode(null);
         setRecordingSeconds(0);
         setComposerFeedback({
           type: 'error',
           text: 'Recording stopped unexpectedly.',
-          detail: 'Tap Retry to record again, or type your message below.',
+          detail: 'Tap Retry Microphone to record again, or type your message below.',
           showMicRetry: true,
         });
       };
 
       recorder.onstop = async () => {
+        stopAudioMeter();
         if (recordingTimerRef.current) {
           window.clearInterval(recordingTimerRef.current);
           recordingTimerRef.current = null;
@@ -928,6 +1569,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         stream.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
         setIsRecording(false);
+        setRecordingMode(null);
         setRecordingSeconds(0);
 
         if (cancelRecordingRef.current) {
@@ -945,14 +1587,14 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         if (blob.size < 250) {
           setComposerFeedback({
             type: 'info',
-            text: 'Recording was too short. Tap the mic, speak clearly, then tap Transcribe.',
+            text: 'Recording was too short. Tap the mic, speak clearly, then tap Done.',
             showMicRetry: true,
           });
           return;
         }
 
         setIsTranscribing(true);
-        const sttRes = await transcribeVoiceAudio(blob, normalizedMime);
+        const sttRes = await transcribeVoiceAudio(blob, normalizedMime, voiceLanguageRef.current);
         setIsTranscribing(false);
 
         if (!sttRes.available) {
@@ -967,7 +1609,9 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         if (!sttRes.success || !sttRes.text) {
           setComposerFeedback({
             type: 'error',
-            text: sttRes.error || 'Could not recognize speech. Please try again or type your message.',
+            text:
+              sttRes.error ||
+              'Could not recognize speech from that recording. Please speak clearly and try again.',
             showMicRetry: true,
           });
           return;
@@ -982,6 +1626,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
       // 250ms timeslice ensures chunks flush reliably across Chrome, Safari, Firefox, and mobile WebKit
       recorder.start(250);
       setIsRecording(true);
+      setRecordingMode('server');
       setRecordingSeconds(0);
       recordingTimerRef.current = window.setInterval(() => {
         setRecordingSeconds((prev) => {
@@ -995,6 +1640,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         });
       }, 1000);
     } catch (err: any) {
+      stopAudioMeter();
       const errName = String(err?.name || '');
       const denied =
         errName === 'NotAllowedError' ||
@@ -1009,28 +1655,28 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
           type: 'error',
           text: 'Microphone access is blocked.',
           detail:
-            'Allow Microphone Access in your browser site settings (click the lock or microphone icon in the address bar -> Microphone -> Allow), then tap Retry. You can also type your message below.',
+            'Desktop: click the lock or mic icon in your browser address bar -> Microphone -> Allow. Mobile: open Browser Settings -> Site Settings -> Microphone -> Allow for Shopcart. Then tap Retry Microphone.',
           showMicRetry: true,
         });
       } else if (notFound) {
         setComposerFeedback({
           type: 'error',
           text: 'No microphone was detected on this device.',
-          detail: 'Connect or enable a microphone and tap Retry, or type your message below.',
+          detail: 'Connect or enable a microphone and tap Retry Microphone, or type your message below.',
           showMicRetry: true,
         });
       } else if (inUse) {
         setComposerFeedback({
           type: 'error',
           text: 'Your microphone is currently in use by another app or tab.',
-          detail: 'Close the other app using the microphone and tap Retry.',
+          detail: 'Close the other app using the microphone and tap Retry Microphone.',
           showMicRetry: true,
         });
       } else {
         setComposerFeedback({
           type: 'error',
           text: 'Could not start microphone recording.',
-          detail: 'Check your microphone permissions and tap Retry, or type your message below.',
+          detail: 'Check your microphone permissions and tap Retry Microphone, or type your message below.',
           showMicRetry: true,
         });
       }
@@ -1039,6 +1685,29 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
 
   const stopVoiceRecording = (cancel = false) => {
     cancelRecordingRef.current = cancel;
+
+    if (recordingMode === 'browser' && speechRecRef.current) {
+      try {
+        if (cancel) {
+          speechRecRef.current.abort();
+          browserFinalTranscriptRef.current = '';
+          setLiveInterimTranscript('');
+        } else {
+          speechRecRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      if (recordingTimerRef.current) {
+        window.clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      setIsRecording(false);
+      setRecordingMode(null);
+      setRecordingSeconds(0);
+      return;
+    }
+
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       try {
         mediaRecorderRef.current.requestData();
@@ -1047,6 +1716,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
       }
       mediaRecorderRef.current.stop();
     } else {
+      stopAudioMeter();
       if (recordingTimerRef.current) {
         window.clearInterval(recordingTimerRef.current);
         recordingTimerRef.current = null;
@@ -1056,6 +1726,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
         mediaStreamRef.current = null;
       }
       setIsRecording(false);
+      setRecordingMode(null);
       setRecordingSeconds(0);
     }
   };
@@ -1327,11 +1998,13 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                 stopActiveAudio();
                 setVoiceReplyEnabled(false);
               } else {
-                if (aiStatus && !aiStatus.voiceTtsAvailable) {
+                const canSpeak = Boolean(aiStatus?.voiceTtsAvailable || voiceCaps.hasSpeechSynthesis);
+                if (aiStatus && !canSpeak) {
                   setComposerFeedback({
                     type: 'info',
-                    text: 'Voice replies are currently unavailable. Text responses remain fully available.',
+                    text: 'Voice replies are currently unavailable in this browser. Text responses remain fully available.',
                   });
+                  return;
                 }
                 setVoiceReplyEnabled(true);
               }
@@ -1478,16 +2151,16 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
               <button
                 type="button"
                 onClick={handleClearChat}
-                title="Clear Chat"
-                aria-label="Clear Chat"
-                className={`p-2 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                title="Start a New Chat"
+                aria-label="New Chat"
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer ${
                   isDark
-                    ? 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
-                    : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-950'
+                    ? 'border-neutral-700 bg-neutral-900 text-neutral-100 hover:bg-neutral-800'
+                    : 'border-neutral-200 bg-neutral-50 text-neutral-800 hover:bg-neutral-100'
                 }`}
               >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Clear Chat</span>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>New Chat</span>
               </button>
             )}
 
@@ -1498,11 +2171,13 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                   stopActiveAudio();
                   setVoiceReplyEnabled(false);
                 } else {
-                  if (aiStatus && !aiStatus.voiceTtsAvailable) {
+                  const canSpeak = Boolean(aiStatus?.voiceTtsAvailable || voiceCaps.hasSpeechSynthesis);
+                  if (aiStatus && !canSpeak) {
                     setComposerFeedback({
                       type: 'info',
-                      text: 'Voice replies are currently unavailable. Text responses remain fully available.',
+                      text: 'Voice replies are currently unavailable in this browser. Text responses remain fully available.',
                     });
+                    return;
                   }
                   setVoiceReplyEnabled(true);
                 }
@@ -1654,6 +2329,96 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Customer Support Quick Questions */}
+              <div className="mt-5 w-full space-y-2.5">
+                <div className="flex items-center justify-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                  <span>Customer Support Help</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {SUPPORT_QUICK_QUESTIONS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => void handleSend(q)}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                        isDark
+                          ? 'bg-neutral-900/60 hover:bg-neutral-800 border-neutral-800 text-neutral-300'
+                          : 'bg-neutral-50 hover:bg-neutral-100 border-neutral-200 text-neutral-700 hover:text-neutral-950'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openWhatsAppUrl(
+                        `${SHOPCART_WHATSAPP_BASE_URL}?text=${encodeURIComponent(
+                          'Hello Shopcart Support, I need assistance with my enquiry.'
+                        )}`
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Contact Support</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Dedicated Search by Image Entry CTA */}
+              <div
+                className={`mt-4 w-full rounded-2xl border p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-left ${
+                  isDark
+                    ? 'bg-neutral-900/80 border-neutral-800'
+                    : 'bg-[#f8f8f9] border-neutral-200'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#e58400]/15 text-[#e58400] flex items-center justify-center shrink-0">
+                    <Camera className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p
+                      className={`text-xs font-semibold ${
+                        isDark ? 'text-white' : 'text-neutral-900'
+                      }`}
+                    >
+                      Search by Image
+                    </p>
+                    <p
+                      className={`text-[11px] truncate ${
+                        isDark ? 'text-neutral-400' : 'text-neutral-500'
+                      }`}
+                    >
+                      Upload or take a photo to find similar Shopcart products
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Upload Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'border-neutral-700 bg-neutral-800 text-neutral-100 hover:bg-neutral-700'
+                        : 'border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Camera</span>
+                  </button>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="max-w-3xl mx-auto py-5 sm:py-7 space-y-6">
@@ -1681,6 +2446,15 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                               : 'bg-[#f4f4f5] text-neutral-950'
                         }`}
                       >
+                        {msg.localImagePreviewUrl && (
+                          <div className="mb-2">
+                            <img
+                              src={msg.localImagePreviewUrl}
+                              alt={msg.imagePreviewName || 'Uploaded product photo'}
+                              className="max-h-48 max-w-full rounded-2xl object-cover border border-black/10"
+                            />
+                          </div>
+                        )}
                         {msg.text}
                       </div>
                       {!msg.imagePreviewName && (
@@ -1706,25 +2480,91 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                   );
                 }
 
+                const isActivelySpoken = isPlaying || isPaused;
+
                 return (
-                  <div key={msg.id} className="flex items-start gap-3 min-w-0">
+                  <div
+                    key={msg.id}
+                    className={`flex items-start gap-3 min-w-0 rounded-2xl transition-all duration-200 ${
+                      isActivelySpoken
+                        ? isDark
+                          ? 'p-3 -mx-3 bg-emerald-950/25 ring-1 ring-emerald-500/40'
+                          : 'p-3 -mx-3 bg-emerald-50/70 ring-1 ring-emerald-500/35'
+                        : ''
+                    }`}
+                  >
                     <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                        isDark
-                          ? 'bg-neutral-800 text-amber-400 border border-neutral-700'
-                          : 'bg-neutral-100 text-[#e58400] border border-neutral-200'
+                      className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                        isPlaying
+                          ? 'bg-emerald-600 text-white ring-4 ring-emerald-500/20'
+                          : isDark
+                            ? 'bg-neutral-800 text-amber-400 border border-neutral-700'
+                            : 'bg-neutral-100 text-[#e58400] border border-neutral-200'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      {isPlaying ? (
+                        <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-3">
+                      {isActivelySpoken && (
+                        <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
+                            <span
+                              className={`w-0.5 rounded-full bg-current ${
+                                isPlaying ? 'h-3 animate-pulse' : 'h-1.5 opacity-60'
+                              }`}
+                            />
+                            <span
+                              className={`w-0.5 rounded-full bg-current ${
+                                isPlaying ? 'h-2 animate-pulse [animation-delay:120ms]' : 'h-2 opacity-60'
+                              }`}
+                            />
+                            <span
+                              className={`w-0.5 rounded-full bg-current ${
+                                isPlaying ? 'h-3 animate-pulse [animation-delay:240ms]' : 'h-1 opacity-60'
+                              }`}
+                            />
+                          </span>
+                          <span>{isPlaying ? 'Speaking response...' : 'Voice paused'}</span>
+                        </div>
+                      )}
+
                       <div className={isDark ? 'text-neutral-100' : 'text-neutral-900'}>
                         <MarkdownMessage content={msg.text} isDark={isDark} />
                       </div>
 
-                      {/* Comparison Table (Only when comparing real products) */}
-                      {msg.comparisonRows && msg.comparisonRows.length >= 2 && (
+                      {/* Interactive AI Product Comparison Table (2–3 real active Supabase products) */}
+                      {msg.comparisonData && msg.comparisonData.items.length >= 2 && (
+                        <ProductComparisonCard
+                          comparisonData={msg.comparisonData}
+                          isDark={isDark}
+                          isBusy={updatingComparisonMsgId === msg.id}
+                          recentlyAddedId={recentlyAddedId}
+                          onViewProduct={(productId) => onNavigate('product', { productId })}
+                          onAddToCart={(prod) => {
+                            addToCart(prod, 1);
+                            setRecentlyAddedId(prod.id);
+                            window.setTimeout(() => {
+                              setRecentlyAddedId((prev) => (prev === prod.id ? null : prev));
+                            }, 1800);
+                          }}
+                          onBuyWhatsApp={(prod) => handleWhatsAppPhysical(prod)}
+                          onUpdateComparisonIds={(nextIds) =>
+                            handleUpdateComparisonOnMessage(msg.id, nextIds)
+                          }
+                          onDismissComparison={() => handleDismissComparisonOnMessage(msg.id)}
+                          catalogProducts={compareCatalogProducts}
+                          isLoadingCatalog={isLoadingCompareCatalog}
+                          onEnsureCatalogLoaded={ensureCompareCatalogLoaded}
+                        />
+                      )}
+
+                      {/* Legacy Simple Comparison Table (fallback only when rich comparisonData is absent) */}
+                      {!msg.comparisonData && msg.comparisonRows && msg.comparisonRows.length >= 2 && (
                         <div
                           className={`rounded-2xl border overflow-hidden ${
                             isDark
@@ -1781,7 +2621,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                                       </span>
                                     </td>
                                     <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">
-                                      {row.rating > 0 ? `${row.rating.toFixed(1)} / 5` : '—'}
+                                      {row.rating > 0 ? `${row.rating.toFixed(1)} / 5` : 'Information not available'}
                                     </td>
                                   </tr>
                                 ))}
@@ -1791,99 +2631,140 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                         </div>
                       )}
 
-                      {/* Relevant Shopcart Product Cards (Rendered ONLY when products match) */}
-                      {hasProducts && (
+                      {/* Relevant Shopcart Product Cards (Avoid duplicating physical cards when Comparison Card already displays them) */}
+                      {((!msg.comparisonData && (msg.products?.length || 0) > 0) ||
+                        (msg.digitalProducts?.length || 0) > 0) && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
-                          {msg.products?.map((prod) => (
-                            <div
-                              key={prod.id}
-                              className={`rounded-2xl border p-3 flex items-center gap-3 transition-colors ${
-                                isDark
-                                  ? 'bg-neutral-900/70 border-neutral-800 hover:border-neutral-700'
-                                  : 'bg-white border-neutral-200 hover:border-neutral-300'
-                              }`}
-                            >
+                          {!msg.comparisonData &&
+                            msg.products?.map((prod) => {
+                            const recReason = msg.recommendationMeta?.reasonsByProductId?.[prod.id];
+                            const isJustAdded = recentlyAddedId === prod.id;
+                            return (
                               <div
-                                onClick={() => onNavigate('product', { productId: prod.id })}
-                                className={`w-16 h-16 rounded-xl overflow-hidden shrink-0 cursor-pointer border ${
+                                key={prod.id}
+                                className={`rounded-2xl border p-3 flex items-start gap-3 transition-colors ${
                                   isDark
-                                    ? 'bg-neutral-800 border-neutral-700'
-                                    : 'bg-neutral-50 border-neutral-200'
+                                    ? 'bg-neutral-900/70 border-neutral-800 hover:border-neutral-700'
+                                    : 'bg-white border-neutral-200 hover:border-neutral-300'
                                 }`}
                               >
-                                <ProductImage product={prod} size="sm" showBadge={false} />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p
+                                <div
                                   onClick={() => onNavigate('product', { productId: prod.id })}
-                                  className={`text-xs font-semibold line-clamp-1 cursor-pointer hover:underline ${
-                                    isDark ? 'text-white' : 'text-neutral-950'
+                                  className={`w-16 h-16 rounded-xl overflow-hidden shrink-0 cursor-pointer border ${
+                                    isDark
+                                      ? 'bg-neutral-800 border-neutral-700'
+                                      : 'bg-neutral-50 border-neutral-200'
                                   }`}
                                 >
-                                  {prod.name}
-                                </p>
-                                <p
-                                  className={`text-[11px] truncate mt-0.5 ${
-                                    isDark ? 'text-neutral-400' : 'text-neutral-500'
-                                  }`}
-                                >
-                                  {prod.category} ·{' '}
-                                  <span
-                                    className={
-                                      prod.inStock
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-rose-500'
-                                    }
-                                  >
-                                    {prod.inStock ? 'In Stock' : 'Out of Stock'}
-                                  </span>
-                                </p>
-                                <div className="flex items-baseline gap-1.5 mt-1 tabular-nums">
-                                  <span
-                                    className={`text-xs font-bold ${
+                                  <ProductImage product={prod} size="sm" showBadge={false} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p
+                                    onClick={() => onNavigate('product', { productId: prod.id })}
+                                    className={`text-xs font-semibold line-clamp-1 cursor-pointer hover:underline ${
                                       isDark ? 'text-white' : 'text-neutral-950'
                                     }`}
                                   >
-                                    {formatPrice(prod.price)}
-                                  </span>
-                                  {prod.originalPrice > prod.price && (
-                                    <span className="text-[10px] text-neutral-400 line-through">
-                                      {formatPrice(prod.originalPrice)}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => onNavigate('product', { productId: prod.id })}
-                                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                      isDark
-                                        ? 'border-neutral-700 hover:bg-neutral-800 text-neutral-200'
-                                        : 'border-neutral-200 hover:bg-neutral-100 text-neutral-800'
+                                    {prod.name}
+                                  </p>
+                                  <p
+                                    className={`text-[11px] truncate mt-0.5 ${
+                                      isDark ? 'text-neutral-400' : 'text-neutral-500'
                                     }`}
                                   >
-                                    <ShoppingBag className="w-3 h-3" />
-                                    <span>View Product</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleWhatsAppPhysical(prod)}
-                                    className="px-2.5 py-1 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
-                                  >
-                                    <MessageCircle className="w-3 h-3" />
-                                    <span>WhatsApp</span>
-                                  </button>
+                                    {prod.category} ·{' '}
+                                    <span
+                                      className={
+                                        prod.inStock
+                                          ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                                          : 'text-rose-500 font-medium'
+                                      }
+                                    >
+                                      {prod.inStock
+                                        ? prod.stockCount > 0
+                                          ? `In Stock (${prod.stockCount})`
+                                          : 'In Stock'
+                                        : 'Out of Stock'}
+                                    </span>
+                                  </p>
+                                  {recReason && (
+                                    <p
+                                      className={`text-[10.5px] font-medium truncate mt-0.5 ${
+                                        isDark ? 'text-amber-400/90' : 'text-[#b56700]'
+                                      }`}
+                                    >
+                                      {recReason}
+                                    </p>
+                                  )}
+                                  <div className="flex items-baseline gap-1.5 mt-1 tabular-nums">
+                                    <span
+                                      className={`text-xs font-bold ${
+                                        isDark ? 'text-white' : 'text-neutral-950'
+                                      }`}
+                                    >
+                                      {formatPrice(prod.price)}
+                                    </span>
+                                    {prod.originalPrice > prod.price && (
+                                      <span className="text-[10px] text-neutral-400 line-through">
+                                        {formatPrice(prod.originalPrice)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => onNavigate('product', { productId: prod.id })}
+                                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                        isDark
+                                          ? 'border-neutral-700 hover:bg-neutral-800 text-neutral-200'
+                                          : 'border-neutral-200 hover:bg-neutral-100 text-neutral-800'
+                                      }`}
+                                    >
+                                      <ShoppingBag className="w-3 h-3" />
+                                      <span>View Product</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!prod.inStock}
+                                      onClick={() => {
+                                        addToCart(prod, 1);
+                                        setRecentlyAddedId(prod.id);
+                                        window.setTimeout(() => {
+                                          setRecentlyAddedId((prev) =>
+                                            prev === prod.id ? null : prev
+                                          );
+                                        }, 1800);
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-[#00482b] hover:bg-[#003a22] text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45"
+                                    >
+                                      {isJustAdded ? (
+                                        <Check className="w-3 h-3" />
+                                      ) : (
+                                        <ShoppingCart className="w-3 h-3" />
+                                      )}
+                                      <span>{isJustAdded ? 'Added' : 'Add to Cart'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleWhatsAppPhysical(prod)}
+                                      className="px-2.5 py-1 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      <span>WhatsApp</span>
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
 
                           {msg.digitalProducts?.map((item) => {
                             const validPurchaseUrl = getValidExternalUrl(item.purchaseUrl);
+                            const isJustAdded = recentlyAddedId === item.id;
                             return (
                               <div
                                 key={item.id}
-                                className={`rounded-2xl border p-3 flex items-center gap-3 transition-colors ${
+                                className={`rounded-2xl border p-3 flex items-start gap-3 transition-colors ${
                                   isDark
                                     ? 'bg-neutral-900/70 border-neutral-800 hover:border-neutral-700'
                                     : 'bg-white border-neutral-200 hover:border-neutral-300'
@@ -1938,6 +2819,26 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                                       <Layers className="w-3 h-3" />
                                       <span>View Product</span>
                                     </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        addDigitalToCart(item, 1);
+                                        setRecentlyAddedId(item.id);
+                                        window.setTimeout(() => {
+                                          setRecentlyAddedId((prev) =>
+                                            prev === item.id ? null : prev
+                                          );
+                                        }, 1800);
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-[#00482b] hover:bg-[#003a22] text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                    >
+                                      {isJustAdded ? (
+                                        <Check className="w-3 h-3" />
+                                      ) : (
+                                        <ShoppingCart className="w-3 h-3" />
+                                      )}
+                                      <span>{isJustAdded ? 'Added' : 'Add to Cart'}</span>
+                                    </button>
                                     {validPurchaseUrl ? (
                                       <button
                                         type="button"
@@ -1965,8 +2866,80 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                         </div>
                       )}
 
-                      {/* Support Navigation Links */}
-                      {msg.supportLinks && msg.supportLinks.length > 0 && (
+                      {/* Contextual Smart Recommendation & Comparison Follow-Ups (latest product turn) */}
+                      {(hasProducts || Boolean(msg.comparisonData)) &&
+                        !isSending &&
+                        messages[messages.length - 1]?.id === msg.id && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {(msg.comparisonData
+                              ? [
+                                  'Which one is best for me?',
+                                  'Tell me more about the first one',
+                                  'Show me cheaper alternatives.',
+                                ]
+                              : (msg.products?.length || 0) >= 2
+                                ? [
+                                    'Compare these two products.',
+                                    'Which one is best for me?',
+                                    'Show me cheaper alternatives.',
+                                    'Tell me more about the first one',
+                                  ]
+                                : [
+                                    'Show me cheaper alternatives.',
+                                    'Tell me more about this product',
+                                    'Is it in stock?',
+                                  ]
+                            ).map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => void handleSend(q)}
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'border-neutral-800 bg-neutral-900 hover:bg-neutral-800 text-neutral-300'
+                                  : 'border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-neutral-700'
+                              }`}
+                            >
+                              {q}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* AI Customer Support Action & WhatsApp Escalation Card */}
+                      {msg.supportData && (
+                        <SupportActionCard
+                          supportData={msg.supportData}
+                          isDark={isDark}
+                          onNavigate={(page) => onNavigate(page)}
+                        />
+                      )}
+
+                      {/* Contextual Support Follow-Up Chips (latest support turn) */}
+                      {msg.supportData &&
+                        msg.supportData.suggestedFollowUps?.length > 0 &&
+                        !isSending &&
+                        messages[messages.length - 1]?.id === msg.id && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {msg.supportData.suggestedFollowUps.map((q) => (
+                              <button
+                                key={q}
+                                type="button"
+                                onClick={() => void handleSend(q)}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                                  isDark
+                                    ? 'border-neutral-800 bg-neutral-900 hover:bg-neutral-800 text-neutral-300'
+                                    : 'border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-neutral-700'
+                                }`}
+                              >
+                                {q}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                      {/* Legacy Support Navigation Links (fallback only when rich supportData is absent) */}
+                      {!msg.supportData && msg.supportLinks && msg.supportLinks.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
                           {msg.supportLinks.map((link) => (
                             <button
@@ -2016,24 +2989,26 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                             onClick={() => void handlePlayPauseAudio(msg.id, msg.text, false)}
                             disabled={isAudioLoading}
                             className={`px-2 py-1 rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
-                              isPlaying
-                                ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                              isPlaying || isPaused
+                                ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
                                 : isDark
                                   ? 'hover:bg-neutral-800 hover:text-neutral-200'
                                   : 'hover:bg-neutral-100 hover:text-neutral-900'
                             }`}
-                            title={isPlaying ? 'Pause voice' : isPaused ? 'Resume voice' : 'Listen'}
+                            title={isPlaying ? 'Pause voice' : isPaused ? 'Resume voice' : 'Listen to response'}
                           >
                             {isAudioLoading ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             ) : isPlaying ? (
                               <Pause className="w-3.5 h-3.5" />
-                            ) : (
+                            ) : isPaused ? (
                               <Play className="w-3.5 h-3.5" />
+                            ) : (
+                              <Volume2 className="w-3.5 h-3.5" />
                             )}
                             <span>
                               {isAudioLoading
-                                ? 'Loading'
+                                ? 'Loading...'
                                 : isPlaying
                                   ? 'Pause'
                                   : isPaused
@@ -2042,12 +3017,29 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                             </span>
                           </button>
 
+                          {(isPlaying || isPaused) && (
+                            <button
+                              type="button"
+                              onClick={stopActiveAudio}
+                              className={`px-1.5 py-1 rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'text-rose-400 hover:bg-neutral-800'
+                                  : 'text-rose-600 hover:bg-rose-50'
+                              }`}
+                              title="Stop audio"
+                              aria-label="Stop audio"
+                            >
+                              <Square className="w-3 h-3 fill-current" />
+                              <span>Stop</span>
+                            </button>
+                          )}
+
                           {(isPlaying || isPaused || audioUrlCacheRef.current.has(msg.id)) && (
                             <button
                               type="button"
                               onClick={() => void handlePlayPauseAudio(msg.id, msg.text, true)}
                               disabled={isAudioLoading}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                              className={`px-1.5 py-1 rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer ${
                                 isDark
                                   ? 'hover:bg-neutral-800 hover:text-neutral-200'
                                   : 'hover:bg-neutral-100 hover:text-neutral-900'
@@ -2055,7 +3047,8 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                               title="Replay audio"
                               aria-label="Replay audio"
                             >
-                              <RotateCcw className="w-3.5 h-3.5" />
+                              <RotateCcw className="w-3 h-3" />
+                              <span className="hidden sm:inline">Replay</span>
                             </button>
                           )}
                         </div>
@@ -2071,7 +3064,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                 );
               })}
 
-              {/* Minimal Typing Indicator */}
+              {/* Minimal Typing OR Image Upload & Analysis Progress Indicator */}
               {isSending && (
                 <div className="flex items-start gap-3">
                   <div
@@ -2083,23 +3076,57 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                   </div>
-                  <div className="flex items-center gap-1.5 py-2.5">
-                    <span
-                      className={`w-2 h-2 rounded-full animate-bounce [animation-delay:-0.2s] ${
-                        isDark ? 'bg-neutral-500' : 'bg-neutral-400'
+                  {isUploadingImage ? (
+                    <div
+                      className={`flex-1 max-w-sm rounded-2xl border px-3.5 py-2.5 space-y-1.5 ${
+                        isDark
+                          ? 'bg-neutral-900 border-neutral-800 text-neutral-200'
+                          : 'bg-neutral-50 border-neutral-200 text-neutral-800'
                       }`}
-                    />
-                    <span
-                      className={`w-2 h-2 rounded-full animate-bounce [animation-delay:-0.1s] ${
-                        isDark ? 'bg-neutral-500' : 'bg-neutral-400'
-                      }`}
-                    />
-                    <span
-                      className={`w-2 h-2 rounded-full animate-bounce ${
-                        isDark ? 'bg-neutral-500' : 'bg-neutral-400'
-                      }`}
-                    />
-                  </div>
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#e58400]" />
+                          <span>
+                            {imageSearchStage === 'uploading'
+                              ? 'Uploading product image...'
+                              : 'Analyzing image & searching Shopcart catalogue...'}
+                          </span>
+                        </span>
+                        <span className="text-[11px] tabular-nums text-neutral-500">
+                          {imageUploadPercent}%
+                        </span>
+                      </div>
+                      <div
+                        className={`w-full h-1.5 rounded-full overflow-hidden ${
+                          isDark ? 'bg-neutral-800' : 'bg-neutral-200'
+                        }`}
+                      >
+                        <div
+                          className="h-full bg-[#e58400] transition-all duration-300"
+                          style={{ width: `${Math.max(15, imageUploadPercent)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 py-2.5">
+                      <span
+                        className={`w-2 h-2 rounded-full animate-bounce [animation-delay:-0.2s] ${
+                          isDark ? 'bg-neutral-500' : 'bg-neutral-400'
+                        }`}
+                      />
+                      <span
+                        className={`w-2 h-2 rounded-full animate-bounce [animation-delay:-0.1s] ${
+                          isDark ? 'bg-neutral-500' : 'bg-neutral-400'
+                        }`}
+                      />
+                      <span
+                        className={`w-2 h-2 rounded-full animate-bounce ${
+                          isDark ? 'bg-neutral-500' : 'bg-neutral-400'
+                        }`}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2286,35 +3313,187 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
               </div>
             )}
 
-            {/* Active Recording Strip */}
+            {/* Active Live Recording Strip (Animated Waveform + Malayalam/English/Mixed Selector) */}
             {isRecording && (
               <div
-                className={`px-3.5 py-2 rounded-2xl border flex items-center justify-between gap-2 text-xs ${
+                className={`px-3.5 py-2.5 rounded-2xl border space-y-2 text-xs ${
                   isDark
                     ? 'bg-rose-950/40 border-rose-900/60 text-rose-200'
                     : 'bg-rose-50 border-rose-200 text-rose-800'
                 }`}
               >
-                <span className="font-medium tabular-nums">
-                  Recording voice · 0:{String(recordingSeconds).padStart(2, '0')}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => stopVoiceRecording(true)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium hover:underline cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stopVoiceRecording(false)}
-                    className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                    <span>Transcribe</span>
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
+                    </span>
+                    <div
+                      className="flex items-end gap-0.5 h-4 shrink-0"
+                      aria-hidden="true"
+                    >
+                      {liveAudioLevels.map((lvl, idx) => (
+                        <span
+                          key={idx}
+                          className="w-1 rounded-full bg-rose-500 transition-all duration-100"
+                          style={{ height: `${Math.max(20, Math.min(100, lvl))}%` }}
+                        />
+                      ))}
+                    </div>
+                    <span className="font-semibold tabular-nums whitespace-nowrap">
+                      Listening · 0:{String(recordingSeconds).padStart(2, '0')}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(true)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium hover:underline cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(false)}
+                      className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>{recordingMode === 'browser' ? 'Done' : 'Stop & Transcribe'}</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Voice Language Mode Switcher (Auto Mixed ML+EN / Malayalam / English) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'auto', label: 'Auto (ML + EN)' },
+                        { id: 'ml', label: 'മലയാളം' },
+                        { id: 'en', label: 'English' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setVoiceLanguage(opt.id)}
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                          voiceLanguage === opt.id
+                            ? 'bg-rose-600 text-white'
+                            : isDark
+                              ? 'bg-rose-950/60 text-rose-200 hover:bg-rose-900/60'
+                              : 'bg-white/80 text-rose-800 hover:bg-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[10.5px] opacity-80">
+                    Speak in Malayalam, English, or mixed
+                  </span>
+                </div>
+
+                {liveInterimTranscript && (
+                  <p
+                    className={`text-xs leading-snug rounded-xl px-2.5 py-1.5 ${
+                      isDark ? 'bg-black/25 text-rose-100' : 'bg-white/80 text-neutral-900'
+                    }`}
+                  >
+                    {liveInterimTranscript}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Transcribing Status Strip */}
+            {isTranscribing && !isRecording && (
+              <div
+                className={`px-3.5 py-2 rounded-2xl border flex items-center gap-2 text-xs ${
+                  isDark
+                    ? 'bg-neutral-900 border-neutral-800 text-neutral-200'
+                    : 'bg-neutral-50 border-neutral-200 text-neutral-800'
+                }`}
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#e58400] shrink-0" />
+                <span className="font-medium">
+                  Transcribing voice ({voiceLanguage === 'ml' ? 'Malayalam' : voiceLanguage === 'en' ? 'English' : 'Malayalam / English'})...
+                </span>
+              </div>
+            )}
+
+            {/* Staged Image Preview Before Sending (Replace, Retake, Remove, or Send) */}
+            {pendingImage && !editingMessageId && (
+              <div
+                className={`p-2.5 rounded-2xl border flex items-center gap-3 ${
+                  isDark
+                    ? 'bg-[#171718] border-neutral-800 text-neutral-100'
+                    : 'bg-[#f8f9fa] border-neutral-200 text-neutral-900'
+                }`}
+              >
+                <img
+                  src={pendingImage.previewUrl}
+                  alt={pendingImage.name}
+                  className="w-14 h-14 rounded-xl object-cover border border-black/10 shrink-0 bg-white"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold truncate">{pendingImage.name}</p>
+                  <p className="text-[11px] text-neutral-500">
+                    {(pendingImage.sizeBytes / 1024).toFixed(0)} KB · Add an optional note or tap Send to search Shopcart
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleSendPendingImage()}
+                      disabled={isSending}
+                      className="px-2.5 py-1 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>Search by Image</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isSending}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 ${
+                        isDark
+                          ? 'border-neutral-700 hover:bg-neutral-800 text-neutral-200'
+                          : 'border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700'
+                      }`}
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Replace</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => cameraInputRef.current?.click()}
+                      disabled={isSending}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 ${
+                        isDark
+                          ? 'border-neutral-700 hover:bg-neutral-800 text-neutral-200'
+                          : 'border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700'
+                      }`}
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span>Camera</span>
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearPendingImage}
+                  disabled={isSending}
+                  title="Remove selected image"
+                  aria-label="Remove selected image"
+                  className={`p-1.5 rounded-lg self-start transition-colors cursor-pointer disabled:opacity-45 ${
+                    isDark
+                      ? 'text-neutral-400 hover:text-rose-400 hover:bg-neutral-800'
+                      : 'text-neutral-500 hover:text-rose-600 hover:bg-rose-50'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             )}
 
@@ -2324,7 +3503,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                 e.preventDefault();
                 void handleSend();
               }}
-              className={`flex items-end gap-1.5 rounded-[26px] border px-2 py-1.5 transition-colors duration-200 ${
+              className={`flex items-end gap-1 rounded-[26px] border px-2 py-1.5 transition-colors duration-200 ${
                 editingMessageId
                   ? isDark
                     ? 'bg-[#1a1a1c] border-emerald-600/70'
@@ -2334,33 +3513,61 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                     : 'bg-[#f4f4f5] border-neutral-200/90 focus-within:bg-white focus-within:border-neutral-300 shadow-xs'
               }`}
             >
-              {/* Hidden image attachment input */}
+              {/* Hidden image upload input (JPG, JPEG, PNG, WEBP) */}
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleImageAttachment}
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                onChange={handleSelectImageFile}
                 className="hidden"
               />
 
-              {/* Compact Attachment Button */}
+              {/* Hidden mobile camera capture input */}
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                onChange={handleSelectImageFile}
+                className="hidden"
+              />
+
+              {/* Search by Image (Upload) Button */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isSending || isUploadingImage || Boolean(editingMessageId)}
-                title="Attach product photo for visual search"
-                aria-label="Attach photo"
+                title="Search by Image (Upload JPG, PNG, WEBP)"
+                aria-label="Upload product image"
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-45 ${
+                  pendingImage
+                    ? 'text-[#e58400] bg-amber-500/15'
+                    : isDark
+                      ? 'text-neutral-400 hover:text-neutral-100 hover:bg-neutral-800'
+                      : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70'
+                }`}
+              >
+                {isUploadingImage ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ImageIcon className="w-4 h-4" />
+                )}
+              </button>
+
+              {/* Mobile Camera Capture Button */}
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                disabled={isSending || isUploadingImage || Boolean(editingMessageId)}
+                title="Take photo with camera for Search by Image"
+                aria-label="Take product photo with camera"
                 className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-45 ${
                   isDark
                     ? 'text-neutral-400 hover:text-neutral-100 hover:bg-neutral-800'
                     : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70'
                 }`}
               >
-                {isUploadingImage ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Paperclip className="w-4 h-4" />
-                )}
+                <Camera className="w-4 h-4" />
               </button>
 
               {/* Auto-Expanding Compact Input */}
@@ -2378,7 +3585,11 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                   }
                 }}
                 placeholder={
-                  editingMessageId ? 'Edit your message...' : 'Message Shopcart AI...'
+                  editingMessageId
+                    ? 'Edit your message...'
+                    : pendingImage
+                      ? 'Optional note (e.g. "under ₹500") or press Send...'
+                      : 'Message Shopcart AI or attach a photo...'
                 }
                 aria-label={editingMessageId ? 'Edit your message' : 'Message Shopcart AI'}
                 className={`flex-1 min-w-0 bg-transparent border-0 resize-none py-2 px-1 text-[14px] sm:text-[14.5px] leading-snug max-h-[120px] focus:outline-none ${
@@ -2388,22 +3599,24 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                 }`}
               />
 
-              {/* Compact Microphone Button */}
+              {/* Compact Microphone Button (Animated While Recording) */}
               <button
                 type="button"
                 onClick={() => (isRecording ? stopVoiceRecording(false) : void startVoiceRecording())}
                 disabled={isTranscribing || isSending}
                 title={
                   isRecording
-                    ? 'Stop and transcribe'
+                    ? 'Stop and transcribe voice'
                     : micPermission === 'denied'
                       ? 'Microphone blocked — tap for Allow instructions & Retry'
-                      : 'Voice input'
+                      : micPermission === 'insecure'
+                        ? 'Microphone requires HTTPS'
+                        : 'Voice input (Malayalam, English & Mixed)'
                 }
                 aria-label={isRecording ? 'Stop recording' : 'Start voice input'}
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-45 ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-45 ${
                   isRecording
-                    ? 'bg-rose-600 text-white'
+                    ? 'bg-rose-600 text-white ring-4 ring-rose-500/25 animate-pulse'
                     : micPermission === 'denied'
                       ? isDark
                         ? 'text-rose-400 hover:bg-neutral-800'
@@ -2414,7 +3627,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
                 }`}
               >
                 {isTranscribing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#e58400]" />
                 ) : isRecording ? (
                   <Square className="w-3.5 h-3.5 fill-current" />
                 ) : micPermission === 'denied' ? (
@@ -2427,15 +3640,29 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({
               {/* Compact Circular Send Button */}
               <button
                 type="submit"
-                disabled={isSending || !input.trim()}
-                title={editingMessageId ? 'Save edit and send' : 'Send message'}
-                aria-label={editingMessageId ? 'Save edit and send' : 'Send message'}
+                disabled={isSending || (!input.trim() && !pendingImage)}
+                title={
+                  editingMessageId
+                    ? 'Save edit and send'
+                    : pendingImage
+                      ? 'Send image for visual search'
+                      : 'Send message'
+                }
+                aria-label={
+                  editingMessageId
+                    ? 'Save edit and send'
+                    : pendingImage
+                      ? 'Send image for visual search'
+                      : 'Send message'
+                }
                 className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-35 ${
                   editingMessageId
                     ? 'bg-[#00482b] hover:bg-[#003a22] text-white'
-                    : isDark
-                      ? 'bg-white hover:bg-neutral-200 text-neutral-950'
-                      : 'bg-neutral-950 hover:bg-neutral-800 text-white'
+                    : pendingImage
+                      ? 'bg-[#e58400] hover:bg-[#c76f00] text-white'
+                      : isDark
+                        ? 'bg-white hover:bg-neutral-200 text-neutral-950'
+                        : 'bg-neutral-950 hover:bg-neutral-800 text-white'
                 }`}
               >
                 <ArrowUp className="w-4 h-4" strokeWidth={2.4} />

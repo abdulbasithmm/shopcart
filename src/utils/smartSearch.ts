@@ -114,6 +114,45 @@ const STOP_WORDS = new Set([
   'hello',
   'hi',
   'hey',
+  // Common Manglish & conversational filler words (never treat as required product keywords)
+  'enikku',
+  'enikk',
+  'enik',
+  'nalla',
+  'oru',
+  'cheyyamo',
+  'cheyyam',
+  'cheyyan',
+  'parayamo',
+  'parayoo',
+  'parayu',
+  'kanikko',
+  'kanikku',
+  'kanikkamo',
+  'venam',
+  'vendam',
+  'undo',
+  'undoo',
+  'ethanu',
+  'ethaanu',
+  'nallathu',
+  'ettavum',
+  'vila',
+  'kuranja',
+  'thazhe',
+  'vare',
+  'pls',
+  'plz',
+  'bro',
+  'sir',
+  'one',
+  'ones',
+  'option',
+  'options',
+  'alternative',
+  'alternatives',
+  'cheaper',
+  'similar',
 ]);
 
 const SYNONYM_GROUPS: string[][] = [
@@ -129,7 +168,31 @@ const SYNONYM_GROUPS: string[][] = [
   ['speaker', 'soundbar', 'bluetooth', 'boombox'],
   ['gaming', 'game', 'gamer', 'controller', 'console', 'ps5', 'joystick'],
   ['skincare', 'serum', 'cream', 'glow', 'beauty', 'cosmetic', 'face'],
-  ['kitchen', 'cookware', 'blender', 'cooker', 'home', 'decor', 'lamp', 'chair'],
+  [
+    'kitchen',
+    'cookware',
+    'blender',
+    'cooker',
+    'home',
+    'decor',
+    'lamp',
+    'chair',
+    'mop',
+    'sponge',
+    'cleaning',
+    'clean',
+    'foldable',
+    'foltable',
+    'jar',
+    'jars',
+    'container',
+    'containers',
+    'storage',
+    'organizer',
+    'household',
+    'utensil',
+    'utensils',
+  ],
   ['bag', 'backpack', 'luggage', 'pouch', 'travel'],
   ['ebook', 'ebooks', 'book', 'books', 'pdf', 'epub', 'guide', 'playbook', 'handbook'],
   ['template', 'templates', 'notion', 'figma', 'kit', 'pack', 'canva', 'dashboard', 'ui'],
@@ -173,7 +236,61 @@ const COMMON_MISSPELLINGS: Record<string, string> = {
   gamin: 'gaming',
   butey: 'beauty',
   kichen: 'kitchen',
+  foldable: 'foltable',
+  foldble: 'foltable',
+  contaner: 'containers',
+  containr: 'containers',
+  adukkala: 'kitchen',
+  veedu: 'home',
+  pathram: 'containers',
+  jarukal: 'jars',
 };
+
+const MALAYALAM_TERM_MAP: Array<[RegExp, string]> = [
+  [/കിച്ചൻ|കിച്ചൺ|അടുക്കള/gi, ' kitchen '],
+  [/ഹോം|വീട്|വീട്ടിലെ/gi, ' home '],
+  [/ക്ലീനിംഗ്|വൃത്തിയാക്കാൻ|തുടക്കാൻ|മോപ്പ്|മോപ്/gi, ' mop cleaning '],
+  [/ഫോൾഡബിൾ|മടക്കാവുന്ന/gi, ' foldable foltable '],
+  [/ജാർ|ജാറുകൾ|കണ്ടെയ്നർ|കണ്ടെയ്നറുകൾ|പാത്രം|പാത്രങ്ങൾ|സ്റ്റോറേജ്/gi, ' jars containers storage '],
+  [/ഡിജിറ്റൽ/gi, ' digital '],
+  [/ഇബുക്ക്|ബുക്ക്/gi, ' ebook '],
+  [/ടെംപ്ലേറ്റ്/gi, ' template '],
+  [/കോഴ്സ്/gi, ' course '],
+  [/വാച്ച്|സ്മാർട്ട്\s*വാച്ച്/gi, ' watch '],
+  [/ഹെഡ്ഫോൺ|ഇയർബഡ്/gi, ' headphones '],
+  [/മൊബൈൽ|ഫോൺ/gi, ' mobile '],
+  [/ലാപ്ടോപ്പ്/gi, ' laptop '],
+  [/ഷൂ|ചെരുപ്പ്/gi, ' shoes '],
+  [/ബാഗ്/gi, ' bag '],
+  [/ഫാഷൻ|വസ്ത്രം/gi, ' fashion '],
+  [/ബ്യൂട്ടി|സ്കിൻകെയർ/gi, ' beauty '],
+  [/ഇലക്ട്രോണിക്സ്/gi, ' electronics '],
+];
+
+const CATEGORY_HINT_RULES: Array<{ hint: string; pattern: RegExp }> = [
+  {
+    hint: 'Home & Kitchen',
+    pattern:
+      /\b(kitchen|home|cookware|mop|cleaning|clean|jar|jars|container|containers|storage|organizer|household|utensils?|decor|lamp)\b/i,
+  },
+  {
+    hint: 'Electronics',
+    pattern:
+      /\b(electronics|headphones?|earbuds?|earphones?|smartwatch|watch|mobile|phone|laptop|speaker|charger|powerbank|camera|gaming)\b/i,
+  },
+  {
+    hint: 'Fashion',
+    pattern: /\b(fashion|clothing|shirt|tshirt|shoes?|sneakers?|jacket|hoodie|bag|backpack|wear)\b/i,
+  },
+  {
+    hint: 'Beauty',
+    pattern: /\b(beauty|skincare|serum|cream|cosmetic|makeup)\b/i,
+  },
+  {
+    hint: 'Sports',
+    pattern: /\b(sports?|fitness|gym|workout)\b/i,
+  },
+];
 
 function parseCompactNumber(raw: string): number {
   const clean = raw.toLowerCase().replace(/[,₹\s]/g, '');
@@ -207,7 +324,11 @@ export function levenshteinDistance(a: string, b: string): number {
 
 export function parseNaturalLanguageQuery(rawQuery: string): ParsedSearchIntent {
   const trimmed = String(rawQuery || '').trim();
-  const lower = trimmed.toLowerCase();
+  let normalizedQuery = trimmed;
+  for (const [pattern, replacement] of MALAYALAM_TERM_MAP) {
+    normalizedQuery = normalizedQuery.replace(pattern, replacement);
+  }
+  const lower = normalizedQuery.toLowerCase();
 
   let maxPrice: number | undefined;
   let minPrice: number | undefined;
@@ -225,13 +346,24 @@ export function parseNaturalLanguageQuery(rawQuery: string): ParsedSearchIntent 
     }
   }
 
-  // Match "under ₹2000", "below 2k", "less than 1500", "< 3000"
+  // Match "under ₹2000", "below 2k", "less than 1500", "< 3000", "budget 500", "within 500"
   if (maxPrice === undefined) {
     const underMatch = lower.match(
-      /(?:under|below|less\s+than|upto|up\s+to|max|budget|<=|<)\s*(?:₹|rs\.?|inr)?\s*(\d[\d,.]*k?)/i
+      /(?:under|below|within|less\s+than|upto|up\s+to|max|budget|<=|<|ബജറ്റ്)\s*(?:of|is|:)?\s*(?:₹|rs\.?|inr)?\s*(\d[\d,.]*k?)/i
     );
     if (underMatch) {
       const val = parseCompactNumber(underMatch[1]);
+      if (Number.isFinite(val) && val > 0) maxPrice = val;
+    }
+  }
+
+  // Match Malayalam / Manglish post-number budget ("₹500-ൽ താഴെ", "500 രൂപയ്ക്ക് താഴെ", "500il thazhe", "500 vare")
+  if (maxPrice === undefined) {
+    const mlUnderMatch = trimmed.match(
+      /(?:₹|rs\.?|inr)?\s*(\d[\d,.]*k?)\s*(?:രൂപ(?:യ്ക്ക്|യിൽ|യ്ക്കു|ക്ക്)?\s*|-\s*ൽ\s*|ൽ\s*|ന്\s*|il\s*|inu\s*|roopa(?:ykku|kk)?\s*)?(?:താഴെ|വരെ|thazhe|thaze|vare|budget|ബജറ്റ്)/i
+    );
+    if (mlUnderMatch) {
+      const val = parseCompactNumber(mlUnderMatch[1]);
       if (Number.isFinite(val) && val > 0) maxPrice = val;
     }
   }
@@ -250,17 +382,32 @@ export function parseNaturalLanguageQuery(rawQuery: string): ParsedSearchIntent 
   const preferDigital = /\b(digital|ebook|ebooks|template|templates|course|courses|software|pdf|notion|figma|download)\b/i.test(
     lower
   );
-  const preferBestRated = /\b(best|top|popular|highest|rated|premium|recommended)\b/i.test(lower);
-  const preferBudget = /\b(cheap|budget|affordable|low\s+price|value)\b/i.test(lower);
-  const preferOffers = /\b(offer|offers|deal|deals|discount|sale|save)\b/i.test(lower);
+  const preferBestRated =
+    /\b(best|top|popular|highest|rated|premium|recommended|nallathu|ettavum)\b/i.test(lower) ||
+    /മികച്ച|ഏറ്റവും\s*നല്ല/i.test(trimmed);
+  const preferBudget =
+    /\b(cheap|cheaper|budget|affordable|low\s+price|value|kuranja)\b/i.test(lower) ||
+    /വില\s*കുറഞ്ഞ|കുറഞ്ഞ\s*വില/i.test(trimmed);
+  const preferOffers =
+    /\b(offer|offers|deal|deals|discount|sale|save)\b/i.test(lower) ||
+    /ഡിസ്കൗണ്ട്|ഓഫർ/i.test(trimmed);
 
-  // Strip price clauses before tokenizing keywords
+  let categoryHint: string | undefined;
+  for (const rule of CATEGORY_HINT_RULES) {
+    if (rule.pattern.test(lower)) {
+      categoryHint = rule.hint;
+      break;
+    }
+  }
+
+  // Strip price clauses and non-Latin script before tokenizing English keywords
   const textWithoutPrices = lower
     .replace(
-      /(?:between|from|under|below|less\s+than|upto|up\s+to|above|over|more\s+than|budget|max|min)\s*(?:₹|rs\.?|inr)?\s*\d[\d,.]*k?(?:\s*(?:and|to|-)\s*(?:₹|rs\.?|inr)?\s*\d[\d,.]*k?)?/gi,
+      /(?:between|from|under|below|within|less\s+than|upto|up\s+to|above|over|more\s+than|budget|max|min)\s*(?:of|is|:)?\s*(?:₹|rs\.?|inr)?\s*\d[\d,.]*k?(?:\s*(?:and|to|-)\s*(?:₹|rs\.?|inr)?\s*\d[\d,.]*k?)?/gi,
       ' '
     )
-    .replace(/[₹$,?!.;:()[\]{}"']/g, ' ');
+    .replace(/[\u0D00-\u0D7F]/g, ' ')
+    .replace(/[₹$,?!.;:()[\]{}"'\-]/g, ' ');
 
   const rawTokens = textWithoutPrices
     .split(/\s+/)
@@ -273,7 +420,9 @@ export function parseNaturalLanguageQuery(rawQuery: string): ParsedSearchIntent 
   for (const token of rawTokens) {
     const corrected = COMMON_MISSPELLINGS[token] || token;
     if (STOP_WORDS.has(corrected)) continue;
-    cleanedKeywords.push(corrected);
+    if (!cleanedKeywords.includes(corrected)) {
+      cleanedKeywords.push(corrected);
+    }
     expandedSet.add(corrected);
 
     // Add singular/plural root
@@ -296,6 +445,7 @@ export function parseNaturalLanguageQuery(rawQuery: string): ParsedSearchIntent 
     preferBestRated,
     preferBudget,
     preferOffers,
+    categoryHint,
   };
 }
 
@@ -319,11 +469,12 @@ function scorePhysicalProduct(product: Product, intent: ParsedSearchIntent): num
   if (intent.maxPrice !== undefined && product.price > intent.maxPrice) return -1;
   if (intent.minPrice !== undefined && product.price < intent.minPrice) return -1;
 
-  // If user gave only price/sort filter (e.g. "best under ₹2000"), match all within budget
+  // If user gave only price/sort filter (e.g. "best under ₹500"), match all within budget
   if (intent.cleanedKeywords.length === 0) {
     let base = 10;
-    if (intent.preferBestRated) base += (product.rating || 4) * 3;
+    if (intent.preferBestRated && product.reviewsCount > 0) base += (product.rating || 0) * 3;
     if (intent.preferOffers && product.originalPrice > product.price) base += 12;
+    if (product.isBestSeller) base += 5;
     if (product.isFeatured) base += 3;
     if (product.inStock) base += 4;
     return base;

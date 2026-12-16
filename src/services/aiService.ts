@@ -97,6 +97,150 @@ export interface AssistantHistoryProductRef {
   position: number;
 }
 
+export interface ImageSearchContext {
+  detectedItem: string;
+  productType: string;
+  category: string;
+  colors: string[];
+  shape: string;
+  materials: string[];
+  visibleFeatures: string[];
+  visualDescription: string;
+  keywords: string[];
+  matchedProductIds: string[];
+}
+
+export interface ShoppingPreferenceMemory {
+  maxBudget?: number | null;
+  minBudget?: number | null;
+  preferredCategory?: string | null;
+  shoppingNeeds?: string[];
+  prioritizeBudget?: boolean;
+  prioritizeBestValue?: boolean;
+  preferDigital?: boolean;
+}
+
+export interface RecommendationMeta {
+  reasonsByProductId?: Record<string, string>;
+  isAlternativeRecommendation?: boolean;
+  alternativeReason?:
+    | 'over_budget'
+    | 'out_of_stock'
+    | 'category_unavailable'
+    | 'cheaper_followup'
+    | 'no_cheaper_exists'
+    | null;
+  activePreferences?: ShoppingPreferenceMemory | null;
+}
+
+export interface ProductComparisonItem {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+  image: string;
+  images: string[];
+  price: number;
+  originalPrice: number;
+  discountAmount: number;
+  discountPercent: number;
+  inStock: boolean;
+  stockCount: number;
+  verifiedRating: number | null;
+  reviewsCount: number;
+  shortDescription: string;
+  verifiedDetails: string[];
+  specifications: Record<string, string>;
+  variantsSummary: string;
+  sku: string;
+  isBestSeller: boolean;
+  isNewArrival: boolean;
+  fitsUserBudget: boolean | null;
+}
+
+export interface ProductComparisonAttributeRow {
+  key: string;
+  label: string;
+  values: string[];
+  hasDifference: boolean;
+}
+
+export interface ProductComparisonSummary {
+  cheaperProductId: string | null;
+  cheaperProductName: string | null;
+  priceDifferenceInr: number;
+  bestValueProductId: string | null;
+  bestValueProductName: string | null;
+  bestValueReason: string;
+  keyDifferences: string[];
+  budgetNote: string | null;
+}
+
+export interface ProductComparisonData {
+  products: Product[];
+  items: ProductComparisonItem[];
+  attributeRows: ProductComparisonAttributeRow[];
+  summary: ProductComparisonSummary;
+}
+
+export type SupportIssueTopic =
+  | 'delivery_shipping'
+  | 'returns_refunds'
+  | 'order_status_cancel'
+  | 'product_stock_info'
+  | 'account_auth'
+  | 'cart_checkout'
+  | 'whatsapp_ordering'
+  | 'payment_billing'
+  | 'general_store'
+  | 'human_escalation';
+
+export type SupportLanguage = 'en' | 'ml' | 'manglish';
+
+export interface SupportIssueMemory {
+  activeTopic: SupportIssueTopic;
+  topicLabel: string;
+  issueSummary: string;
+  relatedProductId?: string | null;
+  relatedProductName?: string | null;
+  lastUserQuery: string;
+  needsHumanEscalation: boolean;
+  language: SupportLanguage;
+}
+
+export interface SupportActionButton {
+  label: string;
+  page: string;
+}
+
+export interface SupportEscalationPayload {
+  recommended: boolean;
+  label: string;
+  phoneDisplay: string;
+  whatsappUrl: string;
+  prefilledMessage: string;
+  reason: string;
+}
+
+export interface SupportPayload {
+  topic: SupportIssueTopic;
+  topicLabel: string;
+  language: SupportLanguage;
+  escalation: SupportEscalationPayload;
+  actions: SupportActionButton[];
+  suggestedFollowUps: string[];
+  privacyWarning?: string | null;
+}
+
+export interface AssistantMemoryState {
+  selectedProduct: AssistantHistoryProductRef | null;
+  lastProductList: AssistantHistoryProductRef[];
+  lastImageSearch?: ImageSearchContext | null;
+  userPreferences?: ShoppingPreferenceMemory | null;
+  comparedProductIds?: string[];
+  supportIssue?: SupportIssueMemory | null;
+}
+
 export interface AssistantResponse {
   success: boolean;
   mode: 'auto' | 'general' | 'shopping' | 'support';
@@ -127,9 +271,15 @@ export interface AssistantResponse {
   products: Product[];
   digitalProducts: DigitalProduct[];
   comparisonRows?: AssistantComparisonRow[];
+  comparisonData?: ProductComparisonData;
+  recommendationMeta?: RecommendationMeta;
   supportLinks?: Array<{ label: string; page: string }>;
+  supportData?: SupportPayload;
+  memoryState?: AssistantMemoryState;
   error?: string;
 }
+
+export type VoiceLanguageMode = 'auto' | 'ml' | 'en' | 'mixed';
 
 export interface VoiceTranscribeResponse {
   success: boolean;
@@ -138,6 +288,7 @@ export interface VoiceTranscribeResponse {
   model?: string;
   fallbackUsed?: boolean;
   text?: string;
+  detectedLanguage?: 'ml' | 'en' | 'mixed';
   message?: string;
   error?: string;
 }
@@ -150,6 +301,7 @@ export interface VoiceSpeakResponse {
   fallbackUsed?: boolean;
   contentType?: string;
   audioBase64?: string;
+  detectedLanguage?: 'ml' | 'en' | 'mixed';
   message?: string;
   error?: string;
 }
@@ -160,12 +312,23 @@ export interface ImageSearchResponse {
   engine?: AiProviderId | 'unavailable';
   provider?: AiProviderId;
   model?: string;
+  fallbackUsed?: boolean;
+  reply?: string;
+  noMatchMessage?: string;
   message?: string;
   detected?: {
     item: string;
+    productType?: string;
     category: string;
+    colors?: string[];
+    shape?: string;
+    materials?: string[];
+    visibleFeatures?: string[];
+    visualDescription?: string;
     keywords: string[];
   };
+  imageSearchContext?: ImageSearchContext;
+  memoryState?: AssistantMemoryState;
   physicalProducts: Product[];
   digitalProducts: DigitalProduct[];
   error?: string;
@@ -250,6 +413,7 @@ export async function sendAssistantMessage(payload: {
     hadProducts?: boolean;
     shownProducts?: AssistantHistoryProductRef[];
   }>;
+  memoryContext?: AssistantMemoryState;
 }): Promise<AssistantResponse> {
   try {
     // Capture fresh live timestamp and user's IANA timezone dynamically on every request
@@ -269,6 +433,7 @@ export async function sendAssistantMessage(payload: {
         mode: payload.mode || 'auto',
         message: payload.message,
         history: payload.history || [],
+        memoryContext: payload.memoryContext,
         clientTimestamp,
         timeZone,
       }),
@@ -303,7 +468,8 @@ export async function sendAssistantMessage(payload: {
 
 export async function transcribeVoiceAudio(
   audioBlob: Blob,
-  mimeType: string
+  mimeType: string,
+  language: VoiceLanguageMode = 'auto'
 ): Promise<VoiceTranscribeResponse> {
   if (!audioBlob || audioBlob.size <= 0) {
     return { success: false, available: true, error: 'Recording was empty. Please try again.' };
@@ -330,6 +496,7 @@ export async function transcribeVoiceAudio(
       body: JSON.stringify({
         mimeType: mimeType.split(';')[0].trim() || 'audio/webm',
         audioBase64,
+        language,
       }),
     });
     const json = await res.json().catch(() => ({}));
@@ -350,7 +517,10 @@ export async function transcribeVoiceAudio(
   }
 }
 
-export async function synthesizeSpeechAudio(text: string): Promise<VoiceSpeakResponse> {
+export async function synthesizeSpeechAudio(
+  text: string,
+  language: VoiceLanguageMode = 'auto'
+): Promise<VoiceSpeakResponse> {
   const clean = text.trim().slice(0, 1200);
   if (!clean) {
     return { success: false, available: true, error: 'No text to read aloud.' };
@@ -360,7 +530,7 @@ export async function synthesizeSpeechAudio(text: string): Promise<VoiceSpeakRes
     const res = await fetch('/api/ai/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: clean }),
+      body: JSON.stringify({ text: clean, language }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -380,34 +550,62 @@ export async function synthesizeSpeechAudio(text: string): Promise<VoiceSpeakRes
   }
 }
 
-export async function runImageProductSearch(file: File): Promise<ImageSearchResponse> {
+export async function runImageProductSearch(
+  file: File,
+  options?: {
+    caption?: string;
+    onProgress?: (stage: 'uploading' | 'analyzing', percent: number) => void;
+  }
+): Promise<ImageSearchResponse> {
   const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
   const ext = (file.name.split('.').pop() || '').toLowerCase();
-  if (!allowedMimes.includes(file.type.toLowerCase()) && !['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+  if (
+    !allowedMimes.includes(file.type.toLowerCase()) &&
+    !['jpg', 'jpeg', 'png', 'webp'].includes(ext)
+  ) {
     return {
       success: false,
       available: true,
-      error: 'Only JPG, PNG, and WEBP images are supported.',
+      error: 'Only JPG, JPEG, PNG, and WEBP images are supported.',
       physicalProducts: [],
       digitalProducts: [],
     };
   }
-  if (file.size <= 0 || file.size > 4 * 1024 * 1024) {
+  if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
     return {
       success: false,
       available: true,
-      error: 'Please choose an image smaller than 4 MB.',
+      error: 'Please choose an image smaller than 5 MB.',
       physicalProducts: [],
       digitalProducts: [],
     };
   }
 
-  const base64Data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read the selected image.'));
-    reader.readAsDataURL(file);
-  });
+  options?.onProgress?.('uploading', 25);
+
+  let base64Data = '';
+  try {
+    base64Data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          const pct = Math.min(55, Math.max(25, Math.round((ev.loaded / ev.total) * 55)));
+          options?.onProgress?.('uploading', pct);
+        }
+      };
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read the selected image.'));
+      reader.readAsDataURL(file);
+    });
+  } catch (err: any) {
+    return {
+      success: false,
+      available: true,
+      error: err?.message || 'Could not read the selected image.',
+      physicalProducts: [],
+      digitalProducts: [],
+    };
+  }
 
   const resolvedMime = allowedMimes.includes(file.type.toLowerCase())
     ? file.type.toLowerCase()
@@ -417,23 +615,41 @@ export async function runImageProductSearch(file: File): Promise<ImageSearchResp
         ? 'image/webp'
         : 'image/jpeg';
 
-  const res = await fetch('/api/ai/image-search', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contentType: resolvedMime, base64Data }),
-  });
+  options?.onProgress?.('analyzing', 75);
 
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
+  try {
+    const res = await fetch('/api/ai/image-search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contentType: resolvedMime,
+        base64Data,
+        caption: options?.caption?.trim() || undefined,
+      }),
+    });
+
+    const json = await res.json().catch(() => ({}));
+    options?.onProgress?.('analyzing', 100);
+
+    if (!res.ok) {
+      return {
+        success: false,
+        available: json.available !== false,
+        error: json.error || `Visual search failed (HTTP ${res.status}).`,
+        physicalProducts: [],
+        digitalProducts: [],
+      };
+    }
+    return json;
+  } catch (err: any) {
     return {
       success: false,
-      available: Boolean(json.available),
-      error: json.error || `Visual search failed (HTTP ${res.status}).`,
+      available: false,
+      error: err?.message || 'Unable to connect for visual search right now.',
       physicalProducts: [],
       digitalProducts: [],
     };
   }
-  return json;
 }
 
 export async function generateAdminProductDescription(payload: {
@@ -545,7 +761,11 @@ export interface SavedAiConversationMessage {
   products?: Product[];
   digitalProducts?: DigitalProduct[];
   comparisonRows?: AssistantComparisonRow[];
+  comparisonData?: ProductComparisonData;
+  recommendationMeta?: RecommendationMeta;
   supportLinks?: Array<{ label: string; page: string }>;
+  supportData?: SupportPayload;
+  selectedProductRef?: AssistantHistoryProductRef | null;
   timestamp: string;
 }
 
@@ -668,4 +888,142 @@ export async function deleteAiConversation(conversationId: string): Promise<{
     return { success: false, error: err?.message || 'Could not delete conversation.' };
   }
 }
+
+export interface CompareProductsResponse {
+  success: boolean;
+  reply?: string;
+  products?: Product[];
+  comparisonData?: ProductComparisonData;
+  memoryState?: AssistantMemoryState;
+  error?: string;
+}
+
+/**
+ * Sends ONLY product IDs (2 or 3) to the backend `/api/ai/compare` route.
+ * The server validates every ID directly against active Supabase records and
+ * computes verified comparison rows + multilingual AI analysis.
+ */
+export async function compareProductsByIds(payload: {
+  productIds: string[];
+  memoryContext?: AssistantMemoryState;
+  languageHint?: 'en' | 'ml' | 'manglish';
+}): Promise<CompareProductsResponse> {
+  try {
+    let timeZone = '';
+    try {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch {
+      timeZone = '';
+    }
+    const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+    const res = await fetch('/api/ai/compare', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        productIds: payload.productIds,
+        memoryContext: payload.memoryContext,
+        languageHint: payload.languageHint,
+        clientTimestamp: new Date().toISOString(),
+        timeZone,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        error: json.error || `Could not update comparison (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      success: true,
+      reply: typeof json.reply === 'string' ? json.reply : undefined,
+      products: Array.isArray(json.products) ? json.products : undefined,
+      comparisonData: json.comparisonData as ProductComparisonData | undefined,
+      memoryState: json.memoryState as AssistantMemoryState | undefined,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Unable to compare products right now.',
+    };
+  }
+}
+
+/**
+ * Fetches active physical products from the backend `/api/products` route
+ * for the comparison card's Replace / Add Product picker, normalizing raw
+ * Supabase snake_case rows into frontend `Product` objects.
+ */
+export async function fetchActiveCatalogForCompare(): Promise<Product[]> {
+  try {
+    const res = await fetch('/api/products');
+    if (!res.ok) return [];
+    const json = await res.json().catch(() => []);
+    const list = Array.isArray(json) ? json : Array.isArray(json?.products) ? json.products : [];
+    return list
+      .filter((raw: any) => raw && typeof raw.id === 'string' && raw.is_active !== false && raw.isActive !== false)
+      .map((raw: any): Product => {
+        const gallery: string[] = Array.isArray(raw.images)
+          ? raw.images.filter((u: unknown): u is string => typeof u === 'string' && u.trim().length > 0)
+          : [];
+        const primaryImage =
+          (typeof raw.image === 'string' && raw.image.trim()) ||
+          (typeof raw.image_url === 'string' && raw.image_url.trim()) ||
+          gallery[0] ||
+          '';
+        const stockCount =
+          typeof raw.stockCount === 'number'
+            ? raw.stockCount
+            : typeof raw.stock_count === 'number'
+              ? raw.stock_count
+              : typeof raw.inventory?.stock_count === 'number'
+                ? raw.inventory.stock_count
+                : 0;
+        const inStock =
+          typeof raw.inStock === 'boolean'
+            ? raw.inStock
+            : typeof raw.in_stock === 'boolean'
+              ? raw.in_stock
+              : stockCount > 0;
+        const price = Number(raw.price ?? 0);
+        const originalPrice = Number(raw.originalPrice ?? raw.original_price ?? price);
+        return {
+          id: String(raw.id),
+          name: String(raw.name || ''),
+          brand: String(raw.brand || 'Shopcart'),
+          category: String(raw.category || raw.category_name || 'General'),
+          price,
+          originalPrice,
+          rating: Number(raw.rating ?? 0),
+          reviewsCount: Number(raw.reviewsCount ?? raw.reviews_count ?? 0),
+          inStock,
+          stockCount,
+          isActive: raw.is_active !== false && raw.isActive !== false,
+          isFeatured: Boolean(raw.isFeatured ?? raw.is_featured),
+          isBestSeller: Boolean(raw.isBestSeller ?? raw.is_bestseller),
+          isSpecialOffer: Boolean(raw.isSpecialOffer ?? raw.is_special_offer),
+          isNewArrival: Boolean(raw.isNewArrival ?? raw.is_new_arrival),
+          claimedPercentage: Number(raw.claimedPercentage ?? raw.claimed_percentage ?? 0),
+          badge: raw.badge || undefined,
+          shortDescription: String(raw.shortDescription ?? raw.short_description ?? ''),
+          fullDescription: String(raw.fullDescription ?? raw.full_description ?? ''),
+          features: Array.isArray(raw.features) ? raw.features : [],
+          specs: raw.specs && typeof raw.specs === 'object' ? raw.specs : {},
+          colors: Array.isArray(raw.colors) ? raw.colors : [],
+          sizes: Array.isArray(raw.sizes) ? raw.sizes : [],
+          visualType: raw.visualType || raw.visual_type || 'watch',
+          accentColor: raw.accentColor || raw.accent_color || '#e58400',
+          tags: Array.isArray(raw.tags) ? raw.tags : [],
+          image: primaryImage || undefined,
+          images: gallery.length > 0 ? gallery : primaryImage ? [primaryImage] : [],
+          gstRate: typeof raw.gstRate === 'number' ? raw.gstRate : Number(raw.gst_rate ?? 0),
+          sku: raw.sku || undefined,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+
 

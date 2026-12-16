@@ -15,22 +15,71 @@ import {
 import {
   AssistantHistoryEntry,
   buildStrictRuleBasedProductDetailReply,
+  ConversationMemoryState,
   detectRequestedProductAspects,
   findDirectlyNamedCatalogProducts,
+  hasProductFollowUpReference,
   HistoryProductRef,
+  isCheaperOrAlternativeFollowUp,
   isProductDetailQuery,
   loadDigitalProductById,
   loadPhysicalProductById,
   MISSING_CATALOG_INFO_EXACT_TEXT,
+  reconstructMemoryFromHistory,
   resolveFollowUpProductRefs,
   serializeDigitalProductForAi,
   serializePhysicalProductForAi,
 } from '../lib/productGrounding.js';
 import {
+  buildImageSearchReply,
+  buildVisionUserPrompt,
+  GEMINI_VISION_SYSTEM_PROMPT,
+  ImageSearchContext,
+  matchCatalogByVisualAnalysis,
+  NO_IMAGE_MATCH_EXACT_TEXT,
+  parseVisionJsonResponse,
+  validateUploadedImage,
+} from '../lib/imageSearchEngine.js';
+import {
   buildFallbackTimeReply,
   buildRealTimeClockContext,
   isCurrentTimeOrDateQuery,
 } from '../lib/realTimeClock.js';
+import {
+  normalizeVoiceLanguage,
+  validateUploadedAudio,
+} from '../lib/voiceValidation.js';
+import {
+  buildRuleBasedRecommendationReply,
+  computeSmartRecommendations,
+  extractAndMergePreferences,
+  type RecommendationAlternativeReason,
+  sanitizeShoppingPreferenceMemory,
+} from '../lib/recommendationEngine.js';
+import {
+  buildProductComparisonPayload,
+  buildRuleBasedComparisonReply,
+  detectComparisonIntent,
+  loadActiveComparisonProductsByIds,
+  MISSING_COMPARISON_INFO_TEXT,
+  type ProductComparisonPayload,
+  resolveComparisonProducts,
+  sanitizeComparisonProductIds,
+} from '../lib/comparisonEngine.js';
+import {
+  buildRuleBasedCustomerSupportReply,
+  buildVerifiedSupportKnowledgeBlock,
+  buildWhatsAppSupportEscalation,
+  detectCustomerSupportIntent,
+  formatVerifiedProductForSupport,
+  getSuggestedSupportFollowUps,
+  getSupportActionsForTopic,
+  redactSensitiveText,
+  sanitizeSupportIssueMemory,
+  SHOPCART_SUPPORT_WHATSAPP_DISPLAY,
+  type SupportIssueMemory,
+  type SupportPayload,
+} from '../lib/supportEngine.js';
 import { runSmartCatalogSearch } from '../../src/utils/smartSearch.js';
 import { DEFAULT_DIGITAL_PRODUCTS } from '../../src/data/digitalStoreDefaults.js';
 import type { DigitalProduct, Product } from '../../src/types/index.js';
@@ -452,13 +501,13 @@ export function registerAiRoutes(
       const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
       const history: AssistantHistoryEntry[] = Array.isArray(body.history)
         ? body.history
-            .slice(-16)
+            .slice(-24)
             .map((h: any): AssistantHistoryEntry => {
               const shownProducts: HistoryProductRef[] | undefined = Array.isArray(h?.shownProducts)
                 ? h.shownProducts
                     .slice(0, 12)
                     .map((ref: any, idx: number): HistoryProductRef => ({
-                      id: String(ref?.id || '').trim(),
+                      id: String(ref?.id || '').trim().slice(0, 120),
                       type: ref?.type === 'digital' ? 'digital' : 'physical',
                       name: String(ref?.name || ref?.title || '').trim().slice(0, 180),
                       position:
@@ -471,13 +520,74 @@ export function registerAiRoutes(
 
               return {
                 role: h?.role === 'assistant' ? 'assistant' : 'user',
-                text: String(h?.text || h?.content || '').slice(0, 1200),
+                text: String(h?.text || h?.content || '').slice(0, 1600),
                 hadProducts: Boolean(h?.hadProducts || (shownProducts && shownProducts.length > 0)),
                 shownProducts: shownProducts && shownProducts.length > 0 ? shownProducts : undefined,
               };
             })
             .filter((h: AssistantHistoryEntry) => Boolean(h.text.trim()))
         : [];
+
+      const sanitizeMemoryRef = (ref: any, fallbackPos = 1): HistoryProductRef | null => {
+        if (!ref || typeof ref !== 'object') return null;
+        const id = String(ref.id || '').trim().slice(0, 120);
+        if (!id) return null;
+        return {
+          id,
+          type: ref.type === 'digital' ? 'digital' : 'physical',
+          name: String(ref.name || ref.title || '').trim().slice(0, 180),
+          position:
+            Number.isInteger(Number(ref.position)) && Number(ref.position) > 0
+              ? Number(ref.position)
+              : fallbackPos,
+        };
+      };
+
+      const sanitizeImageSearchContext = (raw: any): ImageSearchContext | null => {
+        if (!raw || typeof raw !== 'object') return null;
+        const detectedItem = String(raw.detectedItem || '').trim().slice(0, 120);
+        if (!detectedItem) return null;
+        const toCleanArr = (v: any, max = 8) =>
+          Array.isArray(v)
+            ? v
+                .map((x: any) => String(x || '').trim().slice(0, 60))
+                .filter(Boolean)
+                .slice(0, max)
+            : [];
+        return {
+          detectedItem,
+          productType: String(raw.productType || '').trim().slice(0, 100),
+          category: String(raw.category || '').trim().slice(0, 80),
+          colors: toCleanArr(raw.colors, 6),
+          shape: String(raw.shape || '').trim().slice(0, 80),
+          materials: toCleanArr(raw.materials, 6),
+          visibleFeatures: toCleanArr(raw.visibleFeatures, 8),
+          visualDescription: String(raw.visualDescription || '').trim().slice(0, 320),
+          keywords: toCleanArr(raw.keywords, 12),
+          matchedProductIds: toCleanArr(raw.matchedProductIds, 10),
+        };
+      };
+
+      const rawClientMemory: Partial<ConversationMemoryState> | null =
+        body.memoryContext && typeof body.memoryContext === 'object'
+          ? {
+              selectedProduct: sanitizeMemoryRef(body.memoryContext.selectedProduct, 1),
+              lastProductList: Array.isArray(body.memoryContext.lastProductList)
+                ? body.memoryContext.lastProductList
+                    .slice(0, 12)
+                    .map((item: any, idx: number) => sanitizeMemoryRef(item, idx + 1))
+                    .filter((item: HistoryProductRef | null): item is HistoryProductRef =>
+                      Boolean(item)
+                    )
+                : [],
+              lastImageSearch: sanitizeImageSearchContext(body.memoryContext.lastImageSearch),
+              userPreferences: sanitizeShoppingPreferenceMemory(body.memoryContext.userPreferences),
+              comparedProductIds: sanitizeComparisonProductIds(
+                body.memoryContext.comparedProductIds
+              ),
+              supportIssue: sanitizeSupportIssueMemory(body.memoryContext.supportIssue),
+            }
+          : null;
 
       if (!message) {
         return res.status(400).json({ success: false, error: 'Message is required.' });
@@ -510,12 +620,31 @@ export function registerAiRoutes(
       const lower = message.toLowerCase();
       const isMalayalam = hasMalayalamScript(message);
 
-      // Resolve references to products shown in the previous assistant response (preserving exact IDs & types)
+      // Reconstruct active session memory (selected product + last displayed product list + preferences)
+      const effectiveMemory = reconstructMemoryFromHistory(
+        history,
+        physicalProducts,
+        digitalProducts,
+        rawClientMemory
+      );
+
+      // Extract & merge multilingual customer preferences (budget, category, needs) across turns
+      const { preferences: mergedPreferences, signals: recommendationSignals } =
+        extractAndMergePreferences(
+          message,
+          history,
+          effectiveMemory.userPreferences,
+          [...physicalCategories, ...digitalCategories]
+        );
+      effectiveMemory.userPreferences = mergedPreferences;
+
+      // Resolve references to products shown earlier in the session (preserving exact Supabase IDs & types)
       const followUpResolution = resolveFollowUpProductRefs(
         message,
         history,
         physicalProducts,
-        digitalProducts
+        digitalProducts,
+        effectiveMemory
       );
 
       // Detect products directly named in the customer's message (supports spelling variations like Foldable -> Foltable)
@@ -529,38 +658,58 @@ export function registerAiRoutes(
       const hasResolvedProductTarget =
         followUpResolution.refs.length > 0 || hasDirectNamedProduct;
 
-      // Store-level support signals (do NOT hijack product-specific warranty/detail questions when a specific product is referenced)
-      const storeOrderOrAccountSupportSignal =
-        requestedMode === 'support' ||
-        /\b(whatsapp\s*order|how\s+(?:to|do\s+i)\s+order|checkout|return\s*policy|refund\s*policy|shipping|delivery\s*(?:time|policy|charge)|track\s*order|customer\s*(?:care|service|support)|my\s*account|wishlist|sign\s*in|login|reset\s*password)\b/i.test(
-          lower
-        ) ||
-        /വാട്സാപ്പ്.*ഓർഡർ|എങ്ങനെ\s*ഓർഡർ|റിട്ടേൺ|റീഫണ്ട്|ഡെലിവറി|കസ്റ്റമർ\s*സപ്പോർട്ട്/i.test(message);
+      const comparisonIntent = detectComparisonIntent(message);
 
-      const generalWarrantySupportSignal =
-        !hasResolvedProductTarget && /\b(warranty\s*policy|general\s*warranty)\b/i.test(lower);
+      // Comprehensive multilingual AI Customer Support intent & follow-up detection
+      const supportAnalysis = detectCustomerSupportIntent({
+        message,
+        requestedMode,
+        previousSupportIssue: effectiveMemory.supportIssue ?? null,
+        hasResolvedProductTarget,
+        isComparisonRequest: comparisonIntent.isComparisonRequest,
+        isRecommendationRequest:
+          recommendationSignals.isRecommendationRequest ||
+          recommendationSignals.isBestForMeRequest ||
+          recommendationSignals.wantsAlternatives,
+        isTimeOrDateQuery,
+      });
 
-      const explicitSupportSignal =
-        storeOrderOrAccountSupportSignal || generalWarrantySupportSignal;
+      const explicitSupportSignal = supportAnalysis.isSupportQuery;
 
       const explicitShoppingSignal =
+        comparisonIntent.isComparisonRequest ||
+        recommendationSignals.isRecommendationRequest ||
+        recommendationSignals.isBestForMeRequest ||
+        recommendationSignals.wantsAlternatives ||
+        recommendationSignals.currentTurnBudgetMax !== undefined ||
+        recommendationSignals.currentTurnBudgetMin !== undefined ||
         /\b(shopcart|buy|purchase|price|pricing|cost|budget|under\s*₹?\d|below\s*₹?\d|above\s*₹?\d|rs\.?\s*\d|₹\s*\d|inr\s*\d|in\s*stock|out\s*of\s*stock|catalog|catalogue|products?|items?|deals?|offers?|discount|cheapest|compare|vs\b|versus|digital\s*products?|ebooks?|templates?|notion\s*template|figma|courses?|categories|do\s+you\s+(?:have|sell|carry|stock)|is\s+.+\s+available|available\s+in\s+shopcart|show\s+me\s+(?:some\s+)?(?:products?|items?|deals?|headphones|watches?|shoes?|electronics|fashion|beauty|kitchen|digital))\b/i.test(
           lower
         ) ||
-        /പ്രോഡക്റ്റ്|വില|വാങ്ങാൻ|ഡിസ്കൗണ്ട്|ഓഫർ|ലഭ്യമാണോ|ഉണ്ടോ|സ്റ്റോക്ക്|കാറ്റലോഗ്|ഡിജിറ്റൽ|ഇബുക്ക്|ടെംപ്ലേറ്റ്|₹\s*\d/i.test(
+        /പ്രോഡക്റ്റ്|ഉൽപ്പന്ന|വില|പ്രൈസ്|വാങ്ങാൻ|വാങ്ങണം|ഡിസ്കൗണ്ട്|ഓഫർ|ലഭ്യമാണോ|ഉണ്ടോ|സ്റ്റോക്ക്|കാറ്റലോഗ്|ഷോപ്പ്കാർട്ട്|കാണിക്കൂ|സജസ്റ്റ്|നിർദ്ദേശിക്ക|ബജറ്റ്|കിച്ചൻ|അടുക്കള|താരതമ്യം|ഡിജിറ്റൽ|ഇബുക്ക്|ടെംപ്ലേറ്റ്|₹\s*\d/i.test(
           message
         );
 
-      const lastAssistantTurn = [...history].reverse().find((h) => h.role === 'assistant');
+      const hasPriorProductMemory = Boolean(
+        effectiveMemory.selectedProduct ||
+          effectiveMemory.lastProductList.length > 0 ||
+          effectiveMemory.lastImageSearch ||
+          (effectiveMemory.comparedProductIds && effectiveMemory.comparedProductIds.length > 0)
+      );
+      const alternativeFollowUp = isCheaperOrAlternativeFollowUp(message);
       const isShoppingFollowUp =
         followUpResolution.refs.length > 0 ||
-        (Boolean(lastAssistantTurn?.hadProducts) &&
-          /\b(cheaper|expensive|cost|price|stock|available|compare|which\s+one|first\s+(?:one|product)|second\s+(?:one|product)|better\s+one|order|buy|whatsapp|specs|details|alternatives?|another|more\s+options?)\b/i.test(
-            lower
-          ));
+        (hasPriorProductMemory &&
+          !isTimeOrDateQuery &&
+          (hasProductFollowUpReference(message) ||
+            alternativeFollowUp.isAlternativeFollowUp ||
+            comparisonIntent.isComparisonRequest));
 
       // Run smart search only to check if user explicitly mentioned a real catalog item or category
-      const isCompareIntent = /\b(compare|vs|versus|difference|better between)\b/i.test(message);
+      const isCompareIntent =
+        comparisonIntent.isComparisonRequest ||
+        /\b(compare|vs|versus|difference|better between)\b/i.test(message) ||
+        /താരതമ്യം|ഏതാണ്\s*നല്ലത്/i.test(message);
       const searchRes = runSmartCatalogSearch(message, physicalProducts, digitalProducts, {
         limitPhysical: isCompareIntent ? 4 : 5,
         limitDigital: 3,
@@ -588,6 +737,34 @@ export function registerAiRoutes(
               ? 'shopping'
               : 'general';
 
+      // Build compact memory note for General & Support modes so the AI remembers earlier turns, image search & selected product
+      const memoryNoteForNonShopping =
+        effectiveMemory.selectedProduct ||
+        effectiveMemory.lastProductList.length > 0 ||
+        effectiveMemory.lastImageSearch
+          ? [
+              'ACTIVE SESSION MEMORY (FOR CONTEXT CONTINUITY ONLY):',
+              effectiveMemory.lastImageSearch
+                ? `- Recent uploaded image analysis: ${effectiveMemory.lastImageSearch.detectedItem}${
+                    effectiveMemory.lastImageSearch.category
+                      ? ` (${effectiveMemory.lastImageSearch.category})`
+                      : ''
+                  } — ${effectiveMemory.lastImageSearch.visualDescription || 'visual search active'}.`
+                : null,
+              effectiveMemory.selectedProduct
+                ? `- Previously selected product in this chat: ${effectiveMemory.selectedProduct.name} (${effectiveMemory.selectedProduct.type} id=${effectiveMemory.selectedProduct.id}).`
+                : null,
+              effectiveMemory.lastProductList.length > 0
+                ? `- Previously displayed products in exact order: ${effectiveMemory.lastProductList
+                    .map((r) => `#${r.position} ${r.name} (${r.type} id=${r.id})`)
+                    .join('; ')}.`
+                : null,
+              '- Do NOT invent product specifications, prices, or stock from memory; only mention previously discussed products if the user refers to them.',
+            ]
+              .filter(Boolean)
+              .join('\n')
+          : '';
+
       // -----------------------------------------------------------------------
       // 1. GENERAL CONVERSATION MODE (Gemini Primary -> Groq Backup -> Optional OpenAI)
       // -----------------------------------------------------------------------
@@ -599,8 +776,10 @@ export function registerAiRoutes(
                 role: 'system',
                 content:
                   `You are Shopcart AI, a helpful, intelligent, natural conversational assistant (similar to ChatGPT).\n` +
-                  `${clock.systemPromptBlock}\n\n` +
-                  `CONVERSATION GUIDELINES:\n` +
+                  `${clock.systemPromptBlock}\n` +
+                  (memoryNoteForNonShopping ? `\n${memoryNoteForNonShopping}\n` : '') +
+                  `\nCONVERSATION GUIDELINES:\n` +
+                  `- Maintain full smart conversation memory across the session: remember user preferences, names, earlier questions, and previous AI answers from the chat history.\n` +
                   `- Answer general knowledge questions, explanations, writing tasks, coding, brainstorming, translations, math, and everyday questions naturally, accurately, and thoughtfully.\n` +
                   `- Reply in the exact same language the user uses (Malayalam, English, Manglish, Hindi, or any other language).\n` +
                   `- Use the conversation history to understand short follow-up messages and references to earlier replies.\n` +
@@ -641,6 +820,7 @@ export function registerAiRoutes(
               reply: result.text,
               products: [],
               digitalProducts: [],
+              memoryState: effectiveMemory,
             });
           } catch (err) {
             const failure = err instanceof RoutedAiFailure ? err : null;
@@ -686,6 +866,7 @@ export function registerAiRoutes(
                   : `${isSimpleGreeting ? 'Hello! ' : ''}Live conversational AI is temporarily busy, so I am currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
               products: [],
               digitalProducts: [],
+              memoryState: effectiveMemory,
             });
           }
         }
@@ -731,44 +912,224 @@ export function registerAiRoutes(
               : `${isSimpleGreeting ? 'Hello! ' : ''}Shopcart AI is currently running in **Shopcart Catalog Mode**.\n\nYou can still search real Shopcart physical & digital products (for example, *"Best products under ₹2000"* or *"Digital templates"*) or ask about WhatsApp ordering right here.`,
           products: [],
           digitalProducts: [],
+          memoryState: effectiveMemory,
         });
       }
 
       // -----------------------------------------------------------------------
-      // 2. SUPPORT MODE (Gemini Primary -> Groq Backup -> Optional OpenAI -> Free Fallback)
+      // 2. AI CUSTOMER SUPPORT SYSTEM (Gemini Primary -> Groq Backup -> Optional OpenAI -> Free Fallback)
       // -----------------------------------------------------------------------
       if (resolvedIntent === 'support') {
-        const verifiedFallback = buildVerifiedSupportAnswer(
-          message,
-          physicalCategories,
-          digitalCategories
+        // Resolve any directly mentioned or remembered active Supabase product for stock/usage/order guidance
+        let supportPhysical: Product[] = [];
+        let supportDigital: DigitalProduct[] = [];
+        let productGroundingText = '';
+        let resolvedSupportProductRef: HistoryProductRef | null = null;
+
+        const directPhys = directNamedMatch.physical[0] || null;
+        const directDig = directNamedMatch.digital[0] || null;
+        const candidateRef: HistoryProductRef | null =
+          directPhys
+            ? { id: directPhys.id, type: 'physical', name: directPhys.name, position: 1 }
+            : directDig
+              ? { id: directDig.id, type: 'digital', name: directDig.title, position: 1 }
+              : followUpResolution.refs[0] ||
+                (supportAnalysis.asksAboutProductStockOrUsage ||
+                hasProductFollowUpReference(message)
+                  ? effectiveMemory.selectedProduct ||
+                    (effectiveMemory.supportIssue?.relatedProductId
+                      ? {
+                          id: effectiveMemory.supportIssue.relatedProductId,
+                          type: 'physical',
+                          name: effectiveMemory.supportIssue.relatedProductName || '',
+                          position: 1,
+                        }
+                      : null)
+                  : null);
+
+        if (candidateRef) {
+          if (candidateRef.type === 'physical') {
+            const p = await loadPhysicalProductById(
+              db,
+              candidateRef.id,
+              mapRowToProduct,
+              physicalProducts
+            );
+            if (p) {
+              supportPhysical = [p];
+              resolvedSupportProductRef = {
+                id: p.id,
+                type: 'physical',
+                name: p.name,
+                position: 1,
+              };
+              productGroundingText = formatVerifiedProductForSupport(p, 'physical');
+            }
+          } else {
+            const d = await loadDigitalProductById(
+              db,
+              candidateRef.id,
+              mapRowToDigitalProduct,
+              digitalProducts
+            );
+            if (d) {
+              supportDigital = [d];
+              resolvedSupportProductRef = {
+                id: d.id,
+                type: 'digital',
+                name: d.title,
+                position: 1,
+              };
+              productGroundingText = formatVerifiedProductForSupport(d, 'digital');
+            }
+          }
+        }
+
+        const primaryProductForEscalation = supportPhysical[0]
+          ? { name: supportPhysical[0].name, price: supportPhysical[0].price }
+          : supportDigital[0]
+            ? { name: supportDigital[0].title, price: supportDigital[0].price }
+            : effectiveMemory.supportIssue?.relatedProductName
+              ? { name: effectiveMemory.supportIssue.relatedProductName }
+              : null;
+
+        const safeCurrentQuery = supportAnalysis.containsSensitiveCredentials
+          ? 'Account / payment support enquiry (sensitive details omitted)'
+          : redactSensitiveText(message).slice(0, 260);
+        const prevIssue = effectiveMemory.supportIssue;
+        const mergedIssueSummary =
+          supportAnalysis.isSupportFollowUp && prevIssue?.issueSummary
+            ? `${prevIssue.issueSummary} | Follow-up: ${safeCurrentQuery}`.slice(0, 300)
+            : safeCurrentQuery || supportAnalysis.topicLabel;
+
+        const shouldRecommendEscalation =
+          supportAnalysis.needsHumanEscalation ||
+          (supportAnalysis.asksAboutProductStockOrUsage &&
+            supportPhysical.length === 0 &&
+            supportDigital.length === 0);
+
+        const escalation = buildWhatsAppSupportEscalation({
+          topic: supportAnalysis.topic,
+          topicLabel: supportAnalysis.topicLabel,
+          userMessage: message,
+          previousIssueSummary:
+            supportAnalysis.isSupportFollowUp ? prevIssue?.issueSummary : null,
+          relatedProduct: primaryProductForEscalation,
+          recommended: shouldRecommendEscalation,
+          reason: supportAnalysis.escalationReason,
+          language: supportAnalysis.language,
+        });
+
+        const supportActions = getSupportActionsForTopic(
+          supportAnalysis.topic,
+          resolvedSupportProductRef
+            ? { id: resolvedSupportProductRef.id, type: resolvedSupportProductRef.type }
+            : null
         );
+        const suggestedFollowUps = getSuggestedSupportFollowUps(
+          supportAnalysis.topic,
+          supportAnalysis.language
+        );
+
+        const privacyWarning = supportAnalysis.containsSensitiveCredentials
+          ? supportAnalysis.language === 'ml'
+            ? 'സുരക്ഷാ മുന്നറിയിപ്പ്: പാസ്‌വേഡ്, OTP, PIN, അല്ലെങ്കിൽ കാർഡ് വിവരങ്ങൾ ചാറ്റിൽ പങ്കിടരുത്.'
+            : 'Security reminder: Never share passwords, OTPs, PINs, or payment card details in chat.'
+          : null;
+
+        const supportData: SupportPayload = {
+          topic: supportAnalysis.topic,
+          topicLabel: supportAnalysis.topicLabel,
+          language: supportAnalysis.language,
+          escalation,
+          actions: supportActions,
+          suggestedFollowUps,
+          privacyWarning,
+        };
+
+        const nextSupportIssue: SupportIssueMemory = {
+          activeTopic: supportAnalysis.topic,
+          topicLabel: supportAnalysis.topicLabel,
+          issueSummary: mergedIssueSummary,
+          relatedProductId:
+            resolvedSupportProductRef?.id ?? prevIssue?.relatedProductId ?? null,
+          relatedProductName:
+            resolvedSupportProductRef?.name ?? prevIssue?.relatedProductName ?? null,
+          lastUserQuery: safeCurrentQuery,
+          needsHumanEscalation: shouldRecommendEscalation,
+          language: supportAnalysis.language,
+        };
+
+        const nextSupportMemory: ConversationMemoryState = {
+          selectedProduct:
+            resolvedSupportProductRef ?? effectiveMemory.selectedProduct ?? null,
+          lastProductList:
+            resolvedSupportProductRef && effectiveMemory.lastProductList.length === 0
+              ? [resolvedSupportProductRef]
+              : effectiveMemory.lastProductList,
+          lastImageSearch: effectiveMemory.lastImageSearch ?? null,
+          userPreferences: effectiveMemory.userPreferences ?? null,
+          comparedProductIds: effectiveMemory.comparedProductIds ?? [],
+          supportIssue: nextSupportIssue,
+        };
+
+        const ruleSupportReply = buildRuleBasedCustomerSupportReply({
+          analysis: supportAnalysis,
+          physicalProduct: supportPhysical[0] || null,
+          digitalProduct: supportDigital[0] || null,
+        });
+
+        // Hard privacy/security refusal (deterministic — never relies on LLM compliance for other-customer data or leaked credentials)
+        if (supportAnalysis.asksOtherCustomerData || supportAnalysis.containsSensitiveCredentials) {
+          return res.json({
+            success: true,
+            mode: 'support',
+            intent: 'support',
+            engine: 'rule-based',
+            provider: null,
+            model: null,
+            reply: ruleSupportReply,
+            products: [],
+            digitalProducts: [],
+            supportLinks: supportActions,
+            supportData,
+            memoryState: nextSupportMemory,
+          });
+        }
 
         if (anyProviderConfigured) {
           try {
-            const storeTruth = [
-              `Store Name: Shopcart (India-first online marketplace, INR pricing).`,
-              `Storefront Sections: "Shop" (Physical Products at / and /shop) and "Digital Products" (at /digital).`,
-              `Ordering System: Direct WhatsApp Ordering via ${SHOPCART_WHATSAPP} (and configured purchase links on Digital Products when provided by Admin). There is NO online payment gateway or automated order backend.`,
-              `Active Physical Categories: ${physicalCategories.join(', ') || 'None currently listed'}.`,
-              `Active Digital Categories: ${digitalCategories.join(', ') || 'eBooks, Templates, Courses, Software'}.`,
-              `Website Features: Smart Search, Product Reels (/play), Categories (/categories), Cart & Wishlist, Account (/account), Contact (/contact), Shopcart AI (/ai).`,
-              `Delivery, Warranty & Returns: Confirmed directly on WhatsApp by the Shopcart team according to item & PIN code. NEVER invent delivery dates, return windows, warranty terms, or confirm orders.`,
-            ].join('\n');
+            const storeTruth = buildVerifiedSupportKnowledgeBlock({
+              physicalCategories,
+              digitalCategories,
+              productGroundingText,
+              previousSupportIssue: prevIssue,
+              analysis: supportAnalysis,
+            });
+
+            const languageDirective =
+              supportAnalysis.language === 'ml'
+                ? 'Reply naturally and politely in Malayalam (മലയാളം).'
+                : supportAnalysis.language === 'manglish'
+                  ? 'Reply naturally in friendly Manglish (Malayalam written in English letters) matching the customer’s style.'
+                  : 'Reply naturally in clear, concise, customer-friendly English.';
 
             const messages: RoutedChatMessage[] = [
               {
                 role: 'system',
                 content:
-                  `You are Shopcart Customer Support.\n` +
+                  `You are Shopcart AI Customer Support.\n` +
                   `${clock.systemPromptBlock}\n\n` +
-                  `LANGUAGE RULE: Reply naturally in the same language the customer uses (Malayalam, English, Hindi, Manglish, etc.).\n` +
-                  `STRICT TRUTH RULES:\n` +
-                  `- Answer ONLY using the verified Shopcart facts below.\n` +
-                  `- Keep responses concise, helpful, and well-structured.\n` +
-                  `- NEVER invent policies, delivery dates, warranties, discounts, stock, prices, or confirm orders.\n` +
-                  `- If the question cannot be answered from the verified facts, state clearly that you do not have that verified policy and direct the customer to WhatsApp Support (${SHOPCART_WHATSAPP}) or the Contact page.\n\n` +
-                  `Verified Shopcart Facts:\n${storeTruth}`,
+                  `LANGUAGE RULE: ${languageDirective}\n` +
+                  `MANDATORY SUPPORT, TRUTH & PRIVACY RULES:\n` +
+                  `1. Use ONLY the verified Shopcart facts and live Supabase product record below.\n` +
+                  `2. NEVER invent delivery dates, delivery days, Cash on Delivery promises, return periods (like 7-day/30-day), refund processing days, warranty terms, or store policies not explicitly verified below.\n` +
+                  `3. If a policy or detail is unavailable, clearly say it cannot currently be verified automatically and guide the customer to tap the "Contact Shopcart Support" WhatsApp button (${SHOPCART_SUPPORT_WHATSAPP_DISPLAY}) displayed below your message.\n` +
+                  `4. NEVER claim access to customer order records, shipment tracking, or payment receipts. NEVER claim that a human agent has already replied or resolved an issue.\n` +
+                  `5. NEVER ask the customer for passwords, OTPs, PINs, card numbers, CVV, or sensitive credentials, and NEVER reveal another customer’s personal information.\n` +
+                  `6. Use the active conversation memory below so you remember the customer's ongoing issue and product context without repeatedly asking for details already given.\n` +
+                  `7. Keep answers concise, warm, and scannable (use short bullet points or numbered steps when explaining actions). Never output raw database IDs.\n\n` +
+                  storeTruth,
               },
               ...history.map((h) => ({ role: h.role, content: h.text })),
               { role: 'user', content: message },
@@ -777,8 +1138,8 @@ export function registerAiRoutes(
             const result = await runRoutedAiChat({
               endpointTag: 'assistant-support',
               messages,
-              maxTokens: 450,
-              temperature: 0.2,
+              maxTokens: 480,
+              temperature: 0.15,
             });
 
             logAiRoutingDiagnostic({
@@ -801,9 +1162,11 @@ export function registerAiRoutes(
               fallbackUsed: result.fallbackUsed,
               requestId: result.requestId,
               reply: result.text,
-              products: [],
-              digitalProducts: [],
-              supportLinks: verifiedFallback.supportLinks,
+              products: supportPhysical,
+              digitalProducts: supportDigital,
+              supportLinks: supportActions,
+              supportData,
+              memoryState: nextSupportMemory,
             });
           } catch (err) {
             const failure = err instanceof RoutedAiFailure ? err : null;
@@ -836,10 +1199,12 @@ export function registerAiRoutes(
               aiUnavailableNotice:
                 failure?.safeMessage ||
                 'AI providers are temporarily unavailable; answered using verified Shopcart support rules.',
-              reply: verifiedFallback.reply,
-              products: [],
-              digitalProducts: [],
-              supportLinks: verifiedFallback.supportLinks,
+              reply: ruleSupportReply,
+              products: supportPhysical,
+              digitalProducts: supportDigital,
+              supportLinks: supportActions,
+              supportData,
+              memoryState: nextSupportMemory,
             });
           }
         }
@@ -873,10 +1238,12 @@ export function registerAiRoutes(
           },
           aiUnavailableNotice:
             providerStatus.unavailableMessage || 'Answered using verified Shopcart support rules.',
-          reply: verifiedFallback.reply,
-          products: [],
-          digitalProducts: [],
-          supportLinks: verifiedFallback.supportLinks,
+          reply: ruleSupportReply,
+          products: supportPhysical,
+          digitalProducts: supportDigital,
+          supportLinks: supportActions,
+          supportData,
+          memoryState: nextSupportMemory,
         });
       }
 
@@ -890,8 +1257,159 @@ export function registerAiRoutes(
       const requestedAspects = detectRequestedProductAspects(message);
       let resolvedByExactId = false;
 
+      // Priority A0: Cheaper / similar alternatives follow-up on previous product or image search context
+      let alternativeContextNote: string | null = null;
+      let alternativeReason: RecommendationAlternativeReason = null;
+      let recommendationReasonsById: Record<string, string> = {};
+      let recommendationPlanApplied = false;
+
+      if (alternativeFollowUp.isAlternativeFollowUp && hasPriorProductMemory) {
+        const refIds = new Set<string>([
+          ...(effectiveMemory.selectedProduct ? [effectiveMemory.selectedProduct.id] : []),
+          ...effectiveMemory.lastProductList.map((r) => r.id),
+        ]);
+        const refPhysical = physicalProducts.filter((p) => refIds.has(p.id));
+        const refDigital = digitalProducts.filter((d) => refIds.has(d.id));
+        const refPrices = [
+          ...refPhysical.map((p) => p.price),
+          ...refDigital.map((d) => d.price),
+        ].filter((n) => Number.isFinite(n) && n > 0);
+        const targetRefPrice =
+          effectiveMemory.selectedProduct
+            ? physicalProducts.find((p) => p.id === effectiveMemory.selectedProduct!.id)?.price ??
+              digitalProducts.find((d) => d.id === effectiveMemory.selectedProduct!.id)?.price ??
+              (refPrices.length > 0 ? Math.max(...refPrices) : undefined)
+            : refPrices.length > 0
+              ? Math.max(...refPrices)
+              : undefined;
+
+        const refCategories = new Set(
+          [
+            ...refPhysical.map((p) => p.category.toLowerCase()),
+            effectiveMemory.lastImageSearch?.category?.toLowerCase() || '',
+            effectiveMemory.userPreferences?.preferredCategory?.toLowerCase() || '',
+          ].filter(Boolean)
+        );
+
+        const userMaxBudget = searchRes.intent.maxPrice;
+        const priceCeiling =
+          userMaxBudget !== undefined
+            ? userMaxBudget
+            : alternativeFollowUp.wantsCheaper && targetRefPrice !== undefined
+              ? targetRefPrice - 0.01
+              : undefined;
+
+        const candidatePhys = physicalProducts
+          .filter((p) => {
+            if (p.isActive === false) return false;
+            if (priceCeiling !== undefined && p.price > priceCeiling) return false;
+            if (alternativeFollowUp.wantsCheaper && targetRefPrice !== undefined) {
+              return p.price < targetRefPrice;
+            }
+            return !refIds.has(p.id);
+          })
+          .sort((a, b) => {
+            if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
+            const aCat = refCategories.has(a.category.toLowerCase()) ? 1 : 0;
+            const bCat = refCategories.has(b.category.toLowerCase()) ? 1 : 0;
+            if (aCat !== bCat) return bCat - aCat;
+            return a.price - b.price;
+          });
+
+        if (candidatePhys.length > 0) {
+          matchedPhysical = candidatePhys.slice(0, 4);
+          matchedDigital = [];
+          isExactCatalogMatch = true;
+          resolvedByExactId = true;
+          recommendationPlanApplied = true;
+          alternativeReason = 'cheaper_followup';
+          matchedPhysical.forEach((p) => {
+            recommendationReasonsById[p.id] = alternativeFollowUp.wantsCheaper
+              ? `Lower-priced option${p.originalPrice > p.price ? ` · Save ${formatInr(p.originalPrice - p.price)}` : ''}`
+              : 'Similar active option';
+          });
+          alternativeContextNote = alternativeFollowUp.wantsCheaper
+            ? `Customer asked for cheaper alternatives compared to previous item(s) (reference price ₹${targetRefPrice ?? 'N/A'}). These are actual lower-priced active Shopcart products sorted by availability, category match, and price.`
+            : 'Customer asked for similar/alternative options based on the previous product/image search. These are actual active Shopcart products.';
+        } else if (refPhysical.length > 0 || refDigital.length > 0) {
+          // No strictly cheaper product exists in Supabase — return the exact lowest-priced active item(s)
+          // and explicitly tell the AI there are no cheaper alternatives available right now!
+          const sortedRefs = [...refPhysical].sort((a, b) => a.price - b.price);
+          matchedPhysical = sortedRefs.slice(0, 3);
+          matchedDigital = refDigital.slice(0, 2);
+          isExactCatalogMatch = true;
+          resolvedByExactId = true;
+          recommendationPlanApplied = true;
+          alternativeReason = alternativeFollowUp.wantsCheaper ? 'no_cheaper_exists' : null;
+          if (sortedRefs[0] && alternativeFollowUp.wantsCheaper) {
+            recommendationReasonsById[sortedRefs[0].id] = 'Lowest-priced item in Shopcart';
+          }
+          alternativeContextNote = alternativeFollowUp.wantsCheaper
+            ? `NO CHEAPER ALTERNATIVES EXIST IN SUPABASE below ₹${targetRefPrice ?? 'N/A'}. Politely inform the customer that there are currently no lower-priced alternatives available in Shopcart's catalogue, and highlight the lowest-priced actual product shown here.`
+            : `No additional similar alternatives are currently listed in Shopcart beyond the exact product(s) already shown.`;
+        }
+      }
+
+      // Priority A0.2: AI Product Comparison (2 to 3 real active Supabase products)
+      let comparisonData: ProductComparisonPayload | null = null;
+      if (!resolvedByExactId && isCompareIntent) {
+        const comparedProducts = await resolveComparisonProducts({
+          db,
+          message,
+          physicalProducts,
+          memory: effectiveMemory,
+          intent: comparisonIntent,
+          mapRowToProduct,
+        });
+
+        if (comparedProducts.length >= 2) {
+          comparisonData = buildProductComparisonPayload(comparedProducts, mergedPreferences);
+          if (comparisonData) {
+            matchedPhysical = comparisonData.products;
+            matchedDigital = [];
+            isExactCatalogMatch = true;
+            resolvedByExactId = true;
+            recommendationPlanApplied = true;
+            alternativeContextNote =
+              `AI PRODUCT COMPARISON MODE: Comparing ${comparisonData.items.length} verified active Supabase products. ` +
+              `Explain the main differences clearly, identify the cheaper option (${comparisonData.summary.cheaperProductName || 'same price'}), ` +
+              `identify the best value (${comparisonData.summary.bestValueProductName}: ${comparisonData.summary.bestValueReason}), ` +
+              `factor in the customer's stated budget/preferences, and give a clear recommendation. ` +
+              `Do NOT draw a Markdown table because an interactive comparison table is already shown below; use concise bullet points instead. ` +
+              `For ANY missing specification or attribute not in the JSON, explicitly state "${MISSING_COMPARISON_INFO_TEXT}" instead of guessing.`;
+          }
+        }
+      }
+
+      // Priority A0.5: "Which one is best for me?" decision request using Smart Conversation Memory & preferences
+      let smartRecPlan: ReturnType<typeof computeSmartRecommendations> | null = null;
+      if (!resolvedByExactId && recommendationSignals.isBestForMeRequest) {
+        smartRecPlan = computeSmartRecommendations({
+          message,
+          physicalProducts,
+          digitalProducts,
+          memory: effectiveMemory,
+          preferences: mergedPreferences,
+          signals: recommendationSignals,
+          searchRes,
+        });
+        if (smartRecPlan.applied) {
+          matchedPhysical = smartRecPlan.physical;
+          matchedDigital = smartRecPlan.digital;
+          isExactCatalogMatch = smartRecPlan.exactMatchesFound;
+          resolvedByExactId = true;
+          recommendationPlanApplied = true;
+          alternativeReason = smartRecPlan.alternativeReason;
+          alternativeContextNote = smartRecPlan.recommendationNote;
+          recommendationReasonsById = { ...smartRecPlan.reasonsByProductId };
+          if (matchedPhysical.length >= 2) {
+            comparisonData = buildProductComparisonPayload(matchedPhysical, mergedPreferences);
+          }
+        }
+      }
+
       // Priority A: Resolve follow-up references ("first product", "second one", "tell me more") by EXACT stored ID & type
-      if (followUpResolution.refs.length > 0) {
+      if (!resolvedByExactId && followUpResolution.refs.length > 0) {
         const fetchedPhysical: Product[] = [];
         const fetchedDigital: DigitalProduct[] = [];
 
@@ -959,15 +1477,47 @@ export function registerAiRoutes(
         }
       }
 
-      // Priority C: Standard catalog search / broad browse
+      // Priority C: Smart Product Recommendations & Standard Catalog Search
+      let alternativePhysical: Product[] = [];
+      let alternativeDigital: DigitalProduct[] = [];
+
       if (!resolvedByExactId) {
-        matchedPhysical = searchRes.physical;
-        matchedDigital = searchRes.digital;
-        isExactCatalogMatch = matchedPhysical.length > 0 || matchedDigital.length > 0;
+        smartRecPlan = computeSmartRecommendations({
+          message,
+          physicalProducts,
+          digitalProducts,
+          memory: effectiveMemory,
+          preferences: mergedPreferences,
+          signals: recommendationSignals,
+          searchRes,
+        });
+
+        if (smartRecPlan.applied) {
+          recommendationPlanApplied = true;
+          alternativeReason = smartRecPlan.alternativeReason;
+          alternativeContextNote = smartRecPlan.recommendationNote;
+          recommendationReasonsById = { ...smartRecPlan.reasonsByProductId };
+          if (smartRecPlan.exactMatchesFound) {
+            matchedPhysical = smartRecPlan.physical;
+            matchedDigital = smartRecPlan.digital;
+            isExactCatalogMatch = matchedPhysical.length > 0 || matchedDigital.length > 0;
+          } else {
+            matchedPhysical = [];
+            matchedDigital = [];
+            alternativePhysical = smartRecPlan.physical;
+            alternativeDigital = smartRecPlan.digital;
+            isExactCatalogMatch = false;
+          }
+        } else {
+          matchedPhysical = searchRes.physical;
+          matchedDigital = searchRes.digital;
+          isExactCatalogMatch = matchedPhysical.length > 0 || matchedDigital.length > 0;
+        }
       }
 
       // Broad catalog browse request (e.g. "show me products", "show available products", "what do you sell in Shopcart?")
       const isBroadCatalogRequest =
+        !recommendationPlanApplied &&
         !isExactCatalogMatch &&
         searchRes.intent.maxPrice === undefined &&
         searchRes.intent.minPrice === undefined &&
@@ -976,14 +1526,11 @@ export function registerAiRoutes(
         ) ||
           /പ്രോഡക്റ്റുകൾ\s*കാണിക്കൂ|ലഭ്യമായ\s*പ്രോഡക്റ്റുകൾ|എന്തൊക്കെയാണ്\s*ഉള്ളത്/i.test(message));
 
-      let alternativePhysical: Product[] = [];
-      let alternativeDigital: DigitalProduct[] = [];
-
       if (isBroadCatalogRequest) {
         matchedPhysical = physicalProducts.filter((p) => p.inStock).slice(0, 4);
         matchedDigital = digitalProducts.slice(0, 2);
         isExactCatalogMatch = matchedPhysical.length > 0 || matchedDigital.length > 0;
-      } else if (!isExactCatalogMatch) {
+      } else if (!isExactCatalogMatch && alternativePhysical.length === 0 && alternativeDigital.length === 0) {
         // Suggest real alternatives ONLY if a real category or budget matches
         if (searchRes.intent.categoryHint) {
           alternativePhysical = physicalProducts
@@ -1004,8 +1551,9 @@ export function registerAiRoutes(
       }
 
       const comparisonRows =
-        isCompareIntent && matchedPhysical.length >= 2
-          ? matchedPhysical.slice(0, 3).map((p) => ({
+        (isCompareIntent || recommendationSignals.isBestForMeRequest) &&
+        (isExactCatalogMatch ? matchedPhysical : alternativePhysical).length >= 2
+          ? (isExactCatalogMatch ? matchedPhysical : alternativePhysical).slice(0, 3).map((p) => ({
               id: p.id,
               name: p.name,
               brand: p.brand,
@@ -1013,7 +1561,7 @@ export function registerAiRoutes(
               price: p.price,
               originalPrice: p.originalPrice,
               inStock: p.inStock,
-              rating: p.rating,
+              rating: p.reviewsCount > 0 ? p.rating : 0,
               keyFeatures: p.features.slice(0, 3),
             }))
           : undefined;
@@ -1026,6 +1574,93 @@ export function registerAiRoutes(
         serializeDigitalProductForAi
       );
 
+      const returnedPhysical = (isExactCatalogMatch ? matchedPhysical : alternativePhysical).slice(
+        0,
+        4
+      );
+      const returnedDigital = (isExactCatalogMatch ? matchedDigital : alternativeDigital).slice(
+        0,
+        3
+      );
+      const returnedRefs: HistoryProductRef[] = [
+        ...returnedPhysical.map((p, idx) => ({
+          id: p.id,
+          type: 'physical' as const,
+          name: p.name,
+          position: idx + 1,
+        })),
+        ...returnedDigital.map((d, idx) => ({
+          id: d.id,
+          type: 'digital' as const,
+          name: d.title,
+          position: returnedPhysical.length + idx + 1,
+        })),
+      ];
+
+      // Compute updated smart memory state:
+      // - Selecting 1 exact product locks `selectedProduct` while preserving any multi-item `lastProductList`
+      //   so the user can still switch from "second one" back to "first product"!
+      // - Displaying 2+ new products updates `lastProductList` with exact Supabase IDs.
+      const resolvedFromExistingMemory =
+        followUpResolution.resolvedVia === 'ordinal' ||
+        followUpResolution.resolvedVia === 'selected-product' ||
+        followUpResolution.resolvedVia === 'named-in-history' ||
+        followUpResolution.resolvedVia === 'pronoun-single';
+
+      const activeComparedIds = comparisonData
+        ? comparisonData.products.map((p) => p.id)
+        : effectiveMemory.comparedProductIds || [];
+
+      const nextShoppingMemory: ConversationMemoryState =
+        returnedRefs.length === 1
+          ? {
+              selectedProduct: returnedRefs[0],
+              lastProductList:
+                resolvedFromExistingMemory && effectiveMemory.lastProductList.length >= 2
+                  ? effectiveMemory.lastProductList
+                  : [returnedRefs[0]],
+              lastImageSearch: effectiveMemory.lastImageSearch ?? null,
+              userPreferences: mergedPreferences,
+              comparedProductIds: activeComparedIds,
+            }
+          : returnedRefs.length >= 2
+            ? {
+                selectedProduct:
+                  followUpResolution.resolvedVia === 'history-list' &&
+                  effectiveMemory.selectedProduct &&
+                  returnedRefs.some(
+                    (r) =>
+                      r.id === effectiveMemory.selectedProduct!.id &&
+                      r.type === effectiveMemory.selectedProduct!.type
+                  )
+                    ? effectiveMemory.selectedProduct
+                    : null,
+                lastProductList: returnedRefs,
+                lastImageSearch: effectiveMemory.lastImageSearch ?? null,
+                userPreferences: mergedPreferences,
+                comparedProductIds: activeComparedIds,
+              }
+            : {
+                ...effectiveMemory,
+                userPreferences: mergedPreferences,
+                comparedProductIds: activeComparedIds,
+              };
+
+      const recommendationMeta =
+        Object.keys(recommendationReasonsById).length > 0 || alternativeReason
+          ? {
+              reasonsByProductId: recommendationReasonsById,
+              isAlternativeRecommendation: Boolean(
+                alternativeReason === 'over_budget' ||
+                  alternativeReason === 'out_of_stock' ||
+                  alternativeReason === 'category_unavailable' ||
+                  alternativeReason === 'cheaper_followup'
+              ),
+              alternativeReason,
+              activePreferences: mergedPreferences,
+            }
+          : undefined;
+
       let fallbackFailure: RoutedAiFailure | null = null;
 
       if (anyProviderConfigured) {
@@ -1033,6 +1668,22 @@ export function registerAiRoutes(
           const catalogContext = {
             exactMatchesFound: isExactCatalogMatch,
             resolvedByExactProductId: resolvedByExactId,
+            resolvedVia: followUpResolution.resolvedVia,
+            activeSelectedProduct: nextShoppingMemory.selectedProduct,
+            recentImageSearchContext: effectiveMemory.lastImageSearch || null,
+            customerPreferencesMemory: mergedPreferences,
+            recommendationMode: comparisonData
+              ? 'product_comparison'
+              : recommendationSignals.isBestForMeRequest
+                ? 'best_for_me_decision'
+                : recommendationSignals.isRecommendationRequest
+                  ? 'smart_recommendation'
+                  : 'standard_shopping',
+            comparisonSummary: comparisonData?.summary || null,
+            comparisonAttributeRows: comparisonData?.attributeRows || null,
+            alternativeReason,
+            alternativeSearchNote: alternativeContextNote,
+            recommendationReasonsByProductId: recommendationReasonsById,
             productDetailMode: isDetailMode,
             requestedQuery: message,
             requestedSpecificAspects: requestedAspects,
@@ -1064,17 +1715,20 @@ export function registerAiRoutes(
               content:
                 `You are Shopcart AI, a strictly factual shopping assistant for Shopcart India (INR prices, physical products + Digital Products, direct WhatsApp ordering at ${SHOPCART_WHATSAPP}).\n` +
                 `${clock.systemPromptBlock}\n\n` +
-                `LANGUAGE RULE: Reply naturally in the same language the customer wrote in (Malayalam, English, Hindi, Manglish, etc.).\n` +
-                `ZERO-HALLUCINATION PRODUCT ACCURACY RULES (MANDATORY):\n` +
-                `1. Use ONLY the actual stored database fields provided inside "matchedOrSimilarProducts" in the JSON context (product name, description, fullDescription, priceInr, originalPriceInr, category, brandOrStore, inStock/stockCount, sku, features, specifications, variants colors/sizes, and digital product license/file details).\n` +
-                `2. NEVER invent, guess, extrapolate, or assume ANY product feature, specification, material (e.g., ABS plastic, PVA sponge, microfiber, stainless steel), dimension (cm/mm/inch), compatibility (e.g., marble, glass, car windshield, tiles), warranty, package/box contents, or usage/cleaning instructions that are NOT explicitly written in the provided JSON.\n` +
-                `3. NEVER use generic world knowledge about similar products to fill missing information.\n` +
-                `4. If the customer asks about ANY detail that is missing from the JSON (or listed under detailsNotStoredInDatabase), you MUST clearly say: "${MISSING_CATALOG_INFO_EXACT_TEXT}" (and if replying in Malayalam, state it clearly in Malayalam as well while keeping the exact meaning that this information is not currently available in our product catalogue).\n` +
-                `5. When productDetailMode is true or the customer asks for more details, present ONLY the complete stored database fields for the exact resolved product(s) in matchedOrSimilarProducts. Do not add marketing claims or unstated capabilities.\n` +
-                `6. NEVER substitute a digital product for a physical product (or vice versa). Discuss ONLY the exact product(s) in matchedOrSimilarProducts.\n` +
-                `7. If exactMatchesFound is false, you MUST state "${UNAVAILABLE_PRODUCT_EXACT_TEXT}" (and explain in the user's language if non-English). Only mention alternatives if matchedOrSimilarProducts is non-empty.\n` +
-                `8. When comparing products, compare ONLY attributes explicitly present in the JSON.\n` +
-                `9. Format cleanly with Markdown above the product cards.`,
+                `LANGUAGE RULE: Reply naturally in the same language the customer wrote in (Malayalam, English, Hindi, Manglish, or mixed Malayalam-English).\n` +
+                `SMART CONVERSATION MEMORY, RECOMMENDATIONS & ZERO-HALLUCINATION RULES (MANDATORY):\n` +
+                `1. Use ONLY the actual stored database fields provided inside "matchedOrSimilarProducts" in the JSON context (product name, description, fullDescription, priceInr, originalPriceInr, discountAmountInr, category, brandOrStore, inStock/stockCount, isBestseller, isNewArrival, verifiedCustomerRating, sku, features, specifications, variants colors/sizes, and digital product license/file details).\n` +
+                `2. Maintain conversation continuity across follow-ups using both activeSelectedProduct and customerPreferencesMemory (remembered budget, preferredCategory, shoppingNeeds). When activeSelectedProduct or resolvedByExactProductId is set for a specific product, answer strictly about THAT exact product and NEVER replace it with a different product.\n` +
+                `3. NEVER invent, guess, extrapolate, or assume ANY product, price, customer rating, review count, feature, specification, material, dimension, compatibility, warranty, package/box contents, or usage/cleaning instructions that are NOT explicitly written in the provided JSON. If verifiedCustomerRating is null (reviewsCount is 0), NEVER mention or claim a star rating.\n` +
+                `4. NEVER use generic world knowledge about similar products to fill missing information.\n` +
+                `5. If the customer asks about ANY detail that is missing from the JSON (or listed under detailsNotStoredInDatabase), you MUST clearly say: "${MISSING_CATALOG_INFO_EXACT_TEXT}" (and if replying in Malayalam, state it clearly in Malayalam as well while keeping the exact meaning that this information is not currently available in our product catalogue).\n` +
+                `6. When recommending products or answering "which one is best for me?", explain concisely WHY each real product fits the customer's stated budget, category, or need using ONLY stored descriptions, exact INR prices, discounts, and stock status — and mention they can use Add to Cart, View Product, or Order on WhatsApp right below.\n` +
+                `7. When alternativeReason is set ("over_budget", "out_of_stock", "category_unavailable", "no_cheaper_exists"), honestly state that limitation FIRST (e.g., no active items under their stated budget or requested category isn't currently stocked), and THEN recommend ONLY the real active alternatives in matchedOrSimilarProducts without ever pretending they match the unavailable item.\n` +
+                `8. NEVER substitute a digital product for a physical product (or vice versa). Discuss ONLY the exact product(s) in matchedOrSimilarProducts.\n` +
+                `9. If exactMatchesFound is false and matchedOrSimilarProducts is empty, you MUST state "${UNAVAILABLE_PRODUCT_EXACT_TEXT}" (and explain in the user's language if non-English).\n` +
+                `10. When comparing products (recommendationMode === "product_comparison" or comparisonSummary is present), clearly explain: (a) the main verified differences, (b) the cheaper option with exact INR difference, (c) the best value based strictly on available data, (d) how they fit the customer's previously stated budget and preferences, and (e) a clear recommendation with reasons. For ANY specification or detail missing in Supabase, explicitly say "${MISSING_COMPARISON_INFO_TEXT}" (and never invent specs or ratings).\n` +
+                `11. Format cleanly with Markdown above the comparison table / product cards.\n` +
+                `12. NEVER print internal metadata tags (such as "[Shown products in exact order: ...]") or raw database IDs (such as "eko-prod-...") in your customer-facing reply.`,
             },
             ...historyMessages,
             {
@@ -1092,6 +1746,11 @@ export function registerAiRoutes(
             messages,
             temperature: 0.1,
           });
+
+          const cleanedReply = String(result.text || '')
+            .replace(/\n?\[Shown products? in exact order:[^\]]*\]/gi, '')
+            .replace(/\n?\[Shown product:[^\]]*\]/gi, '')
+            .trim();
 
           logAiRoutingDiagnostic({
             intent: 'shopping',
@@ -1113,10 +1772,13 @@ export function registerAiRoutes(
             fallbackUsed: result.fallbackUsed,
             requestId: result.requestId,
             productNotFound: !isExactCatalogMatch,
-            reply: result.text,
-            products: (isExactCatalogMatch ? matchedPhysical : alternativePhysical).slice(0, 4),
-            digitalProducts: (isExactCatalogMatch ? matchedDigital : alternativeDigital).slice(0, 3),
+            reply: cleanedReply || result.text,
+            products: returnedPhysical,
+            digitalProducts: returnedDigital,
             comparisonRows,
+            comparisonData: comparisonData || undefined,
+            recommendationMeta,
+            memoryState: nextShoppingMemory,
           });
         } catch (err) {
           if (err instanceof RoutedAiFailure) {
@@ -1150,7 +1812,17 @@ export function registerAiRoutes(
 
       // Honest Free Rule-Based Catalog Fallback (100% database-grounded, never claims to be AI-generated)
       let ruleReply = '';
-      if (!isExactCatalogMatch) {
+      if (comparisonData) {
+        ruleReply = buildRuleBasedComparisonReply(comparisonData, isMalayalam);
+      }
+      if (!ruleReply && smartRecPlan && smartRecPlan.applied) {
+        ruleReply = buildRuleBasedRecommendationReply({
+          plan: smartRecPlan,
+          isMalayalam,
+          unavailableText: UNAVAILABLE_PRODUCT_EXACT_TEXT,
+        });
+      }
+      if (!ruleReply && !isExactCatalogMatch) {
         const hasAlternatives = alternativePhysical.length > 0 || alternativeDigital.length > 0;
         if (isMalayalam) {
           ruleReply = hasAlternatives
@@ -1161,7 +1833,7 @@ export function registerAiRoutes(
             ? `${UNAVAILABLE_PRODUCT_EXACT_TEXT} However, here are real available items from Shopcart within a similar category or budget:`
             : `${UNAVAILABLE_PRODUCT_EXACT_TEXT} Try searching with a broader keyword, checking Categories, or exploring Digital Products.`;
         }
-      } else if (isDetailMode || resolvedByExactId) {
+      } else if (!ruleReply && (isDetailMode || resolvedByExactId)) {
         ruleReply = buildStrictRuleBasedProductDetailReply({
           physical: matchedPhysical,
           digital: matchedDigital,
@@ -1205,9 +1877,12 @@ export function registerAiRoutes(
           providerStatus.unavailableMessage ||
           'Answered using Shopcart free catalog search.',
         reply: ruleReply,
-        products: (isExactCatalogMatch ? matchedPhysical : alternativePhysical).slice(0, 4),
-        digitalProducts: (isExactCatalogMatch ? matchedDigital : alternativeDigital).slice(0, 3),
+        products: returnedPhysical,
+        digitalProducts: returnedDigital,
         comparisonRows,
+        comparisonData: comparisonData || undefined,
+        recommendationMeta,
+        memoryState: nextShoppingMemory,
       });
     } catch (err: any) {
       return res.status(500).json({
@@ -1218,9 +1893,155 @@ export function registerAiRoutes(
   });
 
   // ---------------------------------------------------------------------------
+  // PUBLIC: POST /api/ai/compare (Server-Validated 2-3 Product AI Comparison)
+  // ---------------------------------------------------------------------------
+  app.post('/api/ai/compare', async (req: Request, res: Response) => {
+    try {
+      const ip = getClientIp(req);
+      const limitCheck = checkAiRateLimit(`compare:${ip}`, 20);
+      if (!limitCheck.allowed) {
+        return res.status(429).json({
+          success: false,
+          error: `Too many comparison requests. Please wait ${limitCheck.retryAfterSec}s and try again.`,
+        });
+      }
+
+      const body = req.body || {};
+      const productIds = sanitizeComparisonProductIds(body.productIds);
+      if (productIds.length < 2 || productIds.length > 3) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please select 2 or 3 valid active Shopcart products to compare.',
+        });
+      }
+
+      const languageHint = typeof body.languageHint === 'string' ? body.languageHint.trim().slice(0, 200) : '';
+      const isMalayalam = hasMalayalamScript(languageHint);
+      const userPreferences = sanitizeShoppingPreferenceMemory(
+        body.memoryContext?.userPreferences ?? body.userPreferences
+      );
+
+      const db = supabaseAdmin || supabaseAnon;
+      const activePhysical = await loadActivePhysicalProducts(db);
+      const verifiedProducts = await loadActiveComparisonProductsByIds({
+        db,
+        productIds,
+        mapRowToProduct,
+        fallbackList: activePhysical,
+      });
+
+      if (verifiedProducts.length < 2) {
+        return res.status(400).json({
+          success: false,
+          error: 'Could not find at least 2 active products matching those IDs in Shopcart.',
+        });
+      }
+
+      const comparisonData = buildProductComparisonPayload(verifiedProducts, userPreferences);
+      if (!comparisonData) {
+        return res.status(400).json({
+          success: false,
+          error: 'At least 2 active products are required for comparison.',
+        });
+      }
+
+      const returnedRefs: HistoryProductRef[] = comparisonData.products.map((p, idx) => ({
+        id: p.id,
+        type: 'physical',
+        name: p.name,
+        position: idx + 1,
+      }));
+      const nextMemory: ConversationMemoryState = {
+        selectedProduct: null,
+        lastProductList: returnedRefs,
+        lastImageSearch: null,
+        userPreferences: userPreferences || null,
+        comparedProductIds: comparisonData.products.map((p) => p.id),
+      };
+
+      const providerStatus = getAiProvidersStatus();
+      const clock = buildRealTimeClockContext({
+        timeZone: body.timeZone,
+        clientTimestamp: body.clientTimestamp,
+      });
+
+      if (providerStatus.aiConfigured) {
+        try {
+          const contextPayload = {
+            comparedProducts: comparisonData.products.map(serializePhysicalProductForAi),
+            comparisonSummary: comparisonData.summary,
+            comparisonAttributeRows: comparisonData.attributeRows,
+            customerPreferencesMemory: userPreferences,
+          };
+
+          const result = await runRoutedAiChat({
+            endpointTag: 'assistant-compare',
+            temperature: 0.1,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  `You are Shopcart AI, a strictly factual shopping assistant for Shopcart India (INR prices, direct WhatsApp ordering at ${SHOPCART_WHATSAPP}).\n` +
+                  `${clock.systemPromptBlock}\n\n` +
+                  `LANGUAGE RULE: Reply naturally in ${isMalayalam ? 'Malayalam' : 'clear, concise English'}.\n` +
+                  `COMPARISON RULES (MANDATORY):\n` +
+                  `1. Use ONLY the verified Supabase product fields provided in JSON.\n` +
+                  `2. Clearly cover: main differences, the cheaper option (exact INR savings), the best value based strictly on available data, fit with customer's stated budget/preferences (if any), and a clear recommendation with reasons.\n` +
+                  `3. NEVER invent prices, ratings (if verifiedCustomerRating is null, never mention star ratings), specifications, materials, or stock numbers. For any missing detail, explicitly write "${MISSING_COMPARISON_INFO_TEXT}".\n` +
+                  `4. Do NOT draw a Markdown table (an interactive comparison table is already displayed directly below your reply). Keep the analysis concise and scannable with bullet points. Never print raw database IDs.`,
+              },
+              {
+                role: 'user',
+                content: `Compare these ${comparisonData.products.length} verified Shopcart products:\n${JSON.stringify(contextPayload, null, 2)}`,
+              },
+            ],
+          });
+
+          return res.json({
+            success: true,
+            mode: 'shopping',
+            intent: 'shopping',
+            engine: result.provider,
+            provider: result.provider,
+            model: result.model,
+            fallbackUsed: result.fallbackUsed,
+            reply: String(result.text || '').trim(),
+            products: comparisonData.products,
+            digitalProducts: [],
+            comparisonData,
+            memoryState: nextMemory,
+          });
+        } catch {
+          // Fall through to honest rule-based comparison summary
+        }
+      }
+
+      return res.json({
+        success: true,
+        mode: 'shopping',
+        intent: 'shopping',
+        engine: 'rule-based',
+        provider: null,
+        model: null,
+        reply: buildRuleBasedComparisonReply(comparisonData, isMalayalam),
+        products: comparisonData.products,
+        digitalProducts: [],
+        comparisonData,
+        memoryState: nextMemory,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Product comparison failed.',
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // PUBLIC: POST /api/ai/transcribe (Gemini Primary -> Groq Backup -> Optional OpenAI)
   // ---------------------------------------------------------------------------
   app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
+    let tempAudioBuffer: Buffer | null = null;
     try {
       const ip = getClientIp(req);
       const limitCheck = checkAiRateLimit(`transcribe:${ip}`, 12);
@@ -1243,65 +2064,24 @@ export function registerAiRoutes(
       }
 
       const body = req.body || {};
-      const rawMime = String(body.mimeType || 'audio/webm').toLowerCase().split(';')[0].trim();
-      const allowedAudioMimes: Record<string, { fileName: string; normalizedMime: string }> = {
-        'audio/webm': { fileName: 'voice.webm', normalizedMime: 'audio/webm' },
-        'video/webm': { fileName: 'voice.webm', normalizedMime: 'audio/webm' },
-        'audio/mp4': { fileName: 'voice.mp4', normalizedMime: 'audio/mp4' },
-        'video/mp4': { fileName: 'voice.mp4', normalizedMime: 'audio/mp4' },
-        'audio/m4a': { fileName: 'voice.m4a', normalizedMime: 'audio/mp4' },
-        'audio/x-m4a': { fileName: 'voice.m4a', normalizedMime: 'audio/mp4' },
-        'audio/aac': { fileName: 'voice.m4a', normalizedMime: 'audio/aac' },
-        'audio/mpeg': { fileName: 'voice.mp3', normalizedMime: 'audio/mpeg' },
-        'audio/mp3': { fileName: 'voice.mp3', normalizedMime: 'audio/mpeg' },
-        'audio/wav': { fileName: 'voice.wav', normalizedMime: 'audio/wav' },
-        'audio/wave': { fileName: 'voice.wav', normalizedMime: 'audio/wav' },
-        'audio/x-wav': { fileName: 'voice.wav', normalizedMime: 'audio/wav' },
-        'audio/ogg': { fileName: 'voice.ogg', normalizedMime: 'audio/ogg' },
-        'audio/opus': { fileName: 'voice.ogg', normalizedMime: 'audio/ogg' },
-        'audio/flac': { fileName: 'voice.flac', normalizedMime: 'audio/flac' },
-      };
-
-      const matchedFormat = allowedAudioMimes[rawMime];
-      if (!matchedFormat) {
+      const audioValidation = validateUploadedAudio(body.mimeType, body.audioBase64);
+      if (audioValidation.ok === false) {
         return res.status(400).json({
           success: false,
           available: true,
-          error: 'Unsupported audio format. Please record using a supported browser microphone or type your message.',
+          error: audioValidation.error,
         });
       }
 
-      const base64Audio = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
-      if (!base64Audio) {
-        return res.status(400).json({
-          success: false,
-          available: true,
-          error: 'No recorded audio payload received.',
-        });
-      }
-
-      const cleanBase64 = base64Audio.replace(
-        /^data:[a-zA-Z0-9/+.-]+(?:;[^,]*)?;base64,/i,
-        ''
-      );
-      let tempAudioBuffer: Buffer | null = Buffer.from(cleanBase64, 'base64');
-      const maxAudioBytes = 8 * 1024 * 1024;
-      if (!tempAudioBuffer.length || tempAudioBuffer.length > maxAudioBytes) {
-        tempAudioBuffer = null;
-        return res.status(400).json({
-          success: false,
-          available: true,
-          error: 'Audio recording must be non-empty and under 8 MB.',
-        });
-      }
+      tempAudioBuffer = audioValidation.buffer;
+      const safeLanguage = normalizeVoiceLanguage(body.language);
 
       try {
-        const language = typeof body.language === 'string' ? body.language.trim() : undefined;
         const result = await runRoutedAiTranscribe({
           audioBuffer: tempAudioBuffer,
-          mimeType: matchedFormat.normalizedMime,
-          fileName: matchedFormat.fileName,
-          language,
+          mimeType: audioValidation.mimeType,
+          fileName: audioValidation.fileName,
+          language: safeLanguage,
         });
         tempAudioBuffer = null;
 
@@ -1311,6 +2091,7 @@ export function registerAiRoutes(
           provider: result.provider,
           model: result.model,
           fallbackUsed: result.fallbackUsed,
+          detectedLanguage: result.detectedLanguage,
           text: result.text,
         });
       } catch (sttErr: any) {
@@ -1334,11 +2115,14 @@ export function registerAiRoutes(
         });
       }
     } catch (err: any) {
+      tempAudioBuffer = null;
       return res.status(500).json({
         success: false,
         available: false,
         error: err?.message || 'Voice transcription failed.',
       });
+    } finally {
+      tempAudioBuffer = null;
     }
   });
 
@@ -1367,10 +2151,13 @@ export function registerAiRoutes(
         });
       }
 
+      const safeLanguage = normalizeVoiceLanguage(body.language);
+
       try {
         const result = await runRoutedAiSpeak({
           text,
           voice: typeof body.voice === 'string' ? body.voice : undefined,
+          language: safeLanguage,
         });
         return res.json({
           success: true,
@@ -1378,6 +2165,7 @@ export function registerAiRoutes(
           provider: result.provider,
           model: result.model,
           fallbackUsed: result.fallbackUsed,
+          detectedLanguage: result.detectedLanguage,
           contentType: result.contentType,
           audioBase64: result.audioBuffer.toString('base64'),
         });
@@ -1404,9 +2192,10 @@ export function registerAiRoutes(
   });
 
   // ---------------------------------------------------------------------------
-  // PUBLIC: POST /api/ai/image-search (Gemini Vision Primary -> Optional OpenAI Vision)
+  // PUBLIC: POST /api/ai/image-search (Gemini Vision Primary -> Groq Vision Fallback -> Optional OpenAI Vision)
   // ---------------------------------------------------------------------------
   app.post('/api/ai/image-search', async (req: Request, res: Response) => {
+    let tempBuffer: Buffer | null = null;
     try {
       const ip = getClientIp(req);
       const limitCheck = checkAiRateLimit(`image-search:${ip}`, 10);
@@ -1418,31 +2207,23 @@ export function registerAiRoutes(
         });
       }
 
-      const { contentType, base64Data } = req.body || {};
-      const normalizedMime = String(contentType || '').toLowerCase().trim();
-      const allowedMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+      const { contentType, base64Data, caption } = req.body || {};
+      const cleanCaption = typeof caption === 'string' ? caption.trim().slice(0, 240) : '';
+      const isMalayalam = hasMalayalamScript(cleanCaption);
 
-      if (!allowedMimes.has(normalizedMime)) {
+      // Strict MIME, size (<= 5 MB), and binary magic-byte validation on the server
+      const validation = validateUploadedImage(contentType, base64Data);
+      if (validation.ok === false) {
         return res.status(400).json({
           success: false,
-          error: 'Unsupported image format. Please upload a JPG, PNG, or WEBP image.',
+          available: true,
+          error: validation.error,
+          physicalProducts: [],
+          digitalProducts: [],
         });
       }
 
-      if (typeof base64Data !== 'string' || !base64Data.trim()) {
-        return res.status(400).json({ success: false, error: 'Image data is required.' });
-      }
-
-      const rawBase64 = base64Data.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/i, '').trim();
-      let tempBuffer: Buffer | null = Buffer.from(rawBase64, 'base64');
-      const maxBytes = 4 * 1024 * 1024;
-      if (!tempBuffer.length || tempBuffer.length > maxBytes) {
-        tempBuffer = null;
-        return res.status(400).json({
-          success: false,
-          error: 'Image must be between 1 byte and 4 MB.',
-        });
-      }
+      tempBuffer = validation.buffer;
 
       const db = supabaseAdmin || supabaseAnon;
       const [physicalProducts, digitalProducts] = await Promise.all([
@@ -1451,48 +2232,80 @@ export function registerAiRoutes(
       ]);
 
       try {
-        const safeMime = normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime;
         const visionRes = await runRoutedAiVision({
-          mimeType: safeMime,
+          mimeType: validation.mimeType,
           imageBuffer: tempBuffer,
-          systemPrompt:
-            'Identify the main shoppable product shown in the image. Return valid JSON ONLY with keys: ' +
-            '{"detectedItem": string, "category": string, "colors": string[], "keywords": string[]}.',
-          userPrompt:
-            'Identify the main product, likely shopping category, dominant color(s), and 4-8 concise search keywords suitable for matching against an e-commerce catalog.',
+          systemPrompt: GEMINI_VISION_SYSTEM_PROMPT,
+          userPrompt: buildVisionUserPrompt(cleanCaption),
         });
 
-        // Explicitly discard temporary image buffer right after analysis
+        // Explicitly discard temporary image buffer right after analysis (never persisted)
         tempBuffer = null;
 
-        let parsed: {
-          detectedItem?: string;
-          category?: string;
-          colors?: string[];
-          keywords?: string[];
-        } = {};
-        try {
-          const cleanJson = (visionRes.text || '{}')
-            .replace(/^```(?:json)?\s*/i, '')
-            .replace(/\s*```$/i, '')
-            .trim();
-          parsed = JSON.parse(cleanJson);
-        } catch {
-          parsed = {};
+        const analysis = parseVisionJsonResponse(visionRes.text);
+        if (!analysis) {
+          return res.json({
+            success: false,
+            available: false,
+            engine: visionRes.provider,
+            provider: visionRes.provider,
+            model: visionRes.model,
+            error:
+              'Could not clearly identify a product from that image. Please try a clearer photo or search by text.',
+            physicalProducts: [],
+            digitalProducts: [],
+          });
         }
 
-        const combinedQuery = [
-          parsed.detectedItem || '',
-          parsed.category || '',
-          ...(Array.isArray(parsed.keywords) ? parsed.keywords : []),
-        ]
-          .filter(Boolean)
-          .join(' ');
+        const matched = matchCatalogByVisualAnalysis(
+          analysis,
+          physicalProducts,
+          digitalProducts,
+          cleanCaption
+        );
 
-        const matched = runSmartCatalogSearch(combinedQuery, physicalProducts, digitalProducts, {
-          limitPhysical: 6,
-          limitDigital: 3,
+        const matchedRefs: HistoryProductRef[] = [
+          ...matched.physical.map((p, idx) => ({
+            id: p.id,
+            type: 'physical' as const,
+            name: p.name,
+            position: idx + 1,
+          })),
+          ...matched.digital.map((d, idx) => ({
+            id: d.id,
+            type: 'digital' as const,
+            name: d.title,
+            position: matched.physical.length + idx + 1,
+          })),
+        ];
+
+        const imageSearchContext: ImageSearchContext = {
+          detectedItem: analysis.detectedItem,
+          productType: analysis.productType,
+          category: analysis.category,
+          colors: analysis.colors,
+          shape: analysis.shape,
+          materials: analysis.materials,
+          visibleFeatures: analysis.visibleFeatures,
+          visualDescription: analysis.visualDescription,
+          keywords: analysis.keywords,
+          matchedProductIds: matchedRefs.map((r) => r.id),
+        };
+
+        const memoryState: ConversationMemoryState = {
+          selectedProduct: matchedRefs.length === 1 ? matchedRefs[0] : null,
+          lastProductList: matchedRefs,
+          lastImageSearch: imageSearchContext,
+        };
+
+        const reply = buildImageSearchReply({
+          analysis,
+          physicalProducts: matched.physical,
+          digitalProducts: matched.digital,
+          isMalayalam,
         });
+
+        const totalMatches = matched.physical.length + matched.digital.length;
 
         return res.json({
           success: true,
@@ -1500,32 +2313,51 @@ export function registerAiRoutes(
           engine: visionRes.provider,
           provider: visionRes.provider,
           model: visionRes.model,
+          fallbackUsed: visionRes.fallbackUsed,
+          reply,
+          noMatchMessage: totalMatches === 0 ? NO_IMAGE_MATCH_EXACT_TEXT : undefined,
           detected: {
-            item: parsed.detectedItem || 'Uploaded item',
-            category: parsed.category || '',
-            keywords: Array.isArray(parsed.keywords) ? parsed.keywords.slice(0, 6) : [],
+            item: analysis.detectedItem,
+            productType: analysis.productType,
+            category: analysis.category,
+            colors: analysis.colors,
+            shape: analysis.shape,
+            materials: analysis.materials,
+            visibleFeatures: analysis.visibleFeatures,
+            visualDescription: analysis.visualDescription,
+            keywords: analysis.keywords.slice(0, 8),
           },
+          imageSearchContext,
+          memoryState,
           physicalProducts: matched.physical,
           digitalProducts: matched.digital,
         });
       } catch (visionErr: any) {
         tempBuffer = null;
         return res.json({
-          success: true,
+          success: false,
           available: false,
           engine: 'unavailable',
+          error:
+            visionErr instanceof RoutedAiFailure
+              ? visionErr.safeMessage
+              : 'AI Image Search is temporarily unavailable. You can still search Shopcart products by typing below.',
           message:
             visionErr instanceof RoutedAiFailure
               ? visionErr.safeMessage
-              : 'AI Image Search is temporarily unavailable. Please use Smart Text Search instead.',
+              : 'AI Image Search is temporarily unavailable. You can still search Shopcart products by typing below.',
           physicalProducts: [],
           digitalProducts: [],
         });
       }
     } catch (err: any) {
+      tempBuffer = null;
       return res.status(500).json({
         success: false,
+        available: false,
         error: err?.message || 'Image search failed.',
+        physicalProducts: [],
+        digitalProducts: [],
       });
     }
   });

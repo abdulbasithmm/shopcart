@@ -252,7 +252,10 @@ export function getAiProvidersStatus() {
       : primaryStatus.noticeMessage ||
         formatSafeProviderError(null, primaryStatus.unavailableReason || 'not_configured'),
     lastDiagnostic: primaryStatus.lastDiagnostic,
-    visionAvailable: geminiState.available || openAiState.available,
+    visionAvailable:
+      geminiState.available ||
+      (groqState.available && Boolean(groqCfg.visionModel)) ||
+      openAiState.available,
     voiceSttAvailable:
       (geminiState.available && Boolean(geminiCfg.sttModel)) ||
       (groqState.available && Boolean(groqCfg.sttModel)) ||
@@ -601,11 +604,21 @@ export async function runRoutedAiTranscribe(options: {
   mimeType: string;
   fileName: string;
   language?: string;
-}): Promise<{ provider: AiProviderId; model: string; text: string; fallbackUsed: boolean }> {
+}): Promise<{
+  provider: AiProviderId;
+  model: string;
+  text: string;
+  detectedLanguage: 'ml' | 'en' | 'mixed';
+  fallbackUsed: boolean;
+}> {
   const attempts: ProviderAttemptRecord[] = [];
   const order: AiProviderId[] = getOpenAiConfig().apiKey
     ? ['gemini', 'groq', 'openai']
     : ['gemini', 'groq'];
+
+  // Whisper APIs only accept 2-letter ISO codes ('ml' or 'en'); omit for 'auto'/'mixed'
+  const whisperLang =
+    options.language === 'ml' || options.language === 'en' ? options.language : undefined;
 
   for (const provider of order) {
     if (provider === 'gemini') {
@@ -632,23 +645,30 @@ export async function runRoutedAiTranscribe(options: {
           provider: 'gemini',
           model: res.model,
           text: res.text,
+          detectedLanguage: res.detectedLanguage,
           fallbackUsed: attempts.length > 0,
         };
       }
       if (provider === 'groq') {
-        const res = await callGroqTranscribe(options);
+        const res = await callGroqTranscribe({ ...options, language: whisperLang });
+        const hasMl = /[\u0D00-\u0D7F]/.test(res.text);
+        const hasEn = /[A-Za-z]/.test(res.text);
         return {
           provider: 'groq',
           model: res.model,
           text: res.text,
+          detectedLanguage: hasMl && hasEn ? 'mixed' : hasMl ? 'ml' : 'en',
           fallbackUsed: attempts.length > 0,
         };
       }
-      const res = await callOpenAiTranscribe(options);
+      const res = await callOpenAiTranscribe({ ...options, language: whisperLang });
+      const hasMl = /[\u0D00-\u0D7F]/.test(res.text);
+      const hasEn = /[A-Za-z]/.test(res.text);
       return {
         provider: 'openai',
         model: res.model,
         text: res.text,
+        detectedLanguage: hasMl && hasEn ? 'mixed' : hasMl ? 'ml' : 'en',
         fallbackUsed: attempts.length > 0,
       };
     } catch (err) {
@@ -693,11 +713,13 @@ export async function runRoutedAiTranscribe(options: {
 export async function runRoutedAiSpeak(options: {
   text: string;
   voice?: string;
+  language?: string;
 }): Promise<{
   provider: AiProviderId;
   model: string;
   audioBuffer: Buffer;
   contentType: string;
+  detectedLanguage: 'ml' | 'en' | 'mixed';
   fallbackUsed: boolean;
 }> {
   const attempts: ProviderAttemptRecord[] = [];
@@ -715,21 +737,29 @@ export async function runRoutedAiSpeak(options: {
 
     try {
       if (provider === 'gemini') {
-        const res = await callGeminiSpeak({ text: options.text, voice: options.voice });
+        const res = await callGeminiSpeak({
+          text: options.text,
+          voice: options.voice,
+          language: options.language,
+        });
         return {
           provider: 'gemini',
           model: res.model,
           audioBuffer: res.audioBuffer,
           contentType: res.contentType,
+          detectedLanguage: res.detectedLanguage,
           fallbackUsed: attempts.length > 0,
         };
       }
       const res = await callOpenAiSpeak({ text: options.text, voice: options.voice });
+      const hasMl = /[\u0D00-\u0D7F]/.test(options.text);
+      const hasEn = /[A-Za-z]/.test(options.text);
       return {
         provider: 'openai',
         model: res.model,
         audioBuffer: res.audioBuffer,
         contentType: res.contentType,
+        detectedLanguage: hasMl && hasEn ? 'mixed' : hasMl ? 'ml' : 'en',
         fallbackUsed: attempts.length > 0,
       };
     } catch (err) {
@@ -769,7 +799,7 @@ export async function runRoutedAiSpeak(options: {
 }
 
 /**
- * Route Vision Product Identification: Gemini Vision -> Optional OpenAI Vision
+ * Route Vision Product Identification: Gemini Vision Primary -> Groq Vision Fallback -> Optional OpenAI Vision
  */
 export async function runRoutedAiVision(options: {
   mimeType: string;
@@ -778,11 +808,21 @@ export async function runRoutedAiVision(options: {
   userPrompt: string;
 }): Promise<{ provider: AiProviderId; model: string; text: string; fallbackUsed: boolean }> {
   const attempts: ProviderAttemptRecord[] = [];
-  const order: AiProviderId[] = getOpenAiConfig().apiKey ? ['gemini', 'openai'] : ['gemini'];
+  const groqCfg = getGroqConfig();
+  const openAiCfg = getOpenAiConfig();
+
+  const order: AiProviderId[] = ['gemini'];
+  if (groqCfg.apiKey && groqCfg.visionModel) {
+    order.push('groq');
+  }
+  if (openAiCfg.apiKey) {
+    order.push('openai');
+  }
 
   for (const provider of order) {
     if (provider === 'gemini' && !getGeminiConfig().apiKey) continue;
-    if (provider === 'openai' && !getOpenAiConfig().apiKey) continue;
+    if (provider === 'groq' && (!groqCfg.apiKey || !groqCfg.visionModel)) continue;
+    if (provider === 'openai' && !openAiCfg.apiKey) continue;
 
     try {
       if (provider === 'gemini') {
@@ -790,6 +830,7 @@ export async function runRoutedAiVision(options: {
           endpointTag: 'image-search',
           model: getGeminiConfig().visionModel,
           jsonMode: true,
+          maxTokens: 550,
           messages: [
             { role: 'system', content: options.systemPrompt },
             {
@@ -814,11 +855,38 @@ export async function runRoutedAiVision(options: {
       }
 
       const dataUri = `data:${options.mimeType};base64,${options.imageBuffer.toString('base64')}`;
+
+      if (provider === 'groq') {
+        const res = await callGroqChat({
+          endpointTag: 'image-search',
+          model: groqCfg.visionModel,
+          jsonMode: true,
+          maxTokens: 550,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: options.systemPrompt },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: options.userPrompt },
+                { type: 'image_url', image_url: { url: dataUri } },
+              ],
+            },
+          ],
+        });
+        return {
+          provider: 'groq',
+          model: res.model,
+          text: res.text,
+          fallbackUsed: attempts.length > 0,
+        };
+      }
+
       const res = await callOpenAiChat({
         endpointTag: 'image-search',
-        model: getOpenAiConfig().visionModel,
+        model: openAiCfg.visionModel,
         jsonMode: true,
-        maxTokens: 250,
+        maxTokens: 450,
         temperature: 0.1,
         messages: [
           { role: 'system', content: options.systemPrompt },

@@ -14,6 +14,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DigitalProduct, Product } from '../../src/types/index.js';
 import { levenshteinDistance } from '../../src/utils/smartSearch.js';
+import type { ImageSearchContext } from './imageSearchEngine.js';
+import type { ShoppingPreferenceMemory } from './recommendationEngine.js';
+import type { SupportIssueMemory } from './supportEngine.js';
 
 export const MISSING_CATALOG_INFO_EXACT_TEXT =
   'This information is not currently available in our product catalogue.';
@@ -32,9 +35,24 @@ export interface AssistantHistoryEntry {
   shownProducts?: HistoryProductRef[];
 }
 
+export interface ConversationMemoryState {
+  selectedProduct: HistoryProductRef | null;
+  lastProductList: HistoryProductRef[];
+  lastImageSearch?: ImageSearchContext | null;
+  userPreferences?: ShoppingPreferenceMemory | null;
+  comparedProductIds?: string[];
+  supportIssue?: SupportIssueMemory | null;
+}
+
 export interface ResolvedProductReference {
   refs: HistoryProductRef[];
-  resolvedVia: 'ordinal' | 'named-in-history' | 'pronoun-single' | 'history-list' | 'none';
+  resolvedVia:
+    | 'ordinal'
+    | 'named-in-history'
+    | 'selected-product'
+    | 'pronoun-single'
+    | 'history-list'
+    | 'none';
   isDetailRequest: boolean;
   requestedMissingAspects: string[];
 }
@@ -43,7 +61,10 @@ const PRODUCT_DETAIL_SIGNAL_RE =
   /\b(more\s+details?|full\s+details?|details?|tell\s+me\s+more|specs?|specifications?|features?|description|materials?|made\s+of|dimensions?|measurements?|length|width|height|size|sizes|weight|colors?|colours?|variants?|warrant(?:y|ies)|guarantee|box\s+contents?|contents?|in\s+the\s+box|included|compatib(?:le|ility)|how\s+to\s+use|usage|instructions?|manual|care|manufacturer|brand|store|seller|sku|license|file\s*(?:format|size)|version|about\s+(?:it|this|that)|this\s+(?:product|item|one)|that\s+(?:product|item|one))\b/i;
 
 const MALAYALAM_DETAIL_SIGNAL_RE =
-  /കൂടുതൽ\s*വിവര|വിശദാംശ|വിവരം|വാറന്റി|അളവ്|സൈസ്|നിറം|കളർ|ഭാരം|മെറ്റീരിയൽ|എങ്ങനെ\s*ഉപയോഗ|ഉപയോഗ|ബോക്സിൽ|ഇതിനെ\s*കുറിച്ച്|അതിനെ\s*കുറിച്ച്|അതിന്റെ|ഇതിന്റെ|ആദ്യത്തെ|ഒന്നാമത്തെ|രണ്ടാമത്തെ|മൂന്നാമത്തെ|ഈ\s*പ്രോഡക്റ്റ്|ആ\s*പ്രോഡക്റ്റ്/i;
+  /കൂടുതൽ\s*(?:വിവര|പറയൂ)|വിശദാംശ|വിവരം|വാറന്റി|അളവ്|സൈസ്|നിറം|കളർ|ഭാരം|മെറ്റീരിയൽ|എങ്ങനെ\s*ഉപയോഗ|ഉപയോഗ|ബോക്സിൽ|ഇതിനെ\s*കുറിച്ച്|അതിനെ\s*കുറിച്ച്|അതിന്റെ|ഇതിന്റെ|അതിന്|ഇതിന്|ആദ്യത്തെ|ആദ്യത്തേത്|ഒന്നാമത്തെ|ഒന്നാമത്തേത്|രണ്ടാമത്തെ|രണ്ടാമത്തേത്|മൂന്നാമത്തെ|മൂന്നാമത്തേത്|നാലാമത്തെ|നാലാമത്തേത്|ഈ\s*പ്രോഡക്റ്റ്|ആ\s*പ്രോഡക്റ്റ്/i;
+
+const MANGLISH_DETAIL_OR_PRONOUN_RE =
+  /\b(ithu|ithinte|ithinu|athu|athinte|athinu|ee\s+(?:product|item|onnu)|aa\s+(?:product|item|onnu)|kooduthal\s+(?:details|parayoo|vivaram)|details\s+parayoo|vila\s+ethra|price\s+ethra|stock\s+undo|warranty\s+undo|order\s+cheyy(?:an|am)|vaangan|vangaan)\b/i;
 
 const DETAIL_NOISE_WORDS = new Set([
   'tell',
@@ -134,7 +155,11 @@ const DETAIL_NOISE_WORDS = new Set([
 ]);
 
 export function isProductDetailQuery(message: string): boolean {
-  return PRODUCT_DETAIL_SIGNAL_RE.test(message) || MALAYALAM_DETAIL_SIGNAL_RE.test(message);
+  return (
+    PRODUCT_DETAIL_SIGNAL_RE.test(message) ||
+    MALAYALAM_DETAIL_SIGNAL_RE.test(message) ||
+    MANGLISH_DETAIL_OR_PRONOUN_RE.test(message)
+  );
 }
 
 /**
@@ -318,12 +343,13 @@ function reconstructRefsFromAssistantText(
 }
 
 function parseOrdinalReference(message: string): number | 'last' | null {
-  const text = String(message || '');
+  const text = String(message || '').trim();
   if (
     /\b(?:first|1st)\s*(?:product|item|one|option|physical|digital)?\b/i.test(text) ||
     /\b(?:product|item|option|number|no\.?)\s*#?\s*1\b/i.test(text) ||
     /(?:^|\s)#1(?:\b|$)/.test(text) ||
-    /ആദ്യത്തെ|ഒന്നാമത്തെ|1-ാമത്തെ/i.test(text)
+    /ആദ്യത്തെ|ആദ്യത്തേത്|ഒന്നാമത്തെ|ഒന്നാമത്തേത്|ഒന്നാമത്|1-ാമത്തെ|1ാമത്തെ/i.test(text) ||
+    /\b(?:aadyathe|aadyathet|adyathe|onnamathe|onnamathet)\b/i.test(text)
   ) {
     return 0;
   }
@@ -331,7 +357,8 @@ function parseOrdinalReference(message: string): number | 'last' | null {
     /\b(?:second|2nd)\s*(?:product|item|one|option|physical|digital)?\b/i.test(text) ||
     /\b(?:product|item|option|number|no\.?)\s*#?\s*2\b/i.test(text) ||
     /(?:^|\s)#2(?:\b|$)/.test(text) ||
-    /രണ്ടാമത്തെ|2-ാമത്തെ/i.test(text)
+    /രണ്ടാമത്തെ|രണ്ടാമത്തേത്|രണ്ടാമത്|2-ാമത്തെ|2ാമത്തെ/i.test(text) ||
+    /\b(?:randamathe|randamathet|randamath)\b/i.test(text)
   ) {
     return 1;
   }
@@ -339,7 +366,8 @@ function parseOrdinalReference(message: string): number | 'last' | null {
     /\b(?:third|3rd)\s*(?:product|item|one|option|physical|digital)?\b/i.test(text) ||
     /\b(?:product|item|option|number|no\.?)\s*#?\s*3\b/i.test(text) ||
     /(?:^|\s)#3(?:\b|$)/.test(text) ||
-    /മൂന്നാമത്തെ|3-ാമത്തെ/i.test(text)
+    /മൂന്നാമത്തെ|മൂന്നാമത്തേത്|മൂന്നാമത്|3-ാമത്തെ|3ാമത്തെ/i.test(text) ||
+    /\b(?:moonnamathe|moonamathe|moonnamathet)\b/i.test(text)
   ) {
     return 2;
   }
@@ -347,50 +375,167 @@ function parseOrdinalReference(message: string): number | 'last' | null {
     /\b(?:fourth|4th)\s*(?:product|item|one|option|physical|digital)?\b/i.test(text) ||
     /\b(?:product|item|option|number|no\.?)\s*#?\s*4\b/i.test(text) ||
     /(?:^|\s)#4(?:\b|$)/.test(text) ||
-    /നാലാമത്തെ|4-ാമത്തെ/i.test(text)
+    /നാലാമത്തെ|നാലാമത്തേത്|നാലാമത്|4-ാമത്തെ|4ാമത്തെ/i.test(text) ||
+    /\b(?:nalamathe|naalamathe|nalamathet)\b/i.test(text)
   ) {
     return 3;
   }
-  if (/\b(?:last)\s*(?:product|item|one|option)\b/i.test(text) || /അവസാനത്തെ/i.test(text)) {
+  if (
+    /\b(?:last)\s*(?:product|item|one|option)\b/i.test(text) ||
+    /അവസാനത്തെ|അവസാനത്തേത്/i.test(text) ||
+    /\b(?:avasanathe|avasanathet)\b/i.test(text)
+  ) {
     return 'last';
   }
   return null;
 }
 
 /**
- * Resolves follow-up references like "first product", "tell me more about the second one",
- * or "what is its warranty?" against the exact products shown in the previous assistant response.
+ * Reconstructs the active conversation's product memory (both the multi-item product list
+ * and the currently selected single product) from chat history + optional client memoryContext.
+ */
+export function reconstructMemoryFromHistory(
+  history: AssistantHistoryEntry[],
+  physicalProducts: Product[],
+  digitalProducts: DigitalProduct[],
+  clientMemory?: Partial<ConversationMemoryState> | null
+): ConversationMemoryState {
+  let latestList: HistoryProductRef[] = [];
+  let latestAnyRefs: HistoryProductRef[] = [];
+  let selectedProduct: HistoryProductRef | null = null;
+
+  for (let i = history.length - 1; i >= 0; i--) {
+    const turn = history[i];
+    if (turn.role !== 'assistant') continue;
+
+    let refs: HistoryProductRef[] = [];
+    if (Array.isArray(turn.shownProducts) && turn.shownProducts.length > 0) {
+      refs = [...turn.shownProducts].sort((a, b) => a.position - b.position);
+    } else {
+      refs = reconstructRefsFromAssistantText(turn.text, physicalProducts, digitalProducts);
+    }
+
+    if (refs.length === 0) continue;
+
+    if (latestAnyRefs.length === 0) {
+      latestAnyRefs = refs;
+      if (refs.length === 1) {
+        selectedProduct = refs[0];
+      }
+    }
+
+    if (latestList.length === 0 && refs.length >= 2) {
+      latestList = refs;
+    }
+
+    if (latestAnyRefs.length > 0 && latestList.length > 0) {
+      break;
+    }
+  }
+
+  const finalList =
+    Array.isArray(clientMemory?.lastProductList) && clientMemory.lastProductList.length > 0
+      ? [...clientMemory.lastProductList].sort((a, b) => a.position - b.position)
+      : latestList.length > 0
+        ? latestList
+        : latestAnyRefs;
+
+  const finalSelected =
+    clientMemory?.selectedProduct && clientMemory.selectedProduct.id
+      ? clientMemory.selectedProduct
+      : selectedProduct;
+
+  return {
+    selectedProduct: finalSelected,
+    lastProductList: finalList,
+    lastImageSearch: clientMemory?.lastImageSearch ?? null,
+    userPreferences: clientMemory?.userPreferences ?? null,
+    comparedProductIds: Array.isArray(clientMemory?.comparedProductIds)
+      ? clientMemory.comparedProductIds.slice(0, 3)
+      : [],
+    supportIssue: clientMemory?.supportIssue ?? null,
+  };
+}
+
+/**
+ * Detects follow-up requests asking for cheaper alternatives, lower-priced options,
+ * or similar items based on a recent product result or image search.
+ */
+export function isCheaperOrAlternativeFollowUp(message: string): {
+  isAlternativeFollowUp: boolean;
+  wantsCheaper: boolean;
+} {
+  const text = String(message || '').trim();
+  if (!text) return { isAlternativeFollowUp: false, wantsCheaper: false };
+
+  const wantsCheaper =
+    /\b(cheaper|less\s+expensive|lower\s+price|more\s+affordable|budget\s+(?:option|options|alternative|alternatives|friendly)|low\s+price)\b/i.test(
+      text
+    ) ||
+    /വില\s*കുറഞ്ഞ|കുറഞ്ഞ\s*വില|കുറവ്\s*വില/i.test(text) ||
+    /\b(vila\s*kuranja|kuranja\s*vila|cheaper\s*undo)\b/i.test(text);
+
+  const wantsAlternatives =
+    wantsCheaper ||
+    /\b(alternatives?|similar\s+(?:products?|items?|options?|ones?)|more\s+like\s+(?:this|that)|anything\s+(?:else\s+)?like\s+(?:this|that)|other\s+(?:options?|colors?|colours?|variants?|similar)|show\s+(?:me\s+)?(?:other|similar|more)\s+(?:options?|items?|products?))\b/i.test(
+      text
+    ) ||
+    /ഇതുപോലെയുള്ള|സാമ്യമുള്ള|മറ്റ്\s*ഓപ്ഷ|വേറെ\s*(?:ഓപ്ഷ|പ്രോഡക്റ്റ്|നിറം|കളർ)/i.test(text) ||
+    /\b(vere\s*(?:options?|products?|color|colour)|ithupole)\b/i.test(text);
+
+  return {
+    isAlternativeFollowUp: wantsAlternatives,
+    wantsCheaper,
+  };
+}
+
+/**
+ * Checks whether a message contains follow-up reference signals to a previously shown
+ * or currently selected product (English, Malayalam, or Manglish).
+ */
+export function hasProductFollowUpReference(message: string): boolean {
+  const text = String(message || '').trim();
+  if (!text) return false;
+  if (parseOrdinalReference(text) !== null) return true;
+  if (isCheaperOrAlternativeFollowUp(text).isAlternativeFollowUp) return true;
+
+  return (
+    /\b(tell\s+me\s+more|more\s+details?|full\s+details?|about\s+(?:it|this|that)|this\s+(?:product|item|one)|that\s+(?:product|item|one)|its\s+\w+|is\s+it\b|does\s+it\b|can\s+i\s+(?:buy|order)\s+(?:it|this|that)|how\s+(?:much|to\s+buy|to\s+order)\s+(?:is\s+)?(?:it|this|that)|which\s+one|compare\s+them|both\s+of\s+them|what\s+(?:is|about)\s+(?:its|the)\s+(?:price|cost|stock|warranty|size|color|colour|material|brand|specs?)|in\s+stock\??|price\??|warranty\??)\b/i.test(
+      text
+    ) ||
+    /കൂടുതൽ|വിശദാംശ|ഇതിനെ|അതിന്റെ|ഇതിന്റെ|അതിന്|ഇതിന്|അതിനെ|അത്\s*(?:വാങ്ങ|ഓർഡർ|സ്റ്റോക്ക്|ലഭ്യ|എത്ര|നല്ല)|ഇത്\s*(?:വാങ്ങ|ഓർഡർ|സ്റ്റോക്ക്|ലഭ്യ|എത്ര|നല്ല)|ആ\s*പ്രോഡക്റ്റ്|ഈ\s*പ്രോഡക്റ്റ്|വാറന്റി|സൈസ്|വില|സ്റ്റോക്ക്|നിറം|കളർ|താരതമ്യം/i.test(
+      text
+    ) ||
+    MANGLISH_DETAIL_OR_PRONOUN_RE.test(text)
+  );
+}
+
+/**
+ * Resolves follow-up references like "first product", "second one", "that product",
+ * "tell me more", "what is its warranty?", or Malayalam/Manglish follow-ups against
+ * the session's exact stored product memory — never substituting an unrelated product.
  */
 export function resolveFollowUpProductRefs(
   message: string,
   history: AssistantHistoryEntry[],
   physicalProducts: Product[],
-  digitalProducts: DigitalProduct[]
+  digitalProducts: DigitalProduct[],
+  memoryContext?: Partial<ConversationMemoryState> | null
 ): ResolvedProductReference {
   const isDetailRequest = isProductDetailQuery(message);
   const requestedMissingAspects = detectRequestedProductAspects(message);
 
-  // Locate the most recent assistant turn that displayed products
-  let recentRefs: HistoryProductRef[] = [];
-  for (let i = history.length - 1; i >= 0; i--) {
-    const turn = history[i];
-    if (turn.role !== 'assistant') continue;
-    if (Array.isArray(turn.shownProducts) && turn.shownProducts.length > 0) {
-      recentRefs = [...turn.shownProducts].sort((a, b) => a.position - b.position);
-      break;
-    }
-    const reconstructed = reconstructRefsFromAssistantText(
-      turn.text,
-      physicalProducts,
-      digitalProducts
-    );
-    if (reconstructed.length > 0) {
-      recentRefs = reconstructed;
-      break;
-    }
-  }
+  const memory = reconstructMemoryFromHistory(
+    history,
+    physicalProducts,
+    digitalProducts,
+    memoryContext
+  );
 
-  if (recentRefs.length === 0) {
+  const listPool = memory.lastProductList;
+  const activeSelected = memory.selectedProduct;
+
+  if (listPool.length === 0 && !activeSelected) {
     return {
       refs: [],
       resolvedVia: 'none',
@@ -405,17 +550,25 @@ export function resolveFollowUpProductRefs(
   const wantsPhysicalOnly = /\b(physical\s*(?:product|item|one)?)\b/i.test(message);
 
   // Respect explicit type qualifiers without ever cross-substituting types
-  let pool = recentRefs;
+  let pool = listPool.length > 0 ? listPool : activeSelected ? [activeSelected] : [];
   if (wantsDigitalOnly && !wantsPhysicalOnly) {
-    const digitalOnly = recentRefs.filter((r) => r.type === 'digital');
+    const digitalOnly = pool.filter((r) => r.type === 'digital');
     if (digitalOnly.length > 0) pool = digitalOnly;
   } else if (wantsPhysicalOnly && !wantsDigitalOnly) {
-    const physicalOnly = recentRefs.filter((r) => r.type === 'physical');
+    const physicalOnly = pool.filter((r) => r.type === 'physical');
     if (physicalOnly.length > 0) pool = physicalOnly;
   }
 
-  // 1. Check explicit ordinal reference ("first product", "2nd one", "ആദ്യത്തെ പ്രോഡക്റ്റ്", etc.)
-  const ordinal = parseOrdinalReference(message);
+  // 1. Explicit ordinal reference ("first product", "second one", "ആദ്യത്തെ", "രണ്ടാമത്തേത്")
+  //    ALWAYS resolve against the multi-item listPool so selecting #2 and then asking for #1 works!
+  //    Skip single-ordinal capture when the customer explicitly mentions multiple ordinals (e.g. "compare first and second").
+  const multiOrdinalHitCount = [
+    /\b(?:first|1st)\b|ആദ്യത്തെ|ഒന്നാമത്തെ|\b(?:aadyathe|onnamathe|onnamathum)\b/i,
+    /\b(?:second|2nd)\b|രണ്ടാമത്തെ|\b(?:randamathe|randamathum)\b/i,
+    /\b(?:third|3rd)\b|മൂന്നാമത്തെ|\b(?:moonnamathe|moonamathe|moonnamathum)\b/i,
+  ].filter((re) => re.test(message)).length;
+
+  const ordinal = multiOrdinalHitCount >= 2 ? null : parseOrdinalReference(message);
   if (ordinal !== null) {
     const idx = ordinal === 'last' ? pool.length - 1 : ordinal;
     const chosen = pool[idx];
@@ -429,10 +582,17 @@ export function resolveFollowUpProductRefs(
     }
   }
 
-  // 2. Check if customer referred to one of the previously shown products by name (with fuzzy matching)
+  // 2. Named reference to one of the previously discussed products in this session
+  const candidateHistoryPool = activeSelected
+    ? [
+        activeSelected,
+        ...pool.filter((r) => !(r.id === activeSelected.id && r.type === activeSelected.type)),
+      ]
+    : pool;
+
   const queryTokens = normalizeTokens(message).filter((t) => !DETAIL_NOISE_WORDS.has(t));
   if (queryTokens.length > 0) {
-    const namedMatches = pool.filter((ref) => {
+    const namedMatches = candidateHistoryPool.filter((ref) => {
       const refTokens = normalizeTokens(ref.name);
       if (refTokens.length === 0) return false;
       const hitCount = refTokens.filter((rt) => fuzzyTokenMatch(rt, queryTokens)).length;
@@ -452,23 +612,30 @@ export function resolveFollowUpProductRefs(
     }
   }
 
-  // 3. Check pronoun / detail follow-up when the customer didn't name a brand-new product
-  const hasPronounFollowUp =
-    /\b(tell\s+me\s+more|more\s+details?|full\s+details?|about\s+(?:it|this|that)|this\s+(?:product|item|one)|that\s+(?:product|item|one)|its\s+\w+|which\s+one|compare\s+them|both\s+of\s+them)\b/i.test(
-      message
+  // 3. Pronoun / selected-product / detail / comparison follow-up
+  const hasPronounFollowUp = hasProductFollowUpReference(message) || isDetailRequest;
+
+  // Avoid hijacking when customer is explicitly searching for a brand-new unrelated product
+  const newProductCheck =
+    queryTokens.length >= 1
+      ? findDirectlyNamedCatalogProducts(message, physicalProducts, digitalProducts)
+      : { physical: [], digital: [] };
+  const mentionsDifferentCatalogProduct =
+    newProductCheck.physical.some(
+      (p) => !candidateHistoryPool.some((ref) => ref.type === 'physical' && ref.id === p.id)
     ) ||
-    isDetailRequest ||
-    /കൂടുതൽ|വിശദാംശ|ഇതിനെ|അതിന്റെ|ഇതിന്റെ|അതിനെ|വാറന്റി|സൈസ്|വില|സ്റ്റോക്ക്/i.test(message);
-
-  // Only treat as pronoun follow-up if the user is NOT asking about a brand-new unrelated topic
-  const looksLikeNewProductQuery =
-    queryTokens.length >= 2 &&
-    !hasPronounFollowUp;
-
-  if (hasPronounFollowUp && !looksLikeNewProductQuery) {
-    const isCompareFollowUp = /\b(compare|difference|which\s+one|better|both|them|these|all)\b/i.test(
-      message
+    newProductCheck.digital.some(
+      (d) => !candidateHistoryPool.some((ref) => ref.type === 'digital' && ref.id === d.id)
     );
+
+  const looksLikeNewTopic =
+    mentionsDifferentCatalogProduct || (queryTokens.length >= 3 && !hasPronounFollowUp);
+
+  if (hasPronounFollowUp && !looksLikeNewTopic) {
+    const isCompareFollowUp =
+      /\b(compare|difference|which\s+one|better|both|them|these|all)\b/i.test(message) ||
+      /താരതമ്യം|രണ്ടും|ഏതാണ്\s*നല്ലത്|ഏതാണ്\s*വില\s*കുറവ്/i.test(message);
+
     if (isCompareFollowUp && pool.length >= 2) {
       return {
         refs: pool.slice(0, 4),
@@ -477,6 +644,17 @@ export function resolveFollowUpProductRefs(
         requestedMissingAspects,
       };
     }
+
+    // Priority: Locked selectedProduct from earlier turn (never replace with a different product!)
+    if (activeSelected) {
+      return {
+        refs: [activeSelected],
+        resolvedVia: 'selected-product',
+        isDetailRequest: true,
+        requestedMissingAspects,
+      };
+    }
+
     if (pool.length === 1) {
       return {
         refs: [pool[0]],
@@ -485,8 +663,9 @@ export function resolveFollowUpProductRefs(
         requestedMissingAspects,
       };
     }
-    // If customer asked "tell me more details" or "what is its warranty" with no new product tokens
-    if (queryTokens.length === 0 && pool.length > 0) {
+
+    // If customer asked "tell me more" / "that product" with no new product tokens
+    if (pool.length > 0 && (queryTokens.length <= 1 || hasPronounFollowUp)) {
       return {
         refs: [pool[0]],
         resolvedVia: 'pronoun-single',
@@ -620,8 +799,13 @@ export function serializePhysicalProductForAi(p: Product) {
     category: p.category || null,
     priceInr: p.price,
     originalPriceInr: p.originalPrice > p.price ? p.originalPrice : null,
+    discountAmountInr: p.originalPrice > p.price ? Math.round(p.originalPrice - p.price) : null,
     inStock: p.inStock,
     stockCount: p.stockCount,
+    isBestSeller: Boolean(p.isBestSeller),
+    isNewArrival: Boolean(p.isNewArrival),
+    reviewsCount: p.reviewsCount || 0,
+    verifiedCustomerRating: p.reviewsCount > 0 && p.rating > 0 ? p.rating : null,
     sku: p.sku || null,
     shortDescription: p.shortDescription?.trim() || null,
     fullDescription: p.fullDescription?.trim() || null,

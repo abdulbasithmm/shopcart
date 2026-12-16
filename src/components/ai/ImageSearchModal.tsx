@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Camera,
   Upload,
@@ -10,6 +10,8 @@ import {
   MessageCircle,
   Layers,
   Search,
+  ShoppingCart,
+  RefreshCw,
 } from 'lucide-react';
 import { DigitalProduct, PageView, Product } from '../../types';
 import { ImageSearchResponse, runImageProductSearch } from '../../services/aiService';
@@ -22,6 +24,7 @@ import {
   SHOPCART_WHATSAPP_BASE_URL,
 } from '../../utils/whatsapp';
 import { trackStorefrontEvent } from '../../services/analyticsService';
+import { useCart } from '../../context/CartContext';
 
 interface ImageSearchModalProps {
   isOpen: boolean;
@@ -32,26 +35,42 @@ interface ImageSearchModalProps {
   ) => void;
 }
 
+const NO_MATCH_EXACT_TEXT = "I couldn't find a matching product in Shopcart right now.";
+
 export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
   isOpen,
   onClose,
   onNavigate,
 }) => {
+  const { addToCart, addDigitalToCart } = useCart();
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisStage, setAnalysisStage] = useState<'uploading' | 'analyzing' | null>(null);
+  const [progressPercent, setProgressPercent] = useState(0);
   const [result, setResult] = useState<ImageSearchResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   if (!isOpen) return null;
 
   const resetState = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(null);
     setPreviewUrl(null);
     setResult(null);
     setErrorMsg(null);
     setIsAnalyzing(false);
+    setAnalysisStage(null);
+    setProgressPercent(0);
   };
 
   const handleClose = () => {
@@ -59,41 +78,57 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
     onClose();
   };
 
-  const processFile = async (file: File) => {
+  const stageFileForPreview = (file: File) => {
     setErrorMsg(null);
     setResult(null);
 
     const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (!allowed.includes(file.type.toLowerCase()) && !['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
-      setErrorMsg('Please upload a JPG, PNG, or WEBP image.');
+      setErrorMsg('Please upload a JPG, JPEG, PNG, or WEBP image.');
       return;
     }
-    if (file.size <= 0 || file.size > 4 * 1024 * 1024) {
-      setErrorMsg('Image must be 4 MB or smaller.');
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Image must be 5 MB or smaller.');
       return;
     }
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const runSearch = async () => {
+    if (!selectedFile || isAnalyzing) return;
+    setErrorMsg(null);
+    setResult(null);
     setIsAnalyzing(true);
+    setAnalysisStage('uploading');
+    setProgressPercent(20);
 
     try {
-      const response = await runImageProductSearch(file);
+      const response = await runImageProductSearch(selectedFile, {
+        onProgress: (stage, pct) => {
+          setAnalysisStage(stage);
+          setProgressPercent(pct);
+        },
+      });
       setResult(response);
-      if (!response.success && response.error) {
+      if (!response.success && response.error && response.available !== false) {
         setErrorMsg(response.error);
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to analyze this image right now.');
     } finally {
       setIsAnalyzing(false);
+      setAnalysisStage(null);
+      setProgressPercent(0);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) processFile(file);
+    if (file) stageFileForPreview(file);
     e.target.value = '';
   };
 
@@ -101,7 +136,7 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) processFile(file);
+    if (file) stageFileForPreview(file);
   };
 
   const handleWhatsAppPhysical = (prod: Product) => {
@@ -163,10 +198,10 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold leading-tight">
-                AI Visual Product Search
+                Search by Image
               </h2>
               <p className="text-[11px] text-slate-300">
-                Upload a photo to find similar items in Shopcart
+                Upload or take a photo to find matching products in Shopcart
               </p>
             </div>
           </div>
@@ -186,69 +221,150 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
           <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
             <ShieldCheck className="w-4 h-4 text-[#e58400] shrink-0 mt-0.5" />
             <span>
-              Privacy-first: Uploaded photos (JPG, PNG, WEBP up to 4 MB) are analyzed temporarily in memory and immediately discarded—never permanently stored.
+              Privacy-first: Uploaded photos (JPG, JPEG, PNG, WEBP up to 5 MB) are analyzed temporarily in memory and immediately discarded—never permanently stored.
             </span>
           </div>
 
-          {/* Upload / Drag-and-Drop Zone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-xl p-5 text-center transition-colors cursor-pointer ${
-              isDragging
-                ? 'border-[#e58400] bg-amber-50/70'
-                : 'border-slate-300 hover:border-[#e58400] bg-slate-50/50'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handleFileChange}
-              className="hidden"
-            />
+          {/* Hidden Inputs (File Gallery + Mobile Camera Capture) */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            capture="environment"
+            onChange={handleFileChange}
+            className="hidden"
+          />
 
-            {previewUrl ? (
-              <div className="flex flex-col sm:flex-row items-center gap-4 text-left">
+          {/* Preview Before Sending OR Upload Zone */}
+          {previewUrl && selectedFile ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+              <div className="flex flex-col sm:flex-row items-center gap-3.5 text-left">
                 <img
                   src={previewUrl}
-                  alt="Uploaded search preview"
+                  alt="Selected product preview"
                   className="w-24 h-24 rounded-xl object-cover border border-slate-200 shrink-0 bg-white"
                 />
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <p className="text-xs font-bold text-slate-900">
-                    {isAnalyzing ? 'Analyzing your photo...' : 'Photo uploaded'}
-                  </p>
+                <div className="flex-1 min-w-0 space-y-1.5 w-full">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-900 truncate">{selectedFile.name}</p>
+                    <button
+                      type="button"
+                      onClick={resetState}
+                      disabled={isAnalyzing}
+                      title="Remove image"
+                      aria-label="Remove selected image"
+                      className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                   <p className="text-[11px] text-slate-500">
-                    Click here or drop another image to run a new search.
+                    {(selectedFile.size / 1024).toFixed(0)} KB · Ready for visual analysis
                   </p>
-                  {isAnalyzing && (
-                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e58400]">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Matching with Shopcart catalog...</span>
+
+                  {isAnalyzing ? (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#e58400]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>
+                            {analysisStage === 'uploading'
+                              ? 'Uploading image...'
+                              : 'Analyzing image & searching Shopcart catalogue...'}
+                          </span>
+                        </span>
+                        <span className="tabular-nums">{progressPercent}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#e58400] transition-all duration-300"
+                          style={{ width: `${progressPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void runSearch()}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        <span>Search Shopcart</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Replace</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>Retake</span>
+                      </button>
                     </div>
                   )}
                 </div>
               </div>
-            ) : (
-              <div className="space-y-2 py-2">
+            </div>
+          ) : (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`border-2 border-dashed rounded-xl p-5 text-center transition-colors ${
+                isDragging
+                  ? 'border-[#e58400] bg-amber-50/70'
+                  : 'border-slate-300 hover:border-[#e58400] bg-slate-50/50'
+              }`}
+            >
+              <div className="space-y-2.5 py-1">
                 <div className="w-11 h-11 rounded-full bg-amber-50 border border-amber-200 text-[#e58400] mx-auto flex items-center justify-center">
                   <Upload className="w-5 h-5" />
                 </div>
                 <p className="text-sm font-bold text-slate-900">
-                  Tap to upload or drop a product photo
+                  Upload or capture a product photo
                 </p>
                 <p className="text-xs text-slate-500">
-                  Supports JPG, PNG, or WEBP · Max 4 MB
+                  Supports JPG, JPEG, PNG, or WEBP · Max 5 MB
                 </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl bg-[#e58400] hover:bg-[#c76f00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Take Photo</span>
+                  </button>
+                </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Error Notice */}
           {errorMsg && (
@@ -268,8 +384,9 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
                     AI Image Search is currently unavailable
                   </p>
                   <p className="text-xs text-slate-700 mt-1 leading-relaxed">
-                    {result.message ||
-                      'Visual search requires server-side AI vision to be configured. You can use Smart Text Search in the header to find products by name, category, or INR budget.'}
+                    {result.error ||
+                      result.message ||
+                      'Visual analysis is temporarily unavailable. You can still use normal Shopcart catalogue search.'}
                   </p>
                 </div>
               </div>
@@ -301,9 +418,9 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
                       </span>
                     )}
                   </div>
-                  {result.detected.keywords.length > 0 && (
-                    <p className="text-[11px] text-slate-500">
-                      Keywords: {result.detected.keywords.join(', ')}
+                  {result.detected.visualDescription && (
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      {result.detected.visualDescription}
                     </p>
                   )}
                 </div>
@@ -312,16 +429,17 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
               {result.physicalProducts.length === 0 && result.digitalProducts.length === 0 ? (
                 <div className="p-4 text-center bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
                   <p className="text-xs font-bold text-slate-900">
-                    No close matches found in our current catalog
+                    {result.noMatchMessage || NO_MATCH_EXACT_TEXT}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Try uploading a clearer product photo or use Smart Search by category or budget.
+                    Try uploading another photo or use text search by category or budget.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Matching Shopcart Products ({result.physicalProducts.length + result.digitalProducts.length})
+                    Matching Shopcart Products (
+                    {result.physicalProducts.length + result.digitalProducts.length})
                   </h3>
 
                   {result.physicalProducts.map((prod) => (
@@ -335,12 +453,15 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-bold text-slate-900 line-clamp-1">{prod.name}</p>
                         <p className="text-[11px] text-slate-500 truncate">
-                          {prod.brand} · {prod.category}
+                          {prod.category} ·{' '}
+                          <span className={prod.inStock ? 'text-emerald-600 font-medium' : 'text-rose-600 font-medium'}>
+                            {prod.inStock ? 'In Stock' : 'Out of Stock'}
+                          </span>
                         </p>
                         <p className="text-xs font-extrabold text-slate-900 mt-0.5 tabular-nums">
                           {formatPrice(prod.price)}
                         </p>
-                        <div className="mt-1.5 flex items-center gap-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -354,11 +475,20 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
                           </button>
                           <button
                             type="button"
+                            disabled={!prod.inStock}
+                            onClick={() => addToCart(prod, 1)}
+                            className="px-2.5 py-1 rounded-lg bg-[#00482b] hover:bg-[#003a22] text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                          >
+                            <ShoppingCart className="w-3 h-3" />
+                            <span>Add to Cart</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleWhatsAppPhysical(prod)}
                             className="px-2.5 py-1 rounded-lg bg-[#e58400] hover:bg-[#c76f00] text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer"
                           >
                             <MessageCircle className="w-3 h-3" />
-                            <span>Order on WhatsApp</span>
+                            <span>WhatsApp</span>
                           </button>
                         </div>
                       </div>
@@ -385,7 +515,7 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
                         <p className="text-xs font-extrabold text-slate-900 tabular-nums">
                           {formatPrice(item.price)}
                         </p>
-                        <div className="mt-1.5 flex items-center gap-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -395,7 +525,15 @@ export const ImageSearchModal: React.FC<ImageSearchModalProps> = ({
                             className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Layers className="w-3 h-3" />
-                            <span>View Digital</span>
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => addDigitalToCart(item, 1)}
+                            className="px-2.5 py-1 rounded-lg bg-[#00482b] hover:bg-[#003a22] text-[11px] font-bold text-white inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ShoppingCart className="w-3 h-3" />
+                            <span>Add to Cart</span>
                           </button>
                           <button
                             type="button"

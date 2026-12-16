@@ -45,22 +45,22 @@ export const StudioCreateWithAiCta: React.FC<StudioCreateWithAiCtaProps> = ({
   return (
     <section
       id="studio-create-ai"
-      className="bg-[#F8F8F9] border-b border-neutral-200 py-14 sm:py-16"
+      className="bg-[#151515] border-b border-white/[0.08] py-14 sm:py-20"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="bg-[#FFFFFF] border border-neutral-200 rounded-2xl p-6 sm:p-8 lg:p-10">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-neutral-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-[#1B1B1D] border border-white/10 rounded-2xl p-6 sm:p-8 lg:p-10">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-white/10">
             <div className="space-y-2.5 max-w-2xl">
-              <div className="text-xs font-semibold text-[#F28C28]">
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F28C28]">
                 Full-Screen AI Builder
-              </div>
+              </p>
               <h2
-                className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-[#222222]"
+                className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white"
                 style={{ textWrap: 'balance' }}
               >
                 Describe your idea. Preview real code in seconds.
               </h2>
-              <p className="text-sm sm:text-base text-neutral-600 leading-relaxed">
+              <p className="text-sm sm:text-base text-[#A6A6A6] leading-relaxed">
                 Open our full-screen AI workspace to plan pages, generate responsive code, test it
                 inside an isolated preview, request edits in chat, and download the source files.
               </p>
@@ -85,28 +85,28 @@ export const StudioCreateWithAiCta: React.FC<StudioCreateWithAiCtaProps> = ({
                   key={mode.id}
                   type="button"
                   onClick={() => onLaunchBuilder(mode.id)}
-                  className="group text-left p-5 rounded-xl bg-[#FAFAFB] hover:bg-[#FFFFFF] border border-neutral-200 hover:border-[#F28C28] transition-all duration-200 flex flex-col justify-between gap-4 cursor-pointer"
+                  className="group text-left p-5 sm:p-6 rounded-xl bg-[#121214] hover:bg-[#0B0B0D] border border-white/[0.08] hover:border-[#F28C28]/70 transition-all duration-200 flex flex-col justify-between gap-5 cursor-pointer"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-3.5">
                     <div className="flex items-center justify-between">
-                      <div className="w-9 h-9 rounded-lg bg-[#222222] group-hover:bg-[#F28C28] text-white flex items-center justify-center transition-colors">
+                      <div className="w-10 h-10 rounded-lg bg-[#1B1B1D] border border-white/10 group-hover:bg-[#F28C28] group-hover:border-[#F28C28] text-[#F28C28] group-hover:text-white flex items-center justify-center transition-colors">
                         <Icon className="w-4 h-4" />
                       </div>
-                      <span className="text-xs font-bold text-neutral-400 tabular-nums">
+                      <span className="text-xs font-bold text-[#A6A6A6]/70 group-hover:text-[#F28C28] tabular-nums transition-colors">
                         {mode.step}
                       </span>
                     </div>
-                    <h3 className="text-base font-extrabold text-[#222222] group-hover:text-[#F28C28] transition-colors">
+                    <h3 className="text-base sm:text-lg font-extrabold text-white group-hover:text-[#F28C28] transition-colors">
                       {mode.title}
                     </h3>
-                    <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-[#A6A6A6] leading-relaxed">
                       {mode.description}
                     </p>
                   </div>
 
-                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#222222] group-hover:text-[#F28C28] transition-colors">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-white group-hover:text-[#F28C28] transition-colors">
                     <span>Open Full-Screen Builder</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </div>
                 </button>
               );
