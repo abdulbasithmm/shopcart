@@ -554,10 +554,12 @@ export function registerStudioRoutes(
         '   - NEVER claim the website or app has been deployed to a live domain or published to Google Play.',
         '   - Clearly note in your reply that the generated result is live in the sandboxed preview and can be edited or exported as source code.',
         '   - NEVER include external script tags, iframe tags, fetch() calls to private APIs, window.top, or window.parent.',
+        '4. LANGUAGE SUPPORT:',
+        '   - Automatically detect the user language (English, Malayalam, or Manglish). Write your <<<META>>> "reply", "suggestedQuestions", and visible UI labels in the same language the user prefers while keeping code syntax valid HTML/CSS/JS/Kotlin.',
         '',
         'REQUIRED OUTPUT FORMAT (follow exact delimiters, NO markdown code fences around delimiters):',
         '<<<META>>>',
-        '{"stage":"generated","reply":"Brief explanation of what you built and how to customize it.","projectTitle":"Short Project Name","summary":"1-2 sentence overview","pages":["Hero","Features"],"designNotes":"Brief palette & layout note","suggestedQuestions":["Add a dark mode toggle","Change primary color to emerald","Add an FAQ section"],"androidBuildNote":""}',
+        '{"stage":"generated","reply":"Brief explanation of what you built and how to customize it.","projectTitle":"Short Project Name","summary":"1-2 sentence overview","pages":["Hero","Features"],"designNotes":"Brief palette & layout note","suggestedQuestions":["Add a dark mode toggle","Change primary color to orange","Add a WhatsApp order button"],"androidBuildNote":""}',
         '<<<END_META>>>',
         '<<<HTML>>>',
         '<!-- complete semantic body HTML here -->',
@@ -614,9 +616,8 @@ export function registerStudioRoutes(
             endpointTag: 'studio-builder-chat',
             messages: routedMessages,
             jsonMode: false,
-            maxTokens: 3500,
-            temperature: 0.3,
-            timeoutMs: 32000,
+            maxTokens: 4500,
+            timeoutMs: 26000,
           });
         } catch (firstErr: any) {
           // Retry once on transient 5xx / timeout before returning an error
@@ -626,25 +627,28 @@ export function registerStudioRoutes(
             firstErr?.status >= 500 ||
             firstErr?.status === 408
           ) {
-            await new Promise((resolve) => setTimeout(resolve, 500));
+            await new Promise((resolve) => setTimeout(resolve, 400));
             aiResult = await runRoutedAiChat({
               endpointTag: 'studio-builder-chat',
               messages: routedMessages,
               jsonMode: false,
-              maxTokens: 3500,
-              temperature: 0.3,
-              timeoutMs: 32000,
+              maxTokens: 4000,
+              timeoutMs: 22000,
             });
           } else {
             throw firstErr;
           }
         }
       } catch (aiErr: any) {
-        const safeMsg =
-          aiErr?.safeMessage ||
-          aiErr?.message ||
-          'AI code generator is temporarily unavailable. Please verify GEMINI_API_KEY or try again in a moment.';
-        return res.status(503).json({
+        const isMissingKey =
+          aiErr?.primaryReason === 'not_configured' ||
+          aiErr?.primaryReason === 'invalid_key';
+        const safeMsg = isMissingKey
+          ? 'AI Builder requires a valid server-side GEMINI_API_KEY environment variable in your deployment settings (Vercel / hosting dashboard). Add GEMINI_API_KEY and redeploy.'
+          : aiErr?.safeMessage ||
+            aiErr?.message ||
+            'AI code generator is temporarily busy. Please try again in a moment.';
+        return res.status(isMissingKey ? 503 : 502).json({
           success: false,
           error: safeMsg,
           reason: aiErr?.primaryReason || 'provider_unavailable',
@@ -756,6 +760,22 @@ export function registerStudioRoutes(
       const metaSource =
         parsed?.project && typeof parsed.project === 'object' ? parsed.project : parsed || {};
 
+      // If the model embedded <style> or <script> inside <<<HTML>>>, split them cleanly
+      if (rawCss.length < 30) {
+        const styleMatches = Array.from(rawHtml.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi));
+        if (styleMatches.length > 0) {
+          rawCss = styleMatches.map((m) => m[1].trim()).filter(Boolean).join('\n\n');
+          rawHtml = rawHtml.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '').trim();
+        }
+      }
+      if (rawJs.length < 10) {
+        const scriptMatches = Array.from(rawHtml.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi));
+        if (scriptMatches.length > 0) {
+          rawJs = scriptMatches.map((m) => m[1].trim()).filter(Boolean).join('\n\n');
+          rawHtml = rawHtml.replace(/<script\b(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi, '').trim();
+        }
+      }
+
       const htmlCode = sanitizeServerGeneratedCode(rawHtml, 60000);
       const cssCode = sanitizeServerGeneratedCode(rawCss, 40000);
       const jsCode = sanitizeServerGeneratedCode(rawJs, 30000);
@@ -770,13 +790,65 @@ export function registerStudioRoutes(
               .slice(0, 12)
           : [];
 
+        const resolvedTitle = String(
+          metaSource.projectTitle || currentProject?.projectTitle || 'Custom Studio Project'
+        )
+          .trim()
+          .slice(0, 120);
+        const safeComposeClass = resolvedTitle.replace(/[^a-zA-Z0-9]/g, '').slice(0, 28) || 'ShopcartApp';
+        const fallbackKotlin = [
+          'package com.shopcart.studio.app',
+          '',
+          'import android.os.Bundle',
+          'import androidx.activity.ComponentActivity',
+          'import androidx.activity.compose.setContent',
+          'import androidx.compose.foundation.layout.*',
+          'import androidx.compose.material3.*',
+          'import androidx.compose.runtime.*',
+          'import androidx.compose.ui.Modifier',
+          'import androidx.compose.ui.graphics.Color',
+          'import androidx.compose.ui.unit.dp',
+          '',
+          `class MainActivity : ComponentActivity() {`,
+          '    override fun onCreate(savedInstanceState: Bundle?) {',
+          '        super.onCreate(savedInstanceState)',
+          `        setContent { ${safeComposeClass}Screen() }`,
+          '    }',
+          '}',
+          '',
+          '@OptIn(ExperimentalMaterial3Api::class)',
+          '@Composable',
+          `fun ${safeComposeClass}Screen() {`,
+          `    val tabs = listOf(${(pages.length > 0 ? pages.slice(0, 4) : ['Home', 'Explore', 'Saved', 'Profile']).map((p) => `"${p.replace(/"/g, '')}"`).join(', ')})`,
+          '    var selectedTab by remember { mutableIntStateOf(0) }',
+          '    Scaffold(',
+          '        topBar = {',
+          `            TopAppBar(title = { Text("${resolvedTitle.replace(/"/g, '')}") })`,
+          '        },',
+          '        bottomBar = {',
+          '            NavigationBar {',
+          '                tabs.forEachIndexed { index, label ->',
+          '                    NavigationBarItem(',
+          '                        selected = selectedTab == index,',
+          '                        onClick = { selectedTab = index },',
+          '                        icon = { Text(label.take(1)) },',
+          '                        label = { Text(label) }',
+          '                    )',
+          '                }',
+          '            }',
+          '        }',
+          '    ) { padding ->',
+          '        Column(modifier = Modifier.padding(padding).padding(16.dp)) {',
+          `            Text(tabs[selectedTab], style = MaterialTheme.typography.headlineSmall, color = Color(0xFFF28C28))`,
+          '            Spacer(modifier = Modifier.height(8.dp))',
+          `            Text("${String(metaSource.summary || 'Starter Jetpack Compose layout generated by Shopcart Studio.').replace(/"/g, '').slice(0, 180)}")`,
+          '        }',
+          '    }',
+          '}',
+        ].join('\n');
+
         validatedProject = {
-          projectTitle:
-            String(
-              metaSource.projectTitle || currentProject?.projectTitle || 'Custom Studio Project'
-            )
-              .trim()
-              .slice(0, 120),
+          projectTitle: resolvedTitle,
           projectType,
           summary: String(metaSource.summary || '').trim().slice(0, 500),
           pages,
@@ -785,7 +857,9 @@ export function registerStudioRoutes(
           css: cssCode,
           js: jsCode,
           androidStarterCode:
-            projectType === 'android_app' ? String(rawKotlin || '').trim().slice(0, 20000) : '',
+            projectType === 'android_app'
+              ? (String(rawKotlin || '').trim() || fallbackKotlin).slice(0, 20000)
+              : '',
           androidBuildNote:
             projectType === 'android_app'
               ? String(
@@ -809,7 +883,7 @@ export function registerStudioRoutes(
             ? `I have generated "${validatedProject.projectTitle}" in the sandboxed live preview. Review it on Desktop or Mobile, request any design or feature changes in chat, or export the source code when ready.`
             : 'Tell me a bit more about what you want to create — who it is for, the main pages or features you need, and your preferred style.';
 
-      const suggestedQuestions = Array.isArray(parsed.suggestedQuestions)
+      const suggestedQuestions = Array.isArray(parsed?.suggestedQuestions)
         ? parsed.suggestedQuestions
             .map((q: any) => String(q || '').trim())
             .filter(Boolean)

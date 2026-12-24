@@ -463,7 +463,9 @@ async function invokeGeminiGenerate(options: {
   if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
     config.maxOutputTokens = options.maxTokens;
   }
-  if (typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
+  const omitSamplingParams =
+    options.model.startsWith('gemini-4-') || options.model.startsWith('gemini-helium');
+  if (!omitSamplingParams && typeof options.temperature === 'number' && Number.isFinite(options.temperature)) {
     config.temperature = options.temperature;
   }
   // Keep latency fast and prevent hidden thinking loops from triggering 408 timeouts:

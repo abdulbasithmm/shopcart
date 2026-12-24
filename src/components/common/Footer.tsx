@@ -10,9 +10,10 @@ import { ENABLE_ORDER_TRACKING } from '../../config/commerce';
 
 interface FooterProps {
   onNavigate: (page: PageView, params?: { category?: string }) => void;
+  darkMode?: boolean;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
+export const Footer: React.FC<FooterProps> = ({ onNavigate, darkMode = false }) => {
   const { showToast } = useToast();
   const { t } = useLanguage();
   const [email, setEmail] = useState('');
@@ -34,14 +35,24 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   };
 
   return (
-    <footer className="mt-8 sm:mt-12 text-white font-sans w-full max-w-full overflow-x-hidden border-t border-slate-200">
+    <footer
+      className={`${
+        darkMode
+          ? 'mt-0 border-t border-white/10 bg-[#060608]'
+          : 'mt-8 sm:mt-12 border-t border-slate-200'
+      } text-white font-sans w-full max-w-full overflow-x-hidden`}
+    >
       {/* Back to top button */}
       <button
         onClick={scrollToTop}
-        className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-center text-xs text-slate-200 hover:text-white font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer border-b border-slate-700"
+        className={`w-full py-3 ${
+          darkMode
+            ? 'bg-[#0E0E11] hover:bg-[#18181C] border-b border-white/10 text-[#A6A6A6] hover:text-[#F28C28]'
+            : 'bg-slate-800 hover:bg-slate-700 border-b border-slate-700 text-slate-200 hover:text-white'
+        } text-center text-xs font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer`}
         aria-label={t.common.backToTop}
       >
-        <ChevronUp className="w-4 h-4 text-slate-300" />
+        <ChevronUp className={`w-4 h-4 ${darkMode ? 'text-[#F28C28]' : 'text-slate-300'}`} />
         <span>{t.common.backToTop}</span>
       </button>
 

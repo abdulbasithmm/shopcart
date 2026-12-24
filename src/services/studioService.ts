@@ -108,6 +108,16 @@ export async function fetchStudioCatalog(): Promise<StudioCatalogResponse> {
   }
 }
 
+async function safeReadJson(res: Response): Promise<any> {
+  const raw = await res.text();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 export async function sendStudioPromptChat(params: {
   projectMode: 'website' | 'app';
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -123,15 +133,19 @@ export async function sendStudioPromptChat(params: {
         generateNow: Boolean(params.generateNow),
       }),
     });
-    const data = await res.json();
+    const data = await safeReadJson(res);
     if (!res.ok || !data?.success) {
+      const fallbackError =
+        res.status === 504 || res.status === 502
+          ? 'The server took too long to respond. Please try a shorter prompt or retry.'
+          : data?.error || 'Could not reach the Studio Prompt Architect right now. Please try again.';
       return {
         success: false,
         stage: 'clarifying',
-        reply: data?.error || 'Could not reach the Studio Prompt Architect right now. Please try again.',
+        reply: fallbackError,
         suggestedQuestions: [],
         generatedPrompt: null,
-        error: data?.error || 'Request failed',
+        error: fallbackError,
       };
     }
     return {
@@ -160,11 +174,13 @@ export async function sendStudioBuilderChat(params: {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   currentProject?: GeneratedProjectBundle | null;
   forceGenerate?: boolean;
+  signal?: AbortSignal;
 }): Promise<StudioBuilderChatResponse> {
   try {
     const res = await fetch('/api/studio/builder-chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      signal: params.signal,
       body: JSON.stringify({
         projectType: params.projectType,
         messages: params.messages,
@@ -172,17 +188,20 @@ export async function sendStudioBuilderChat(params: {
         forceGenerate: Boolean(params.forceGenerate),
       }),
     });
-    const data = await res.json();
+    const data = await safeReadJson(res);
     if (!res.ok || !data?.success) {
+      const fallbackError =
+        res.status === 504
+          ? 'Generation timed out on the server. Please try again or shorten your request.'
+          : data?.error ||
+            'Could not generate code right now. Please try again in a moment.';
       return {
         success: false,
         stage: 'clarifying',
-        reply:
-          data?.error ||
-          'Could not generate code right now. Please try again in a moment.',
+        reply: fallbackError,
         suggestedQuestions: [],
         project: null,
-        error: data?.error || 'Request failed',
+        error: fallbackError,
       };
     }
     return {
@@ -195,6 +214,16 @@ export async function sendStudioBuilderChat(params: {
       model: data.model ?? null,
     };
   } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return {
+        success: false,
+        stage: 'clarifying',
+        reply: 'Generation cancelled. You can adjust your prompt and run it again anytime.',
+        suggestedQuestions: [],
+        project: null,
+        error: 'Cancelled',
+      };
+    }
     return {
       success: false,
       stage: 'clarifying',

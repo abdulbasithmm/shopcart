@@ -16,7 +16,7 @@ import { Footer } from './components/common/Footer';
 import { CartDrawer } from './components/common/CartDrawer';
 import { QuickViewModal } from './components/common/QuickViewModal';
 import { AdminGuard } from './components/AdminGuard';
-import { BackToTop } from './components/common/BackToTop';
+import { FloatingAiButton } from './components/common/FloatingAiButton';
 import { useHorizontalSwipeNav } from './hooks/useHorizontalSwipeNav';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { applyPageSeo } from './utils/seo';
@@ -48,7 +48,6 @@ import { DigitalStorePage } from './pages/DigitalStorePage';
 import { DigitalProductDetailPage } from './pages/DigitalProductDetailPage';
 import { StudioPage } from './pages/StudioPage';
 import { StorefrontSectionSwitcher } from './components/navigation/StorefrontSectionSwitcher';
-import { DesktopSidebarRail } from './components/navigation/DesktopSidebarRail';
 import { AiAssistantPage } from './pages/AiAssistantPage';
 import { ImageSearchModal } from './components/ai/ImageSearchModal';
 import { trackStorefrontEvent } from './services/analyticsService';
@@ -852,23 +851,22 @@ function AppContent() {
 
   const showStorefrontChrome = !isAdminRoute && !isPlayPage && !isAiPage;
 
+  const isDarkEditorialSection =
+    !isAdminRoute &&
+    !isPlayPage &&
+    !isAiPage &&
+    (activeSection === 'studio' || activeSection === 'digital');
+
   return (
     <div
-      className={`min-h-screen flex ${
-        showStorefrontChrome ? 'flex-row' : 'flex-col'
-      } ${
-        isPlayPage ? 'bg-black md:bg-slate-50' : 'bg-white'
-      } text-slate-900 selection:bg-[#e58400] selection:text-white overflow-x-hidden w-full max-w-full`}
+      className={`min-h-screen flex flex-col ${
+        isPlayPage
+          ? 'bg-black md:bg-slate-50'
+          : isDarkEditorialSection
+            ? 'bg-[#060608] text-white'
+            : 'bg-white text-slate-900'
+      } selection:bg-[#F28C28] selection:text-white overflow-x-hidden w-full max-w-full`}
     >
-      {/* Compact Desktop-Only Left Sidebar Rail (hidden on mobile, Play, Admin, and AI chat which has its own sidebar) */}
-      {showStorefrontChrome && (
-        <DesktopSidebarRail
-          currentPage={currentPage}
-          activeSection={activeSection}
-          onNavigate={handleNavigate}
-        />
-      )}
-
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Very-Top Compact Three-Section Storefront Switcher (SHOP | DIGITAL PRODUCTS | STUDIO) */}
         {showStorefrontChrome && (
@@ -1044,6 +1042,7 @@ function AppContent() {
       {showStorefrontChrome && (
         <Footer
           onNavigate={handleNavigate}
+          darkMode={isDarkEditorialSection}
         />
       )}
       </div>
@@ -1064,8 +1063,18 @@ function AppContent() {
       {/* Offline Connectivity Notification */}
       <OfflineIndicator />
 
-      {/* Floating Back to Top Button - Hidden on immersive Play/Reels and AI chat */}
-      {!isPlayPage && !isAiPage && <BackToTop />}
+      {/* Floating AI Chatbot Button (replaces scroll-to-top arrow) */}
+      {!isPlayPage && !isAiPage && !isAdminRoute && (
+        <FloatingAiButton
+          darkMode={isDarkEditorialSection}
+          onClick={() =>
+            handleNavigate('ai', {
+              section: activeSection,
+              aiMode: 'assistant',
+            })
+          }
+        />
+      )}
 
       {/* AI Visual Product Search Modal */}
       <ImageSearchModal

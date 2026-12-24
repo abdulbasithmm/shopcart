@@ -104,29 +104,51 @@
 
 /* Scoped Premium Dark Editorial Atmosphere (Shopcart Studio & Digital Products only) */
 .editorial-dark {
-  background-color: #0b0b0d;
+  background-color: #060608;
   color: #ffffff;
   color-scheme: dark;
 }
 
 .editorial-dark select option,
 .editorial-dark select optgroup {
-  background-color: #151515;
+  background-color: #141416;
   color: #ffffff;
 }
 
 .editorial-atmosphere {
+  background-color: #060608;
   background-image:
-    radial-gradient(ellipse 68% 52% at 50% 0%, rgba(242, 140, 40, 0.11), transparent 64%),
-    radial-gradient(circle at 18% 72%, rgba(255, 255, 255, 0.035), transparent 45%),
-    radial-gradient(circle at 84% 78%, rgba(242, 140, 40, 0.06), transparent 48%);
+    radial-gradient(circle at 22% 28%, rgba(242, 140, 40, 0.09), transparent 38%),
+    radial-gradient(circle at 78% 22%, rgba(255, 255, 255, 0.045), transparent 34%),
+    radial-gradient(circle at 64% 78%, rgba(242, 140, 40, 0.075), transparent 42%),
+    radial-gradient(circle at 18% 82%, rgba(255, 255, 255, 0.03), transparent 36%);
 }
 
 .editorial-contact-atmosphere {
+  background-color: #060608;
   background-image:
-    radial-gradient(ellipse 65% 58% at 50% 45%, rgba(242, 140, 40, 0.09), transparent 68%),
-    radial-gradient(circle at 15% 20%, rgba(255, 255, 255, 0.03), transparent 42%),
-    radial-gradient(circle at 85% 85%, rgba(255, 255, 255, 0.025), transparent 42%);
+    radial-gradient(circle at 50% 42%, rgba(242, 140, 40, 0.095), transparent 52%),
+    radial-gradient(circle at 16% 24%, rgba(255, 255, 255, 0.04), transparent 36%),
+    radial-gradient(circle at 84% 76%, rgba(242, 140, 40, 0.06), transparent 38%);
+}
+
+.editorial-dark ::-webkit-scrollbar-track {
+  background: #0b0b0d;
+}
+
+.editorial-dark ::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 9999px;
+}
+
+.editorial-dark ::-webkit-scrollbar-thumb:hover {
+  background: #f28c28;
+}
+
+.editorial-curved-surface {
+  border-radius: 1.75rem;
+  background: linear-gradient(180deg, rgba(24, 24, 28, 0.92) 0%, rgba(16, 16, 20, 0.96) 100%);
+  box-shadow: 0 28px 80px -32px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 @media (prefers-reduced-motion: reduce) {

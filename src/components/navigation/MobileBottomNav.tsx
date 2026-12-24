@@ -62,8 +62,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     currentPage === 'reset-password';
   const isAiActive = !isStudio && currentPage === 'ai';
 
-  // Use dark translucent chrome on Play/Reels for seamless vertical video viewing
-  const isDarkTheme = isPlayActive;
+  // Use dark chrome on Play/Reels and dark editorial Studio / Digital Products sections
+  const isDarkTheme = isPlayActive || isStudio || isDigital;
   const isSixCol = !isStudio && !isDigital;
   const isAvatarUrl = Boolean(user?.avatar && /^https?:\/\//i.test(user.avatar));
 

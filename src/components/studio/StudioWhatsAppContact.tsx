@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, ExternalLink, MessageCircle, Phone } from 'lucide-react';
+import { Mail, MessageCircle } from 'lucide-react';
 import type { StudioService } from '../../types';
 import { DEFAULT_STUDIO_SERVICES } from '../../data/studioDefaults';
 import {
@@ -8,6 +8,7 @@ import {
   SHOPCART_WHATSAPP_BASE_URL,
   SHOPCART_WHATSAPP_NUMBER_DISPLAY,
 } from '../../utils/whatsapp';
+import { FocusSettlePanel } from '../common/ScrollAnimations';
 
 interface StudioWhatsAppContactProps {
   services?: StudioService[];
@@ -21,15 +22,6 @@ export const StudioWhatsAppContact: React.FC<StudioWhatsAppContactProps> = ({ se
     return active.length > 0 ? active : DEFAULT_STUDIO_SERVICES;
   }, [services]);
 
-  const websiteOptions = useMemo(
-    () => serviceOptions.filter((s) => s.category === 'website'),
-    [serviceOptions]
-  );
-  const appOptions = useMemo(
-    () => serviceOptions.filter((s) => s.category === 'app'),
-    [serviceOptions]
-  );
-
   const [selectedServiceId, setSelectedServiceId] = useState<string>(
     serviceOptions[0]?.id || DEFAULT_STUDIO_SERVICES[0].id
   );
@@ -40,10 +32,12 @@ export const StudioWhatsAppContact: React.FC<StudioWhatsAppContactProps> = ({ se
     [serviceOptions, selectedServiceId]
   );
 
-  const directWhatsAppLink = SHOPCART_WHATSAPP_BASE_URL;
+  const scrollToElement = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
-  const handleOpenWhatsApp = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleOpenWhatsApp = (e: React.FormEvent) => {
+    e.preventDefault();
     const baseMessage =
       selectedService?.whatsappMessage ||
       `Hello Shopcart Studio, I would like to discuss ${selectedService?.title || 'a custom project'}.`;
@@ -61,158 +55,168 @@ export const StudioWhatsAppContact: React.FC<StudioWhatsAppContactProps> = ({ se
   return (
     <section
       id="studio-contact"
-      className="relative bg-[#0B0B0D] editorial-contact-atmosphere text-white py-16 sm:py-24 border-t border-white/[0.08]"
+      className="relative min-h-[72vh] flex flex-col justify-between bg-[#060608] editorial-contact-atmosphere text-white overflow-hidden"
     >
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Centered BEAT RECORDS–inspired Editorial Intro */}
-        <div className="text-center max-w-2xl mx-auto space-y-4">
-          <p className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F28C28]">
-            Contact Shopcart Studio
-          </p>
-          <h2
-            className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-[0.04em] uppercase text-white"
-            style={{ textWrap: 'balance' }}
+      {/* Panel Top Bar (Contact active in Shopcart Orange) */}
+      <div className="w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 sm:pt-8 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="flex flex-col text-left leading-[0.88] font-black text-[13px] tracking-[0.14em] text-white hover:text-[#F28C28] transition-colors cursor-pointer select-none"
+          aria-label="Shopcart Studio top"
+        >
+          <span>SC</span>
+          <span className="text-[#F28C28]">ST</span>
+        </button>
+
+        <nav
+          aria-label="Studio contact panel nav"
+          className="flex items-center gap-5 sm:gap-9 text-xs sm:text-[13px] font-medium"
+        >
+          <button
+            type="button"
+            onClick={() => scrollToElement('studio-templates')}
+            className="text-white/80 hover:text-white transition-colors cursor-pointer"
           >
-            Start Your Project
+            Templates
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToElement('studio-services')}
+            className="text-white/80 hover:text-white transition-colors cursor-pointer"
+          >
+            Services
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToElement('studio-contact')}
+            className="text-[#F28C28] font-semibold cursor-pointer"
+          >
+            Contact
+          </button>
+        </nav>
+      </div>
+
+      {/* Exact BEAT RECORDS "BEAT ME" + "CONTACT" Center Column */}
+      <FocusSettlePanel className="relative z-10 max-w-2xl mx-auto px-5 sm:px-8 py-14 sm:py-20 text-center my-auto space-y-8">
+        <div className="space-y-4">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[0.12em] uppercase text-white">
+            SHOPCART STUDIO
           </h2>
-          <p className="text-sm sm:text-base text-[#A6A6A6] leading-relaxed">
-            Whether you need a custom business website, an e-commerce storefront, or a dedicated
-            web or Android app, share your goals below and connect directly with our team on
-            WhatsApp.
+          <p className="text-xs sm:text-sm text-[#A6A6A6] leading-relaxed">
+            Shopcart Studio combines our interactive AI Website &amp; App Builder with dedicated
+            engineering for custom business websites, high-converting e-commerce storefronts, and
+            Android mobile applications.
+          </p>
+          <p className="text-xs sm:text-sm text-[#A6A6A6] leading-relaxed">
+            Choose a service below and share your project note or email — clicking Connect opens a
+            direct prefilled WhatsApp consultation with our team.
           </p>
         </div>
 
-        {/* Sleek Dark Editorial Contact Panel */}
-        <form
-          onSubmit={handleOpenWhatsApp}
-          className="mt-10 bg-[#151515] border border-white/10 rounded-2xl p-5 sm:p-8 space-y-6 shadow-[0_24px_60px_-28px_rgba(0,0,0,0.9)]"
-        >
-          <div className="text-center pb-2 border-b border-white/[0.08]">
-            <h3 className="text-xs font-bold uppercase tracking-[0.24em] text-white">Contact</h3>
-          </div>
+        {/* CONTACT Form matching BEAT RECORDS inline input + Connect button */}
+        <form onSubmit={handleOpenWhatsApp} className="space-y-4 pt-2 max-w-md mx-auto">
+          <h3 className="text-sm sm:text-base font-bold tracking-[0.18em] uppercase text-white">
+            CONTACT
+          </h3>
 
-          <div className="space-y-3">
-            <label
-              htmlFor="studio-contact-service"
-              className="block text-[11px] font-bold uppercase tracking-[0.16em] text-[#A6A6A6]"
-            >
-              1. Select Service
-            </label>
-            <select
-              id="studio-contact-service"
-              value={selectedService?.id || ''}
-              onChange={(e) => setSelectedServiceId(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl bg-[#0B0B0D] border border-white/15 focus:border-[#F28C28] focus:outline-none text-sm font-semibold text-white cursor-pointer"
-            >
-              {websiteOptions.length > 0 && (
-                <optgroup label="Website Development">
-                  {websiteOptions.map((svc) => (
-                    <option key={svc.id} value={svc.id}>
-                      {svc.title}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {appOptions.length > 0 && (
-                <optgroup label="App Development">
-                  {appOptions.map((svc) => (
-                    <option key={svc.id} value={svc.id}>
-                      {svc.title}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+          {/* Compact Service Selector */}
+          <select
+            id="studio-contact-service"
+            aria-label="Select Studio service"
+            value={selectedService?.id || ''}
+            onChange={(e) => setSelectedServiceId(e.target.value)}
+            className="w-full px-4 py-2.5 bg-[#0E0E11] border border-white/15 focus:border-[#F28C28] focus:outline-none text-xs sm:text-sm text-white/90 cursor-pointer"
+          >
+            {serviceOptions.map((svc) => (
+              <option key={svc.id} value={svc.id} className="bg-[#0B0B0D] text-white">
+                {svc.title}
+              </option>
+            ))}
+          </select>
 
-            {/* Quick Service Selector Buttons */}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {serviceOptions.slice(0, 6).map((svc) => {
-                const active = selectedService?.id === svc.id;
-                return (
-                  <button
-                    key={svc.id}
-                    type="button"
-                    onClick={() => setSelectedServiceId(svc.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#F28C28] border-[#F28C28] text-white'
-                        : 'bg-[#1B1B1D] border-white/10 text-[#A6A6A6] hover:border-[#F28C28]/60 hover:text-white'
-                    }`}
-                  >
-                    {svc.title}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label
-              htmlFor="studio-whatsapp-brief"
-              className="block text-[11px] font-bold uppercase tracking-[0.16em] text-[#A6A6A6]"
-            >
-              2. Project Idea or Notes (Optional)
-            </label>
-            <textarea
-              id="studio-whatsapp-brief"
-              rows={3}
+          {/* Exact BEAT RECORDS inline input beside Connect button */}
+          <div className="flex flex-col sm:flex-row items-stretch justify-center gap-3">
+            <input
+              type="text"
               value={projectBrief}
               onChange={(e) => setProjectBrief(e.target.value)}
-              placeholder="Share your business type, key features, or target launch date..."
-              className="w-full px-4 py-3 rounded-xl bg-[#0B0B0D] border border-white/15 focus:border-[#F28C28] focus:outline-none text-sm text-white placeholder:text-[#A6A6A6]/60 resize-none"
+              placeholder="Enter your email or project note..."
+              aria-label="Enter your email or project note"
+              className="flex-1 px-4 py-2.5 bg-transparent border border-white/20 focus:border-[#F28C28] focus:outline-none text-xs sm:text-sm text-white placeholder:text-[#A6A6A6]/65 transition-colors"
             />
-          </div>
-
-          <div className="space-y-2.5">
             <button
               type="submit"
-              className="w-full py-3.5 px-6 rounded-xl bg-[#F28C28] hover:bg-[#D97716] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[48px]"
+              className="px-7 py-2.5 bg-[#F28C28]/15 hover:bg-[#F28C28] border border-[#F28C28] text-white text-xs sm:text-sm font-semibold tracking-wide transition-colors cursor-pointer shrink-0"
             >
-              <MessageCircle className="w-4 h-4 shrink-0" />
-              <span>Contact Us on WhatsApp — {selectedService?.title || 'Shopcart Studio'}</span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" />
+              Connect
             </button>
-            <p className="text-[11px] text-[#A6A6A6] text-center">
-              Opens WhatsApp ({SHOPCART_WHATSAPP_NUMBER_DISPLAY}) with a prefilled inquiry for{' '}
-              <span className="text-white font-semibold">{selectedService?.title}</span>.
-            </p>
           </div>
         </form>
 
-        {/* Clean Centered Contact Metadata Stack (BEAT RECORDS Footer Contact Rhythm) */}
-        <div className="mt-10 pt-8 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-3 gap-6 text-center">
-          <div className="space-y-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A6A6A6]">
-              WhatsApp Support
-            </p>
-            <p className="text-sm font-bold text-white tabular-nums inline-flex items-center justify-center gap-1.5">
-              <Phone className="w-3.5 h-3.5 text-[#F28C28]" />
-              <span>{SHOPCART_WHATSAPP_NUMBER_DISPLAY}</span>
+        {/* Exact BEAT RECORDS Centered Vertical Contact Details Stack */}
+        <div className="pt-4 space-y-5 text-center">
+          <div>
+            <p className="text-xs font-semibold text-white/90 tracking-wide">WhatsApp</p>
+            <p className="text-xs text-[#A6A6A6] mt-0.5 tabular-nums">
+              {SHOPCART_WHATSAPP_NUMBER_DISPLAY}
             </p>
           </div>
-
-          <div className="space-y-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A6A6A6]">
-              Direct Link
-            </p>
+          <div>
+            <p className="text-xs font-semibold text-white/90 tracking-wide">Direct Link</p>
             <a
-              href={directWhatsAppLink}
+              href={SHOPCART_WHATSAPP_BASE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-sm font-bold text-[#F28C28] hover:text-white underline underline-offset-4 inline-flex items-center justify-center gap-1 transition-colors break-all"
+              className="text-xs text-[#F28C28] hover:text-white transition-colors mt-0.5 inline-block"
             >
-              <span>wa.me/918547515968</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              wa.me/918547515968
             </a>
           </div>
-
-          <div className="space-y-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A6A6A6]">
-              Capabilities
-            </p>
-            <p className="text-sm text-white/90">Websites · E-commerce · Apps</p>
+          <div>
+            <p className="text-xs font-semibold text-white/90 tracking-wide">Email</p>
+            <a
+              href="mailto:basithmm08@gmail.com"
+              className="text-xs text-[#A6A6A6] hover:text-[#F28C28] transition-colors mt-0.5 inline-block"
+            >
+              basithmm08@gmail.com
+            </a>
           </div>
         </div>
+      </FocusSettlePanel>
+
+      <div className="h-6 sm:h-8" aria-hidden="true" />
+
+      <button
+        type="button"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        aria-label="Scroll back to top"
+        className="hidden lg:flex flex-col items-center gap-2.5 absolute left-7 bottom-8 text-[10px] tracking-[0.22em] lowercase text-white/45 hover:text-[#F28C28] transition-colors cursor-pointer select-none"
+      >
+        <span className="h-6 w-px bg-white/25" />
+        <span style={{ writingMode: 'vertical-rl' }} className="rotate-180">
+          top
+        </span>
+        <span className="h-6 w-px bg-white/25" />
+      </button>
+
+      <div className="hidden lg:flex flex-col items-center gap-3.5 absolute right-7 bottom-8 text-white/55">
+        <a
+          href={SHOPCART_WHATSAPP_BASE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="WhatsApp Support"
+          className="hover:text-[#F28C28] transition-colors"
+        >
+          <MessageCircle className="w-3.5 h-3.5" />
+        </a>
+        <a
+          href="mailto:basithmm08@gmail.com"
+          aria-label="Email Shopcart"
+          className="hover:text-[#F28C28] transition-colors"
+        >
+          <Mail className="w-3.5 h-3.5" />
+        </a>
       </div>
     </section>
   );

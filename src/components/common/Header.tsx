@@ -121,6 +121,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const isDigitalSection = activeSection === 'digital';
   const isStudioSection = activeSection === 'studio';
+  const isDarkEditorial = isDigitalSection || isStudioSection;
   const activeCartCount = isDigitalSection ? digitalCartCount : cartCount;
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -286,11 +287,17 @@ export const Header: React.FC<HeaderProps> = ({
   const showDropdown = isSearchFocused;
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-slate-200 text-slate-900 shadow-xs">
+    <header
+      className={`sticky top-0 z-40 border-b shadow-xs transition-colors ${
+        isDarkEditorial
+          ? 'bg-[#0B0B0D] border-white/[0.08] text-white'
+          : 'bg-white border-slate-200 text-slate-900'
+      }`}
+    >
       {/* 1. TOP ANNOUNCEMENT BAR */}
       <div
         className={`${
-          isStudioSection ? 'bg-[#222222]' : 'bg-[#2e3338]'
+          isDarkEditorial ? 'bg-[#121215] border-b border-white/[0.06]' : 'bg-[#2e3338]'
         } text-white text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-4 font-medium`}
       >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
@@ -298,13 +305,19 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="tracking-wide truncate text-[10px] sm:text-xs text-slate-100">
               {isStudioSection
                 ? 'Shopcart Studio · Websites, Apps & AI-Powered Creations'
-                : t.nav.announcement}
+                : isDigitalSection
+                  ? 'Shopcart Digital · Website Templates & Curated Digital Releases'
+                  : t.nav.announcement}
             </span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto">
-            <span className="hidden sm:inline text-[10px] text-amber-300 font-semibold">
-              {isStudioSection ? 'Custom Build & AI Prompt Studio' : t.nav.freeDeliveryBanner}
+            <span className="hidden sm:inline text-[10px] text-[#F28C28] font-semibold">
+              {isStudioSection
+                ? 'Custom Build & AI Builder'
+                : isDigitalSection
+                  ? 'Instant Digital Delivery'
+                  : t.nav.freeDeliveryBanner}
             </span>
             <button
               onClick={() =>
@@ -314,7 +327,7 @@ export const Header: React.FC<HeaderProps> = ({
                 )
               }
               className={`px-2.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-extrabold rounded-md transition-colors shrink-0 cursor-pointer ${
-                isStudioSection
+                isDarkEditorial
                   ? 'bg-[#F28C28] hover:bg-[#D97716] text-white'
                   : 'bg-[#f59e0b] hover:bg-[#e58400] text-slate-950'
               }`}
@@ -330,14 +343,22 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* 2. MAIN HEADER BAR */}
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-2.5 sm:py-3 bg-white">
+      <div
+        className={`max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-2.5 sm:py-3 ${
+          isDarkEditorial ? 'bg-[#0B0B0D]' : 'bg-white'
+        }`}
+      >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-6">
           {/* Top Row on Mobile: Hamburger + Logo on left, AI + Account Triggers on right */}
           <div className="flex items-center justify-between w-full md:w-auto gap-2">
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="p-2 text-slate-700 hover:text-[#F28C28] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
+                className={`p-2 rounded-lg transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center ${
+                  isDarkEditorial
+                    ? 'text-white/80 hover:text-[#F28C28] hover:bg-white/[0.06]'
+                    : 'text-slate-700 hover:text-[#F28C28] hover:bg-slate-100'
+                }`}
                 aria-label="Toggle navigation"
               >
                 <Menu className="w-5 h-5 stroke-[2]" />
@@ -349,10 +370,10 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() => onNavigate('studio', { section: 'studio' })}
                   className="flex items-center gap-2 text-left cursor-pointer group"
                 >
-                  <span className="w-8 h-8 rounded-lg bg-[#222222] text-[#F28C28] flex items-center justify-center font-black text-xs shrink-0">
+                  <span className="w-8 h-8 rounded-lg bg-[#1B1B1D] border border-white/10 text-[#F28C28] flex items-center justify-center font-black text-xs shrink-0">
                     <Sparkles className="w-4 h-4" />
                   </span>
-                  <span className="text-lg sm:text-xl font-black tracking-tight text-[#222222] leading-none">
+                  <span className="text-lg sm:text-xl font-black tracking-tight text-white leading-none">
                     Shopcart <span className="text-[#F28C28]">Studio</span>
                   </span>
                 </button>
@@ -362,7 +383,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onNavigate(isDigitalSection ? 'digital' : 'home', { section: activeSection })
                   }
                 >
-                  <AmazonLogo variant="dark" size="md" />
+                  <AmazonLogo variant={isDarkEditorial ? 'light' : 'dark'} size="md" />
                 </div>
               )}
             </div>
@@ -373,10 +394,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('studio-builder', { section: 'studio' })}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 min-h-[38px] cursor-pointer border active:scale-95 transition-all bg-[#222222] hover:bg-[#111111] text-white border-[#222222]"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 min-h-[38px] cursor-pointer border active:scale-95 transition-all bg-[#F28C28] hover:bg-[#D97716] text-white border-[#F28C28]"
                   aria-label="Open Studio AI Builder"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#F28C28] shrink-0" />
+                  <Sparkles className="w-3.5 h-3.5 text-white shrink-0" />
                   <span className="text-[11px] font-bold">AI Builder</span>
                 </button>
               )}
@@ -385,20 +406,28 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() =>
                   onNavigate(isAuthenticated ? 'account' : 'login', { section: activeSection })
                 }
-                className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-xs font-semibold text-slate-800 flex items-center gap-1.5 min-h-[38px] cursor-pointer border border-slate-200 active:scale-95 transition-all"
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 min-h-[38px] cursor-pointer border active:scale-95 transition-all ${
+                  isDarkEditorial
+                    ? 'bg-[#151515] hover:bg-[#1B1B1D] text-white border-white/15'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                }`}
                 aria-label={isAuthenticated ? 'Your Account' : 'Sign In to Shopcart'}
               >
                 {isAuthenticated && isAvatarUrl ? (
                   <img
                     src={user!.avatar}
                     alt={user!.name}
-                    className="w-5 h-5 rounded-full object-cover border border-slate-200"
+                    className="w-5 h-5 rounded-full object-cover border border-white/20"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <UserIcon className="w-4 h-4 text-[#e58400] shrink-0" />
+                  <UserIcon className="w-4 h-4 text-[#F28C28] shrink-0" />
                 )}
-                <span className="text-[11px] font-semibold text-slate-800 max-w-[72px] truncate">
+                <span
+                  className={`text-[11px] font-semibold max-w-[72px] truncate ${
+                    isDarkEditorial ? 'text-white' : 'text-slate-800'
+                  }`}
+                >
                   {isAuthenticated && user ? user.name.split(' ')[0] : 'Sign In'}
                 </span>
               </button>
@@ -741,7 +770,11 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* Desktop Right Action Cluster */}
-          <div className="hidden md:flex items-center gap-2 sm:gap-3 shrink-0 text-slate-800">
+          <div
+            className={`hidden md:flex items-center gap-2 sm:gap-3 shrink-0 ${
+              isDarkEditorial ? 'text-white' : 'text-slate-800'
+            }`}
+          >
             <PWAInstallButton variant="header" />
             <LanguageSwitcher variant="header" />
 
@@ -749,7 +782,11 @@ export const Header: React.FC<HeaderProps> = ({
             <div ref={userMenuRef} className="relative">
               <button
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                className="text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer flex items-center gap-2 leading-tight border border-transparent hover:border-slate-200"
+                className={`text-left px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-2 leading-tight border border-transparent ${
+                  isDarkEditorial
+                    ? 'hover:bg-white/[0.06] hover:border-white/10'
+                    : 'hover:bg-slate-100 hover:border-slate-200'
+                }`}
               >
                 {isAuthenticated && isAvatarUrl && (
                   <img
@@ -760,14 +797,24 @@ export const Header: React.FC<HeaderProps> = ({
                   />
                 )}
                 <div className="flex flex-col">
-                  <span className="text-[10px] text-slate-500 font-normal">
+                  <span
+                    className={`text-[10px] font-normal ${
+                      isDarkEditorial ? 'text-[#A6A6A6]' : 'text-slate-500'
+                    }`}
+                  >
                     {isAuthenticated && user
                       ? `${t.nav.helloUser}, ${user.name.split(' ')[0]}`
                       : t.nav.helloSignIn}
                   </span>
-                  <span className="text-xs font-bold text-slate-900 flex items-center gap-0.5">
+                  <span
+                    className={`text-xs font-bold flex items-center gap-0.5 ${
+                      isDarkEditorial ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
                     <span>{t.nav.accountLists}</span>
-                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                    <ChevronDown
+                      className={`w-3 h-3 ${isDarkEditorial ? 'text-[#A6A6A6]' : 'text-slate-400'}`}
+                    />
                   </span>
                 </div>
               </button>
@@ -894,18 +941,46 @@ export const Header: React.FC<HeaderProps> = ({
             {ENABLE_ORDER_TRACKING ? (
               <button
                 onClick={() => onNavigate(isAuthenticated ? 'account' : 'login')}
-                className="hidden lg:flex flex-col text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer leading-tight"
+                className={`hidden lg:flex flex-col text-left px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer leading-tight ${
+                  isDarkEditorial ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-100'
+                }`}
               >
-                <span className="text-[10px] text-slate-500 font-normal">{t.nav.returns}</span>
-                <span className="text-xs font-bold text-slate-900">{t.nav.andOrders}</span>
+                <span
+                  className={`text-[10px] font-normal ${
+                    isDarkEditorial ? 'text-[#A6A6A6]' : 'text-slate-500'
+                  }`}
+                >
+                  {t.nav.returns}
+                </span>
+                <span
+                  className={`text-xs font-bold ${
+                    isDarkEditorial ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {t.nav.andOrders}
+                </span>
               </button>
             ) : (
               <button
                 onClick={() => onNavigate('contact')}
-                className="hidden lg:flex flex-col text-left px-2.5 py-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer leading-tight"
+                className={`hidden lg:flex flex-col text-left px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer leading-tight ${
+                  isDarkEditorial ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-100'
+                }`}
               >
-                <span className="text-[10px] text-slate-500 font-normal">WhatsApp</span>
-                <span className="text-xs font-bold text-slate-900">Support</span>
+                <span
+                  className={`text-[10px] font-normal ${
+                    isDarkEditorial ? 'text-[#A6A6A6]' : 'text-slate-500'
+                  }`}
+                >
+                  WhatsApp
+                </span>
+                <span
+                  className={`text-xs font-bold ${
+                    isDarkEditorial ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  Support
+                </span>
               </button>
             )}
 
@@ -922,16 +997,28 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <button
                 onClick={() => openCartDrawer(activeSection)}
-                className="flex items-center gap-1.5 px-2.5 py-2 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer relative border border-transparent hover:border-slate-200"
+                className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg transition-colors cursor-pointer relative border border-transparent ${
+                  isDarkEditorial
+                    ? 'hover:bg-white/[0.06] hover:border-white/10'
+                    : 'hover:bg-slate-100 hover:border-slate-200'
+                }`}
                 aria-label={isDigitalSection ? 'Digital Products Cart' : t.nav.cart}
               >
                 <div className="relative">
-                  <ShoppingCart className="w-5 h-5 stroke-[2] text-slate-800" />
-                  <span className="absolute -top-2 -right-2 bg-[#e58400] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center tabular-nums">
+                  <ShoppingCart
+                    className={`w-5 h-5 stroke-[2] ${
+                      isDarkEditorial ? 'text-white' : 'text-slate-800'
+                    }`}
+                  />
+                  <span className="absolute -top-2 -right-2 bg-[#F28C28] text-white text-[10px] font-black min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center tabular-nums">
                     {activeCartCount}
                   </span>
                 </div>
-                <span className="text-xs font-bold text-slate-900 hidden sm:inline ml-1">
+                <span
+                  className={`text-xs font-bold hidden sm:inline ml-1 ${
+                    isDarkEditorial ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
                   {isDigitalSection ? 'Digital Cart' : t.nav.cart}
                 </span>
               </button>
@@ -944,7 +1031,9 @@ export const Header: React.FC<HeaderProps> = ({
       <div
         data-no-swipe="true"
         className={`${
-          isStudioSection ? 'bg-[#F5F5F7] border-neutral-200 text-[#222222]' : 'bg-slate-50 border-slate-200 text-slate-700'
+          isDarkEditorial
+            ? 'bg-[#121215] border-white/[0.08] text-[#A6A6A6]'
+            : 'bg-slate-50 border-slate-200 text-slate-700'
         } border-t px-2.5 sm:px-6 lg:px-8 py-1.5 text-xs font-medium overflow-x-auto no-scrollbar touch-pan-x`}
       >
         <div className="max-w-7xl mx-auto flex items-center gap-4 sm:gap-6 whitespace-nowrap">
@@ -953,7 +1042,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={() => onNavigate('studio', { section: 'studio' })}
                 className={`flex items-center gap-1.5 font-bold transition-colors cursor-pointer py-1 ${
-                  currentPage === 'studio' ? 'text-[#F28C28]' : 'text-[#222222] hover:text-[#F28C28]'
+                  currentPage === 'studio' ? 'text-[#F28C28]' : 'text-white hover:text-[#F28C28]'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#F28C28]" />
@@ -965,7 +1054,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`transition-colors cursor-pointer py-1 ${
                   currentPage === 'studio-services'
                     ? 'font-bold text-[#F28C28]'
-                    : 'hover:text-[#F28C28]'
+                    : 'hover:text-white'
                 }`}
               >
                 Website &amp; App Services
@@ -976,7 +1065,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`transition-colors cursor-pointer py-1 ${
                   currentPage === 'studio-builder'
                     ? 'font-bold text-[#F28C28]'
-                    : 'font-semibold text-[#F28C28] hover:text-[#D97716]'
+                    : 'font-semibold text-[#F28C28] hover:text-amber-300'
                 }`}
               >
                 AI Creation Studio
@@ -987,7 +1076,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`transition-colors cursor-pointer py-1 ${
                   currentPage === 'studio-templates'
                     ? 'font-bold text-[#F28C28]'
-                    : 'hover:text-[#F28C28]'
+                    : 'hover:text-white'
                 }`}
               >
                 Templates &amp; Prompts
@@ -995,7 +1084,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 onClick={() => onNavigate(isAuthenticated ? 'account' : 'login', { section: 'studio' })}
-                className="hover:text-[#F28C28] transition-colors cursor-pointer py-1"
+                className="hover:text-white transition-colors cursor-pointer py-1"
               >
                 Account
               </button>
@@ -1006,15 +1095,15 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() =>
                   onNavigate('digital', { section: 'digital', digitalCategoryId: 'all' })
                 }
-                className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#e58400] transition-colors cursor-pointer py-1"
+                className="flex items-center gap-1.5 font-bold text-white hover:text-[#F28C28] transition-colors cursor-pointer py-1"
               >
-                <Layers className="w-4 h-4 text-[#e58400]" />
+                <Layers className="w-4 h-4 text-[#F28C28]" />
                 <span>All Digital</span>
               </button>
 
               <button
                 onClick={() => onNavigate('categories', { section: 'digital' })}
-                className="hover:text-[#e58400] transition-colors cursor-pointer font-semibold text-[#e58400] py-1"
+                className="hover:text-white transition-colors cursor-pointer font-semibold text-[#F28C28] py-1"
               >
                 Digital Categories
               </button>
@@ -1025,7 +1114,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() =>
                     onNavigate('digital', { section: 'digital', digitalCategoryId: dCat.id })
                   }
-                  className="hover:text-[#e58400] transition-colors cursor-pointer py-1"
+                  className="hover:text-white transition-colors cursor-pointer py-1"
                 >
                   {dCat.name}
                 </button>
@@ -1033,14 +1122,14 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 onClick={() => onNavigate('cart', { section: 'digital' })}
-                className="hover:text-[#e58400] transition-colors cursor-pointer py-1"
+                className="hover:text-white transition-colors cursor-pointer py-1"
               >
                 Digital Cart ({digitalCartCount})
               </button>
 
               <button
                 onClick={() => onNavigate('contact', { section: 'digital' })}
-                className="hover:text-[#e58400] transition-colors cursor-pointer py-1"
+                className="hover:text-white transition-colors cursor-pointer py-1"
               >
                 {t.nav.customerService}
               </button>

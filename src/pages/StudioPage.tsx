@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import type {
   AiWorkspaceMode,
@@ -13,10 +14,10 @@ import { DEFAULT_STUDIO_SERVICES, DEFAULT_STUDIO_TEMPLATES } from '../data/studi
 import { fetchStudioCatalog } from '../services/studioService';
 import { fetchDigitalCatalog } from '../services/digitalService';
 import { StudioHero } from '../components/studio/StudioHero';
-import { StudioCreateWithAiCta } from '../components/studio/StudioCreateWithAiCta';
 import { StudioTemplatesMarketplace } from '../components/studio/StudioTemplatesMarketplace';
 import { StudioServicesSection } from '../components/studio/StudioServicesSection';
 import { StudioWhatsAppContact } from '../components/studio/StudioWhatsAppContact';
+import { EditorialScrollProgress } from '../components/common/ScrollAnimations';
 
 interface StudioPageProps {
   view: 'home' | 'services' | 'templates';
@@ -106,13 +107,14 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
   };
 
   return (
-    <div className="editorial-dark min-h-screen bg-[#0B0B0D] text-white pb-20 md:pb-0">
-      {/* Studio Homepage:
-          1. Hero section
-          2. Create with AI CTA
-          3. Featured Templates + Website Templates Showcase
-          4. Our Services
-          5. Contact section */}
+    <MotionConfig reducedMotion="user">
+    <div className="editorial-dark min-h-screen bg-[#060608] text-white pb-20 md:pb-0">
+      <EditorialScrollProgress />
+      {/* Exact 4-Panel BEAT RECORDS Editorial Flow for Studio:
+          Panel 1: Hero Poster
+          Panel 2: 3-Square Templates Showcase + Full Templates Catalog
+          Panel 3: 3-Square Services / AI Builder Showcase + Full Services Grid
+          Panel 4: Shopcart Studio Bio & Inline Connect Contact Panel */}
       {view === 'home' && (
         <>
           <StudioHero
@@ -120,14 +122,22 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
             onExploreTemplates={handleExploreTemplates}
             onExploreServices={handleExploreServices}
           />
-          <StudioCreateWithAiCta onLaunchBuilder={handleLaunchAiBuilder} />
           <StudioTemplatesMarketplace
             templates={templates}
             digitalProductsById={digitalProductsById}
             onNavigate={onNavigate}
             onCreateSimilarWebsite={handleCreateSimilarWebsite}
           />
-          <StudioServicesSection services={services} />
+          <StudioServicesSection
+            services={services}
+            onLaunchBuilder={handleLaunchAiBuilder}
+            onSelectServiceForBrief={(title) =>
+              handleLaunchAiBuilder(
+                /app/i.test(title) ? 'web_app' : 'website',
+                `Build a modern responsive ${title} for my business.`
+              )
+            }
+          />
           <StudioWhatsAppContact services={services} />
         </>
       )}
@@ -135,7 +145,7 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
       {/* Focused Services View */}
       {view === 'services' && (
         <>
-          <div className="bg-[#0B0B0D] editorial-atmosphere border-b border-white/[0.08] py-10 sm:py-14">
+          <div className="bg-[#060608] editorial-atmosphere border-b border-white/[0.08] py-10 sm:py-14">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F28C28]">
@@ -153,7 +163,17 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
               )}
             </div>
           </div>
-          <StudioServicesSection services={services} compactHeader />
+          <StudioServicesSection
+            services={services}
+            compactHeader
+            onLaunchBuilder={handleLaunchAiBuilder}
+            onSelectServiceForBrief={(title) =>
+              handleLaunchAiBuilder(
+                /app/i.test(title) ? 'web_app' : 'website',
+                `Build a modern responsive ${title} for my business.`
+              )
+            }
+          />
           <StudioWhatsAppContact services={services} />
         </>
       )}
@@ -171,5 +191,6 @@ export const StudioPage: React.FC<StudioPageProps> = ({ view, onNavigate }) => {
         </>
       )}
     </div>
+    </MotionConfig>
   );
 };
