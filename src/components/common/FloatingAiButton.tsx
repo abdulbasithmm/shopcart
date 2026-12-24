@@ -38,14 +38,11 @@ export const FloatingAiButton: React.FC<FloatingAiButtonProps> = ({
         className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-[#F28C28]/45 opacity-0 group-hover:opacity-100 group-hover:scale-110 transition-all duration-300"
       />
 
-      {/* Stylized A / AI Icon Emblem */}
+      {/* Clean Star / AI Sparkle Icon */}
       <span className="relative flex items-center justify-center w-10 h-10 shrink-0">
-        <span className="text-[22px] font-black tracking-tighter leading-none select-none text-white">
-          A
-        </span>
         <Sparkles
-          className="w-3.5 h-3.5 text-white absolute -top-0.5 -right-0.5 drop-shadow-sm"
-          strokeWidth={2.5}
+          className="w-6 h-6 text-white drop-shadow-sm transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110"
+          strokeWidth={2.2}
         />
       </span>
 
